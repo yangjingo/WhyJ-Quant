@@ -715,9 +715,13 @@
     "zh": "发布说明",
     "en": "Release notes"
   },
+  "download.offlineSize": {
+    "zh": "完整离线包",
+    "en": "Offline installer"
+  },
   "download.releaseNote": {
-    "zh": "此处下载的是最新公开版本。网站预览展示的新视觉设计，可能尚未包含在该安装包中。",
-    "en": "Downloads follow the latest public release. The installer may not yet include the design updates shown on this website."
+    "zh": "GitHub 提供两种安装器。在线安装器会联网下载完整包，也可以直接下载完整离线包。",
+    "en": "GitHub offers two installers. The online installer downloads the full package, which is also available separately for offline installation."
   },
   "download.stepInstallBody": {
     "zh": "运行安装包，然后从桌面或开始菜单打开 WhyJ Quant。",

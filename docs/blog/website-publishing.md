@@ -73,7 +73,7 @@ vercel inspect oh-my-quant.vercel.app --scope yangjing-s-projects
 
 提升可能产生新的 Production ID。确认正式域名实际指向该部署，再检查两种语言、正文与资源、列表和下载入口。平台 Ready、本地截图与线上页面检查分别记录；必要时比较线上 HTML 与本地构建哈希，不能把其中一种证据当成全部验收。
 
-下载区主按钮应进入已验证的 GitHub Release 页面。旧 `/download`、`/en/download`、`/zh/download` 还要检查有无尾斜杠及查询参数的情况，确认最终页面和 `#download`。Vercel 的尾斜杠规范化顺序可能与本地服务器不同，重定向须在线验证。
+下载区主按钮应进入已验证的 GitHub Release 页面。发布同时提供在线安装器和完整离线包时，下载卡片显示完整离线包的大小，校验和链接与主按钮使用同一版本。旧 `/download`、`/en/download`、`/zh/download` 还要检查有无尾斜杠及查询参数的情况，确认最终页面和 `#download`。Vercel 的尾斜杠规范化顺序可能与本地服务器不同，重定向须在线验证。
 
 将来源修订、稿件/HTML 哈希、Preview 和 Production ID、前一回滚目标及检查范围记入 [DEPLOYMENT.md](../../site/DEPLOYMENT.md)。历史发布过程留在那里，本页只维护操作与边界。
 

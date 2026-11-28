@@ -1,5 +1,12 @@
 # 官网交付与部署记录
 
+## 2026-11-29 — Desktop 1.5.0 下载入口
+
+- 候选基于 main `d6c8b03b00afee81a57dfaf0ae18feb204de1e95` 和 [#1012](https://github.com/yangjingo/WhyJ-Quant/issues/1012) 的下载源文件更新。清单 SHA-256 为 `dddf168f5474c78a19a15d80f78c4a5fc5555ab741f5371f886ad4f15d0caa6e`。中英文下载按钮打开 [Desktop v1.5.0](https://github.com/yangjingo/WhyJ-Quant/releases/tag/v1.5.0)。231 MB 指 231,231,295 字节的完整离线包，在线入口会下载这个包。
+- 仅打包公开网站构建输入，独立 Node 构建通过。Preview [dpl_CxjpnN7HVy5eviCcecJa6fMgMtcP](https://oh-my-quant-4v21dikqu-yangjing-s-projects.vercel.app) 为 Ready，浏览器访问需要 Vercel 登录。正式部署 [dpl_BTZRbsrsqDRj4JiBjANZYLpatWNW](https://vercel.com/yangjing-s-projects/oh-my-quant/BTZRbsrsqDRj4JiBjANZYLpatWNW) 为 Ready，[正式域名](https://oh-my-quant.vercel.app)已绑定。网站回滚目标为 `dpl_28WS85aLwhPDi4zap6yy8MvVajTE`。
+- 本地与正式域名的 Chromium 检查在 1440px、390px 分别核对中英文版本、安装器说明、下载和校验和链接、键盘展开、内容溢出及脚本错误。正式域名的四个 Blog 路由和六种旧下载路径也通过检查，旧地址保留查询参数并到达对应语言的下载区。旧地址的重定向证据来自 Vercel 正式域名。
+- 正式域名 HTML 与独立构建逐字节匹配。中文首页 SHA-256 为 `976c29798552edbacee6c39a534c2fc30eef4446c3a029df5a169efe1e084882`，英文为 `fe3b7e11c206233e22b2e15f9f219b7a4899a10ef02b2fdc6ecf0420c42b5e0f`。
+
 ## 2026-11-05 — WhyJ-Quant 仓库改名同步
 
 - 来源：`chore/rename-whyj-quant`，基线 `58178f1`；本节随改名内容同一提交保存。GitHub 仓库、文档引用、下载入口和安装器源码地址统一为 `yangjingo/WhyJ-Quant`。官网域名、npm 包名及 CLI 命令不变。
