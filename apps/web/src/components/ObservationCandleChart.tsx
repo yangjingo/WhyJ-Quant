@@ -1,3 +1,4 @@
+import { useText } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 import type { EChartsType } from "echarts/core";
 import type { ObservationListRowsPreview } from "../client/contract";
@@ -5,6 +6,7 @@ import type { ObservationListRowsPreview } from "../client/contract";
 type Candles = NonNullable<ObservationListRowsPreview["rows"][number]["observations"]["dailyCandles"]>;
 
 export function ObservationCandleChart({ rows }: { rows: Candles["rows"] }) {
+  const t = useText();
   const region = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false);
 
@@ -35,7 +37,7 @@ export function ObservationCandleChart({ rows }: { rows: Candles["rows"] }) {
           axisLine: { lineStyle: { color: line } } },
         yAxis: { type: "value", scale: true, splitNumber: 3, axisLabel: { color: muted },
           splitLine: { lineStyle: { color: line } } },
-        series: [{ type: "candlestick", name: "日 K",
+        series: [{ type: "candlestick", name: t("日 K"),
           data: rows.map(row => [row.open, row.close, row.low, row.high]),
           itemStyle: { color: rise, color0: fall, borderColor: rise, borderColor0: fall } }],
       });
@@ -50,6 +52,6 @@ export function ObservationCandleChart({ rows }: { rows: Candles["rows"] }) {
     return () => { active = false; observer?.disconnect(); chart?.dispose(); };
   }, [rows]);
 
-  return failed ? <p role="status">图表暂不可用，仍可查看逐日行情。</p> :
-    <div ref={region} className="observation-list-candle-chart" role="img" aria-label="供应商日 K 蜡烛图" />;
+  return failed ? <p role="status">{t("图表暂不可用，仍可查看逐日行情。")}</p> :
+    <div ref={region} className="observation-list-candle-chart" role="img" aria-label={t("供应商日 K 蜡烛图")} />;
 }

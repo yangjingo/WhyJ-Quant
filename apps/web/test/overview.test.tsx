@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup } from "./fixtures/render";
 import { Overview, displayMarketTime } from "../src/components/Research";
 import { createWorkbenchStore } from "../src/state/workbench-store";
 import { createDemoClient } from "./fixtures/demo-client";

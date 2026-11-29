@@ -1,3 +1,4 @@
+import { useText } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 import type { ObservationCurrentEtfMinutesPreview, ObservationCurrentEtfMinutesRequest,
   ObservationCurrentStockMinutesPreview, ObservationCurrentStockMinutesRequest, WorkbenchClient } from "../client/contract";
@@ -82,6 +83,7 @@ const show = (value: number | null) => value === null ? "暂无" : number.format
 type CurrentMinutePreview = ObservationCurrentStockMinutesPreview | ObservationCurrentEtfMinutesPreview;
 
 export function CurrentMinuteResult({ result }: { result: CurrentMinutePreview }) {
+  const t = useText();
   const { minutes, quoteTail } = result.input;
   const [symbol, select] = useState(minutes.requestedSymbols[0]);
   const frame = minutes.frames.find(item => item.symbol === symbol);
@@ -93,31 +95,30 @@ export function CurrentMinuteResult({ result }: { result: CurrentMinutePreview }
   const projection = row?.quoteTail;
   return <div className="observation-list-result">
     <p className="supporting">TickFlow · {minutes.tradeDate} · <time dateTime={minutes.observedAt}>{minutes.observedAt}</time></p>
-    <label className="field-row">{minutes.assetType === "etf" ? "查看 ETF" : "查看股票"}<select value={symbol} onChange={event => select(event.currentTarget.value)}>
-      {minutes.frames.map(item => <option key={item.symbol} value={item.symbol}>{item.symbol} · {statuses[item.status]}</option>)}
+    <label className="field-row">{minutes.assetType === "etf" ? t("查看 ETF") : t("查看股票")}<select value={symbol} onChange={event => select(event.currentTarget.value)}>
+      {minutes.frames.map(item => <option key={item.symbol} value={item.symbol}>{item.symbol} · {t(statuses[item.status])}</option>)}
     </select></label>
     {frame && <details className="observation-list-stock">
-      <summary>TickFlow 原始分钟帧 · {statuses[frame.status]} · {frame.rows.length} 条</summary>
-      {frame.sourceTradeDate && <p className="supporting">供应商交易日 {frame.sourceTradeDate}</p>}
-      {latest && <p className="supporting">最新原始记录 {shanghaiTime.format(latest.sourceTimestamp)} · 收盘 {show(latest.close)}
-        {" · "}成交量 {show(latest.volume)} · 成交额 {show(latest.amount)}（供应商单位）</p>}
+      <summary>{t("TickFlow 原始分钟帧 · ")}{t(statuses[frame.status])} · {frame.rows.length}{t(" 条")}</summary>
+      {frame.sourceTradeDate && <p className="supporting">{t("供应商交易日 ")}{frame.sourceTradeDate}</p>}
+      {latest && <p className="supporting">{t("最新原始记录 ")}{shanghaiTime.format(latest.sourceTimestamp)}{t(" · 收盘 ")}{show(latest.close)}
+        {" · "}{t("成交量 ")}{show(latest.volume)}{t(" · 成交额 ")}{show(latest.amount)}{t("（供应商单位）")}</p>}
     </details>}
     {quoteTail && <details className="observation-list-stock">
-      <summary>TickFlow 报价观测 · {quoteTail.status === "unavailable" ? "暂不可用" : quote ? "已观测" : "该标的无报价"}</summary>
-      {quote && <p className="supporting">最新报价 {shanghaiTime.format(quote.timestamp)} · 价格 {show(quote.lastPrice)}
-        {" · "}累计成交量 {show(quote.volume)} · 累计成交额 {show(quote.amount)}（供应商单位）</p>}
+      <summary>{t("TickFlow 报价观测 · ")}{quoteTail.status === "unavailable" ? t("暂不可用") : quote ? t("已观测") : t("该标的无报价")}</summary>
+      {quote && <p className="supporting">{t("最新报价 ")}{shanghaiTime.format(quote.timestamp)}{t(" · 价格 ")}{show(quote.lastPrice)}
+        {" · "}{t("累计成交量 ")}{show(quote.volume)}{t(" · 累计成交额 ")}{show(quote.amount)}{t("（供应商单位）")}</p>}
     </details>}
-    {chart && <section aria-label="WHYJ 临时分时指标">
-      <p><strong>WHYJ 临时分时指标</strong></p>
+    {chart && <section aria-label={t("WHYJ 临时分时指标")}>
+      <p><strong>{t("WHYJ 临时分时指标")}</strong></p>
       {lastPoint ? <>
-        <p>最新分钟 {lastPoint.minute} · 收盘 {show(lastPoint.close)} 元 · 累计均价 {show(lastPoint.averageClose)} 元
-          {lastPoint.priceSource === "quote" && <span className="supporting"> · 报价临时续写</span>}</p>
+        <p>{t("最新分钟 ")}{lastPoint.minute}{t(" · 收盘 ")}{show(lastPoint.close)}{t(" 元 · 累计均价 ")}{show(lastPoint.averageClose)}{t(" 元")}{lastPoint.priceSource === "quote" && <span className="supporting">{t(" · 报价临时续写")}</span>}</p>
         {quote && projection?.status === "unchanged" &&
-          <p className="supporting">{projection.reason === "stale-quote" ? "报价已过期，沿用原始分钟帧。" : "当前报价未续写，沿用原始分钟帧。"}</p>}
-        <p>较昨收 {chart.latestReturnFraction === null ? "暂无昨收收益" : percent.format(chart.latestReturnFraction)}</p>
+          <p className="supporting">{projection.reason === "stale-quote" ? t("报价已过期，沿用原始分钟帧。") : t("当前报价未续写，沿用原始分钟帧。")}</p>}
+        <p>{t("较昨收 ")}{chart.latestReturnFraction === null ? t("暂无昨收收益") : percent.format(chart.latestReturnFraction)}</p>
         <ObservationListIntradayChart points={chart.points} baseline={chart.plotBaseline?.value} />
-      </> : <p role="status">暂无符合声明口径的分钟点。</p>}
-      {!!row?.excluded.length && <p className="supporting">排除 {row.excluded.length} 条不符合分钟标签或交易时段的记录。</p>}
+      </> : <p role="status">{t("暂无符合声明口径的分钟点。")}</p>}
+      {!!row?.excluded.length && <p className="supporting">{t("排除 ")}{row.excluded.length}{t(" 条不符合分钟标签或交易时段的记录。")}</p>}
       <p className="supporting observation-ref">{chart.formula.id} v{chart.formula.version} · <code>{chart.formula.revision}</code></p>
     </section>}
   </div>;
@@ -127,6 +128,7 @@ export function ObservationCurrentMinutes({ readStock, readEtf }: {
   readStock: WorkbenchClient["readObservationCurrentStockMinutes"];
   readEtf?: WorkbenchClient["readObservationCurrentEtfMinutes"];
 }) {
+  const t = useText();
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -136,23 +138,23 @@ export function ObservationCurrentMinutes({ readStock, readEtf }: {
     setBusy(false); setError(""); setResult(null);
     return () => { generation.current++; };
   }, [readStock, readEtf]);
-  const unsupported = "当前服务不支持当日分时，请更新并重新连接。";
+  const unsupported = t("当前服务不支持当日分时，请更新并重新连接。");
   const load = async () => {
     if (!file || (!readStock && !readEtf) || busy) return;
     let asset = "";
     const ticket = ++generation.current;
     setBusy(true); setError(""); setResult(null);
     try {
-      if (file.size > 32 * 1024) throw new Error("清单文件不能超过 32 KB。");
+      if (file.size > 32 * 1024) throw new Error(t("清单文件不能超过 32 KB。"));
       let value: unknown;
-      try { value = JSON.parse(await file.text()); } catch { throw new Error("无法读取 JSON 清单。"); }
+      try { value = JSON.parse(await file.text()); } catch { throw new Error(t("无法读取 JSON 清单。")); }
       const request = currentMinutesManifest(value);
       if (ticket !== generation.current) return;
       const etf = "etfs" in request;
-      asset = etf ? " ETF " : "股票";
+      asset = etf ? " ETF " : t("股票");
       const pending = etf ? readEtf?.(request) : readStock?.(request);
       if (!pending) {
-        setError(`当前服务不支持当日${asset}分时，请更新并重新连接。`);
+        setError(t("当前服务不支持当日{0}分时，请更新并重新连接。", [asset]));
         return;
       }
       const preview = await pending;
@@ -160,23 +162,23 @@ export function ObservationCurrentMinutes({ readStock, readEtf }: {
     } catch (cause) {
       if (ticket === generation.current)
         setError(cause instanceof Error && "code" in cause && cause.code === "METHOD_NOT_FOUND"
-          ? `当前服务不支持当日${asset}分时，请更新并重新连接。`
-          : cause instanceof Error ? cause.message : "无法读取当日分时，请检查数据源后重试。");
+          ? t("当前服务不支持当日{0}分时，请更新并重新连接。", [asset])
+          : cause instanceof Error ? cause.message : t("无法读取当日分时，请检查数据源后重试。"));
     } finally {
       if (ticket === generation.current) setBusy(false);
     }
   };
   return <div className="settings-group observation-list" aria-busy={busy}>
-    <h4>当日分时</h4>
+    <h4>{t("当日分时")}</h4>
     {!readStock && !readEtf ? <p role="status">{unsupported}</p> : <>
-      <p className="supporting">上传股票或 ETF 的 CLI 分时清单。声明分时口径后可查看 WHYJ 临时指标。</p>
-      <label className="field-row">当日分时清单<input type="file" accept=".json,application/json" disabled={busy} onChange={event => {
+      <p className="supporting">{t("上传股票或 ETF 的 CLI 分时清单。声明分时口径后可查看 WHYJ 临时指标。")}</p>
+      <label className="field-row">{t("当日分时清单")}<input type="file" accept=".json,application/json" disabled={busy} onChange={event => {
         setFile(event.currentTarget.files?.[0] ?? null); setResult(null); setError("");
       }} /></label>
       <button type="button" className="action" disabled={!file || busy} onClick={() => void load()}>
-        {busy ? "正在读取分时…" : "读取当日分时"}
+        {busy ? t("正在读取分时…") : t("读取当日分时")}
       </button>
-      {error && <p role="alert" className="operation-feedback error-feedback">{error}</p>}
+      {error && <p role="alert" className="operation-feedback error-feedback">{t(error)}</p>}
       {result && <CurrentMinuteResult result={result} />}
     </>}
   </div>;

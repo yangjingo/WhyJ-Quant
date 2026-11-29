@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup } from "./fixtures/render";
 import { ObservationCollection, ObservationIndicatorResult, observationRequest, type CollectionFields } from "../src/components/ObservationCollection";
 import { IntradayIndicatorResult } from "../src/components/ObservationIntraday";
 import type { ObservationIndicatorPreview, ObservationIntradayPreview, WorkbenchClient } from "../src/client/contract";

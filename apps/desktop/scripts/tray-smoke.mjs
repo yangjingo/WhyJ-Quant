@@ -26,7 +26,7 @@ try {
     fixture.stdout.on('data', data => { text += data; const line = text.split('\n').find(value => value.startsWith('{"origin"')); if (line) { clearTimeout(timer); done(JSON.parse(line)); } });
   });
   application = await electron.launch({ args: [testApp], env, timeout: 60000 }); page = await application.firstWindow();
-  const input = page.getByRole('combobox', { name: '研究问题', exact: true }); await input.waitFor();
+  const input = page.getByRole('combobox', { name: 'Research question', exact: true }); await input.waitFor();
   const labels = await application.evaluate(() => globalThis.__whyjTrayTest?.menu.items.map(item => item.label));
   for (const label of ['打开研究工作台', '退出 WhyJ Quant', '停止研究服务并退出…']) if (!labels?.includes(label)) throw Error('Missing tray menu item: ' + label);
   await input.fill('Tray lifecycle fixture'); await input.press('Enter');
@@ -53,7 +53,7 @@ try {
   const afterQuit = await rpc('session', [identity.sessionId]);
   if (afterQuit.identity.runId !== before.identity.runId || afterQuit.state !== 'running') throw Error('Normal tray quit stopped a reused Host');
   application = await electron.launch({ args: [testApp], env, timeout: 60000 }); page = await application.firstWindow();
-  await page.getByRole('combobox', { name: '研究问题', exact: true }).waitFor();
+  await page.getByRole('combobox', { name: 'Research question', exact: true }).waitFor();
   if ((await rpc('session', [identity.sessionId])).identity.runId !== before.identity.runId) throw Error('Relaunch changed the run');
   result.checks.push('normal tray quit detaches and preserves a reused active Host');
   const confirmation = await application.evaluate(async ({ dialog }) => {

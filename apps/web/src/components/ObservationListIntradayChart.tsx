@@ -1,3 +1,4 @@
+import { useText } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 import type { EChartsType } from "echarts/core";
 import type { ObservationListRowsPreview } from "../client/contract";
@@ -10,6 +11,7 @@ const minutes = [9 * 60 + 30, 13 * 60].flatMap(start => Array.from({ length: 120
 }));
 
 export function ObservationListIntradayChart({ points, baseline }: { points: IntradayPoints; baseline?: number }) {
+  const t = useText();
   const region = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false);
 
@@ -41,10 +43,10 @@ export function ObservationListIntradayChart({ points, baseline }: { points: Int
           axisLine: { lineStyle: { color: line } } },
         yAxis: { type: "value", scale: true, splitNumber: 3, axisLabel: { color: muted }, splitLine: { lineStyle: { color: line } } },
         series: [
-          { type: "line", name: "收盘", data: minutes.map(minute => prices.get(minute)?.close ?? null), showSymbol: points.length === 1 },
-          { type: "line", name: "累计均价", data: minutes.map(minute => prices.get(minute)?.averageClose ?? null), showSymbol: points.length === 1 },
+          { type: "line", name: t("收盘"), data: minutes.map(minute => prices.get(minute)?.close ?? null), showSymbol: points.length === 1 },
+          { type: "line", name: t("累计均价"), data: minutes.map(minute => prices.get(minute)?.averageClose ?? null), showSymbol: points.length === 1 },
           ...(baseline === undefined ? [] : [{
-            type: "line", name: "图表基准", data: minutes.map(() => baseline), showSymbol: false, lineStyle: { type: "dashed" },
+            type: "line", name: t("图表基准"), data: minutes.map(() => baseline), showSymbol: false, lineStyle: { type: "dashed" },
           }]),
         ],
       });
@@ -59,6 +61,6 @@ export function ObservationListIntradayChart({ points, baseline }: { points: Int
     return () => { active = false; observer?.disconnect(); chart?.dispose(); };
   }, [points, baseline]);
 
-  return failed ? <p role="status">图表暂不可用，仍可查看逐分钟数值。</p> :
-    <div ref={region} className="observation-list-intraday-chart" role="img" aria-label="WHYJ 分时收盘和累计均价" />;
+  return failed ? <p role="status">{t("图表暂不可用，仍可查看逐分钟数值。")}</p> :
+    <div ref={region} className="observation-list-intraday-chart" role="img" aria-label={t("WHYJ 分时收盘和累计均价")} />;
 }

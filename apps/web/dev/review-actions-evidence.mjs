@@ -1,3 +1,4 @@
+import { newChineseContext } from "./review-language-evidence.mjs";
 // Actual local Host and core, isolated storage, controlled synthetic provider.
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
@@ -15,7 +16,7 @@ export async function captureActions({ browser, output, root }) {
       child.once('error', error => { clearTimeout(timer); reject(error); });
       child.stdout.on('data', data => { text += data; const line = text.split('\n').find(line => line.startsWith('{"origin"')); if (line) { clearTimeout(timer); done(JSON.parse(line)); } });
     });
-    context = await browser.newContext({ viewport: { width: 1280, height: 800 }, recordVideo: { dir: join(output, 'actions-video'), size: { width: 1280, height: 800 } } });
+    context = await newChineseContext(browser, { viewport: { width: 1280, height: 800 }, recordVideo: { dir: join(output, 'actions-video'), size: { width: 1280, height: 800 } } });
     const page = await context.newPage(); page.on('pageerror', error => errors.push(error.message));
     const shot = async name => { if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw Error('Horizontal overflow: ' + name); await page.screenshot({ path: join(output, name + '.png'), scale: 'css' }); captures.push(name); };
     const next = async () => { await advanceFixture(fixture.control); };

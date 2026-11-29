@@ -1,3 +1,4 @@
+import { newChineseContext } from "../../apps/web/dev/review-language-evidence.mjs";
 // Real browser, Electron and terminal against one isolated Host and local model.
 import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -42,7 +43,7 @@ try {
   const provider = async () => (await fetch(address.control + '/state')).json();
   const advance = async () => { await wait(provider, state => state.canAdvance, 'provider release'); const response = await fetch(address.control + '/advance', { method: 'POST' }); if (!response.ok || !(await response.json()).advanced) throw Error('Provider release rejected'); };
   const session = async id => rpc('session', [id]);
-  browser = await chromium.launch({ headless: true }); const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  browser = await chromium.launch({ headless: true }); const context = await newChineseContext(browser, { viewport: { width: 1280, height: 800 } });
   const web = await context.newPage(); web.on('pageerror', error => result.errors.push(error.message)); await web.goto(address.origin);
   const input = web.getByRole('combobox', { name: '研究问题', exact: true }); await input.fill('Cross entry controlled question'); await input.press('Enter');
   await wait(provider, state => state.stage === 'waiting' && state.canAdvance, 'browser run');

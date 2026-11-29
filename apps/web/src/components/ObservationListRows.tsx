@@ -1,3 +1,4 @@
+import { useText } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 import type { ObservationListIntradayRequest, ObservationListQuoteRow, ObservationListQuotesPreview, ObservationListRowsPreview,
   ObservationListDeviationPreview, ObservationListRowsRequest, ObservationListScreenerScope, WorkbenchClient } from "../client/contract";
@@ -199,56 +200,56 @@ function ListValues({ values }: { values: [string, string][] }) {
 type ListFinancial = NonNullable<ObservationListRowsPreview["rows"][number]["observations"]["financial"]>;
 
 function StockListFinancial({ financial }: { financial: ListFinancial }) {
+  const t = useText();
   return <section>
-    <h5>供应商财务报告</h5>
+    <h5>{t("供应商财务报告")}</h5>
     {financial.status === "available" ? <>
-      <p className="supporting">报告期 <time dateTime={financial.periodEnd}>{financial.periodEnd}</time>
-        {" · "}实际披露日 <time dateTime={financial.actualDisclosureDate}>{financial.actualDisclosureDate}</time></p>
+      <p className="supporting">{t("报告期 ")}<time dateTime={financial.periodEnd}>{financial.periodEnd}</time>
+        {" · "}{t("实际披露日 ")}<time dateTime={financial.actualDisclosureDate}>{financial.actualDisclosureDate}</time></p>
       <ListValues values={[
-        ["基本 EPS", display(financial.report.basicEarningsPerShare)],
-        ["每股净资产", display(financial.report.bookValuePerShare)],
+        [t("基本 EPS"), display(financial.report.basicEarningsPerShare)],
+        [t("每股净资产"), display(financial.report.bookValuePerShare)],
         ["ROE", display(financial.report.roe)],
-        ["毛利率", display(financial.report.grossProfitMargin)],
-        ["净利率", display(financial.report.netProfitMargin)],
-        ["营业收入同比", display(financial.report.operatingRevenueYoyPct)],
-        ["归母净利润同比", display(financial.report.parentNetProfitYoyPct)],
-        ["资产负债率", display(financial.report.debtToAssets)],
+        [t("毛利率"), display(financial.report.grossProfitMargin)],
+        [t("净利率"), display(financial.report.netProfitMargin)],
+        [t("营业收入同比"), display(financial.report.operatingRevenueYoyPct)],
+        [t("归母净利润同比"), display(financial.report.parentNetProfitYoyPct)],
+        [t("资产负债率"), display(financial.report.debtToAssets)],
       ]} />
-      <p className="supporting">每股数据币种未知，比率沿用供应商原始口径。</p>
-      {financial.reportEvidence.map(({ ref, observedAt }) => <p key={ref.revision} className="supporting observation-ref">
-        财报归档 <code>{ref.revision}</code> · <time dateTime={observedAt}>{observedAt}</time>
+      <p className="supporting">{t("每股数据币种未知，比率沿用供应商原始口径。")}</p>
+      {financial.reportEvidence.map(({ ref, observedAt }) => <p key={ref.revision} className="supporting observation-ref">{t("财报归档 ")}<code>{ref.revision}</code> · <time dateTime={observedAt}>{observedAt}</time>
       </p>)}
-      {financial.disclosureEvidence.map(({ ref, observedAt }) => <p key={ref.revision} className="supporting observation-ref">
-        披露归档 <code>{ref.revision}</code> · <time dateTime={observedAt}>{observedAt}</time>
+      {financial.disclosureEvidence.map(({ ref, observedAt }) => <p key={ref.revision} className="supporting observation-ref">{t("披露归档 ")}<code>{ref.revision}</code> · <time dateTime={observedAt}>{observedAt}</time>
       </p>)}
-    </> : <p className="supporting">{financialStatus[financial.reason]}</p>}
+    </> : <p className="supporting">{t(financialStatus[financial.reason])}</p>}
   </section>;
 }
 
 type ListCandles = NonNullable<ObservationListRowsPreview["rows"][number]["observations"]["dailyCandles"]>;
 
 function StockListCandles({ candles }: { candles: ListCandles }) {
+  const t = useText();
   const { rows } = candles;
   const [open, setOpen] = useState(false);
   const [date, setDate] = useState(rows.at(-1)?.tradeDate);
   const selected = rows.find(row => row.tradeDate === date) ?? rows.at(-1);
 
   return <details onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>供应商日 K · {rows.length} 根</summary>
-    <p className="supporting observation-ref">{candles.source} · {candles.endpoint} · {candles.adjustment === "forward" ? "前复权" : "未复权"}
+    <summary>{t("供应商日 K · ")}{rows.length}{t(" 根")}</summary>
+    <p className="supporting observation-ref">{candles.source} · {candles.endpoint} · {candles.adjustment === "forward" ? t("前复权") : t("未复权")}
       {" · "}<time dateTime={candles.observedAt}>{candles.observedAt}</time> · <code>{candles.ref.revision}</code></p>
     {selected ? <>
-      <p className="supporting">{rows[0]!.tradeDate} 至 {rows.at(-1)!.tradeDate} · 已观察 {rows.length} / 请求 {candles.requestedBars} 根</p>
+      <p className="supporting">{rows[0]!.tradeDate}{t(" 至 ")}{rows.at(-1)!.tradeDate}{t(" · 已观察 ")}{rows.length}{t(" / 请求 ")}{candles.requestedBars}{t(" 根")}</p>
       {open && <ObservationCandleChart rows={rows} />}
-      <label className="field-row">查看交易日<select value={selected.tradeDate} onChange={event => setDate(event.currentTarget.value)}>
+      <label className="field-row">{t("查看交易日")}<select value={selected.tradeDate} onChange={event => setDate(event.currentTarget.value)}>
         {rows.map(row => <option key={row.tradeDate} value={row.tradeDate}>{row.tradeDate}</option>)}
       </select></label>
       <ListValues values={[
-        ["开盘", display(selected.open)], ["最高", display(selected.high)], ["最低", display(selected.low)], ["收盘", display(selected.close)],
-        [candles.volumeUnit === "hand" ? "成交量（手）" : "成交量（单位未知）", display(selected.volume)],
-        [candles.amountUnit === "CNY-thousand" ? "成交额（千元）" : "成交额（单位未知）", display(selected.amount)],
+        [t("开盘"), display(selected.open)], [t("最高"), display(selected.high)], [t("最低"), display(selected.low)], [t("收盘"), display(selected.close)],
+        [candles.volumeUnit === "hand" ? t("成交量（手）") : t("成交量（单位未知）"), display(selected.volume)],
+        [candles.amountUnit === "CNY-thousand" ? t("成交额（千元）") : t("成交额（单位未知）"), display(selected.amount)],
       ]} />
-    </> : <p role="status">归档没有可显示的日 K。</p>}
+    </> : <p role="status">{t("归档没有可显示的日 K。")}</p>}
   </details>;
 }
 
@@ -263,6 +264,7 @@ const intradayBasis = {
 } as const;
 
 function StockListIntraday({ observation, metric }: { observation: ListIntradayObservation; metric: ListIntradayMetric }) {
+  const t = useText();
   const { points, formula, plotBaseline, latestReturnFraction } = metric;
   const [open, setOpen] = useState(false);
   const [minute, setMinute] = useState(points.at(-1)?.minute);
@@ -270,24 +272,24 @@ function StockListIntraday({ observation, metric }: { observation: ListIntradayO
   const pct = (value: number | null) => display(value === null ? null : value * 100, "%");
 
   return <details onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>WHYJ 分时走势 · {points.length} 个分钟</summary>
-    <p className="supporting observation-ref">分钟归档 {observation.source} · {observation.endpoint} · <code>{observation.ref.revision}</code>
+    <summary>{t("WHYJ 分时走势 · ")}{points.length}{t(" 个分钟")}</summary>
+    <p className="supporting observation-ref">{t("分钟归档 ")}{observation.source} · {observation.endpoint} · <code>{observation.ref.revision}</code>
       {" · "}<time dateTime={observation.observedAt}>{observation.observedAt}</time></p>
     <p className="supporting observation-ref">{formula.id} v{formula.version} · <code>{formula.revision}</code></p>
     {selected ? <>
       <ListValues values={[
-        ["图表基准", plotBaseline ? `${intradayBasis[plotBaseline.kind]} ${display(plotBaseline.value, " 元")}` : "暂无"],
-        ["最新分钟涨跌幅", pct(latestReturnFraction)],
+        [t("图表基准"), plotBaseline ? `${t(intradayBasis[plotBaseline.kind])} ${display(plotBaseline.value, t(" 元"))}` : t("暂无")],
+        [t("最新分钟涨跌幅"), pct(latestReturnFraction)],
       ]} />
       {open && <ObservationListIntradayChart points={points} baseline={plotBaseline?.value} />}
-      <label className="field-row">查看分钟<select value={selected.minute} onChange={event => setMinute(event.currentTarget.value)}>
+      <label className="field-row">{t("查看分钟")}<select value={selected.minute} onChange={event => setMinute(event.currentTarget.value)}>
         {points.map(point => <option key={point.minute} value={point.minute}>{point.minute}</option>)}
       </select></label>
       <ListValues values={[
-        ["收盘（元）", display(selected.close)], ["累计均价（元）", display(selected.averageClose)],
-        ["基于实际昨收的涨跌幅", pct(selected.previousCloseReturnFraction)],
+        [t("收盘（元）"), display(selected.close)], [t("累计均价（元）"), display(selected.averageClose)],
+        [t("基于实际昨收的涨跌幅"), pct(selected.previousCloseReturnFraction)],
       ]} />
-    </> : <p role="status">归档没有可显示的已完成分钟。</p>}
+    </> : <p role="status">{t("归档没有可显示的已完成分钟。")}</p>}
   </details>;
 }
 
@@ -309,37 +311,39 @@ function StockListMembership({ membership, result }: {
   membership: NonNullable<ListRow["membership"]>;
   result: ListRow["metrics"]["watchlistReturn"];
 }) {
+  const t = useText();
   const endpoint = (value: { tradeDate: string; close: number } | null) =>
-    value ? `${value.tradeDate} · ${display(value.close, " 元")}` : "暂无";
-  return <section aria-label="自选记录">
-    <h5>自选记录</h5>
-    <ListValues values={[["加入时间", membership.addedAt ?? "暂无"], ["保存在自选中的代码", membership.code]]} />
-    <p className="supporting observation-ref">自选清单修订 <code>{membership.revision}</code></p>
+    value ? `${value.tradeDate} · ${display(value.close, t(" 元"))}` : t("暂无");
+  return <section aria-label={t("自选记录")}>
+    <h5>{t("自选记录")}</h5>
+    <ListValues values={[[t("加入时间"), membership.addedAt ?? t("暂无")], [t("保存在自选中的代码"), membership.code]]} />
+    <p className="supporting observation-ref">{t("自选清单修订 ")}<code>{membership.revision}</code></p>
     {result ? <>
-      <h5>WHYJ 自选收益率</h5>
+      <h5>{t("WHYJ 自选收益率")}</h5>
       <ListValues values={[
-        ["加入以来涨跌幅", display(result.pctSinceAdded === null ? null : result.pctSinceAdded * 100, "%")],
-        ["加入日期（上海）", result.addedDate ?? "暂无"],
-        ["基准收盘", endpoint(result.baseline)],
-        ["截至列表日期的收盘", endpoint(result.latest)],
+        [t("加入以来涨跌幅"), display(result.pctSinceAdded === null ? null : result.pctSinceAdded * 100, "%")],
+        [t("加入日期（上海）"), result.addedDate ?? t("暂无")],
+        [t("基准收盘"), endpoint(result.baseline)],
+        [t("截至列表日期的收盘"), endpoint(result.latest)],
       ]} />
-      {result.status !== "available" && <p className="supporting">{watchlistReturnReason[result.status]}</p>}
+      {result.status !== "available" && <p className="supporting">{t(watchlistReturnReason[result.status])}</p>}
       <p className="supporting observation-ref">{result.formulaVersion} · <code>{result.referenceRevision}</code></p>
-      <p className="supporting observation-ref">前复权历史 {result.history.source} · {result.history.endpoint}
+      <p className="supporting observation-ref">{t("前复权历史 ")}{result.history.source} · {result.history.endpoint}
         {" · "}<code>{result.history.ref.revision}</code></p>
-    </> : <p className="supporting">清单未绑定用于计算收益率的前复权历史。</p>}
+    </> : <p className="supporting">{t("清单未绑定用于计算收益率的前复权历史。")}</p>}
   </section>;
 }
 
 function StockListScreener({ metric }: { metric: NonNullable<ListRow["metrics"]["screener"]> }) {
+  const t = useText();
   const hits = new Map(metric.hits.map(hit => [hit.strategyId, hit.score]));
-  return <section aria-label="WHYJ 选股评分">
-    <h5>WHYJ 选股评分</h5>
+  return <section aria-label={t("WHYJ 选股评分")}>
+    <h5>{t("WHYJ 选股评分")}</h5>
     <ListValues values={[
-      ["展示分数", display(metric.score)], ["汇总排名", display(metric.position)], ["评分来源策略", metric.scoreStrategyId ?? "暂无"],
+      [t("展示分数"), display(metric.score)], [t("汇总排名"), display(metric.position)], [t("评分来源策略"), metric.scoreStrategyId ?? t("暂无")],
     ]} />
     <ListValues values={metric.evaluations.map(({ strategyId, status }) => [
-      strategyId, status === "matched" ? `命中 · ${hits.get(strategyId) == null ? "缺分" : display(hits.get(strategyId))}` : screenerStatus[status],
+      strategyId, status === "matched" ? t("命中 · {0}", [hits.get(strategyId) == null ? t("缺分") : display(hits.get(strategyId))]) : t(screenerStatus[status]),
     ])} />
   </section>;
 }
@@ -353,24 +357,25 @@ const proximityStatus = {
 } as const;
 
 function StockListDeviation({ metric }: { metric: ObservationListDeviationPreview }) {
+  const t = useText();
   const { formula, input: { stock, benchmark }, values, comparisonDates, proximity } = metric;
   const fraction = (value: number | null) => display(value === null ? null : value * 100, "%");
   return <details>
-    <summary>WHYJ 价格偏离</summary>
-    {benchmark ? <p className="supporting observation-ref">基准指数 {benchmark.symbol} · {benchmark.source} · {benchmark.endpoint}
-      {" · "}<code>{benchmark.ref.revision}</code></p> : <p className="supporting">未绑定基准指数。</p>}
+    <summary>{t("WHYJ 价格偏离")}</summary>
+    {benchmark ? <p className="supporting observation-ref">{t("基准指数 ")}{benchmark.symbol} · {benchmark.source} · {benchmark.endpoint}
+      {" · "}<code>{benchmark.ref.revision}</code></p> : <p className="supporting">{t("未绑定基准指数。")}</p>}
     <ListValues values={([3, 10, 30] as const).flatMap((window): [string, string][] => [
-      [`${window} 日偏离`, fraction(values[`deviate_${window}d`])],
-      [`${window} 日比较日期`, comparisonDates[window] ?? "暂无"],
+      [t("{0} 日偏离", [window]), fraction(values[`deviate_${window}d`])],
+      [t("{0} 日比较日期", [window]), comparisonDates[window] ?? t("暂无")],
     ])} />
-    <p className="supporting observation-ref">前复权历史 {stock.source} · {stock.endpoint} · <code>{stock.ref.revision}</code></p>
+    <p className="supporting observation-ref">{t("前复权历史 ")}{stock.source} · {stock.endpoint} · <code>{stock.ref.revision}</code></p>
     <p className="supporting observation-ref">{formula.id} v{formula.version} · <code>{formula.revision}</code></p>
-    <h5>分析阈值接近度</h5>
+    <h5>{t("分析阈值接近度")}</h5>
     <ListValues values={[
-      ["状态", proximityStatus[proximity.tier]],
-      ["最接近阈值的窗口", display(proximity.dominantWindow, " 日")],
+      [t("状态"), t(proximityStatus[proximity.tier])],
+      [t("最接近阈值的窗口"), display(proximity.dominantWindow, t(" 日"))],
       ...proximity.windows.flatMap(({ window, threshold, closeness }): [string, string][] => [
-        [`${window} 日分析阈值`, fraction(threshold)], [`${window} 日接近度`, fraction(closeness)],
+        [t("{0} 日分析阈值", [window]), fraction(threshold)], [t("{0} 日接近度", [window]), fraction(closeness)],
       ]),
     ]} />
     <p className="supporting observation-ref">{proximity.formula.id} v{proximity.formula.version} · <code>{proximity.formula.revision}</code></p>
@@ -378,45 +383,44 @@ function StockListDeviation({ metric }: { metric: ObservationListDeviationPrevie
 }
 
 function StockListRow({ row, quote }: { row: ListRow; quote?: ObservationListQuoteRow }) {
+  const t = useText();
   const { instrument, membership, observations: { bar, basic, quantities, financial, tradingLimits, dailyCandles, intraday: minuteObservation },
     metrics: { liquidity, history, daily, signals, limitStreaks, intraday: minuteMetric, watchlistReturn, screener, deviation } } = row;
   return <details className="observation-list-stock">
     <summary>
       <span><strong>{instrument.name || instrument.symbol}</strong><span className="supporting">{instrument.symbol}</span></span>
-      <span className="observation-list-price">收盘 {display(bar?.close, " 元")} · {display(bar?.returnPct, "%")}</span>
-      {screener?.position != null && <span className="observation-list-price">排名 {screener.position}</span>}
-      {quote?.status === "available" && <span className="observation-list-price">报价 {display(quote.snapshot.lastPrice, " 元")}</span>}
+      <span className="observation-list-price">{t("收盘 ")}{display(bar?.close, t(" 元"))} · {display(bar?.returnPct, "%")}</span>
+      {screener?.position != null && <span className="observation-list-price">{t("排名 ")}{screener.position}</span>}
+      {quote?.status === "available" && <span className="observation-list-price">{t("报价 ")}{display(quote.snapshot.lastPrice, t(" 元"))}</span>}
     </summary>
     <div className="observation-list-detail">
       {quote && <section className="observation-list-quote">
-        <h5>当日报价</h5>
-        {quote.sourceTimestamp !== null && <p className="supporting">
-          行情时间 <time dateTime={new Date(quote.sourceTimestamp).toISOString()}>{quoteTime.format(quote.sourceTimestamp)}</time>（上海）
-        </p>}
+        <h5>{t("当日报价")}</h5>
+        {quote.sourceTimestamp !== null && <p className="supporting">{t("行情时间 ")}<time dateTime={new Date(quote.sourceTimestamp).toISOString()}>{quoteTime.format(quote.sourceTimestamp)}</time>{t("（上海）")}</p>}
         {quote.status === "available" ? <ListValues values={[
-          ["最新价（元）", display(quote.snapshot.lastPrice)], ["报价昨收（元）", display(quote.snapshot.previousClose)],
-          ["开盘（元）", display(quote.snapshot.open)], ["最高（元）", display(quote.snapshot.high)], ["最低（元）", display(quote.snapshot.low)],
-          ["原始成交量", display(quote.snapshot.volume)], ["原始成交额", display(quote.snapshot.amount)],
-          ["供应商报价涨跌额（元）", display(quote.snapshot.reportedChangeAmount)],
-          ["供应商报价涨跌幅", displayFraction(quote.snapshot.reportedChangeFraction)],
-          ["供应商报价振幅", displayFraction(quote.snapshot.reportedAmplitudeFraction)],
-          ["供应商报价换手率", displayFraction(quote.snapshot.reportedTurnoverFraction)],
-          ["WHYJ 报价涨跌额（元）", display(quote.change.changeAmount)],
-          ["WHYJ 报价涨跌幅", displayFraction(quote.change.changeFraction)],
-        ]} /> : <p className="supporting">{quoteRowStatus[quote.status]}</p>}
+          [t("最新价（元）"), display(quote.snapshot.lastPrice)], [t("报价昨收（元）"), display(quote.snapshot.previousClose)],
+          [t("开盘（元）"), display(quote.snapshot.open)], [t("最高（元）"), display(quote.snapshot.high)], [t("最低（元）"), display(quote.snapshot.low)],
+          [t("原始成交量"), display(quote.snapshot.volume)], [t("原始成交额"), display(quote.snapshot.amount)],
+          [t("供应商报价涨跌额（元）"), display(quote.snapshot.reportedChangeAmount)],
+          [t("供应商报价涨跌幅"), displayFraction(quote.snapshot.reportedChangeFraction)],
+          [t("供应商报价振幅"), displayFraction(quote.snapshot.reportedAmplitudeFraction)],
+          [t("供应商报价换手率"), displayFraction(quote.snapshot.reportedTurnoverFraction)],
+          [t("WHYJ 报价涨跌额（元）"), display(quote.change.changeAmount)],
+          [t("WHYJ 报价涨跌幅"), displayFraction(quote.change.changeFraction)],
+        ]} /> : <p className="supporting">{t(quoteRowStatus[quote.status])}</p>}
       </section>}
-      <h5>供应商行情与估值</h5>
+      <h5>{t("供应商行情与估值")}</h5>
       <ListValues values={[
-        ["开盘（元）", display(bar?.open)], ["最高（元）", display(bar?.high)], ["最低（元）", display(bar?.low)], ["收盘（元）", display(bar?.close)],
-        ["除权参考昨收（元）", display(bar?.exRightsPreviousClose)], ["涨跌额（元）", display(bar?.changeCny)], ["涨跌幅", display(bar?.returnPct, "%")],
-        ["成交量（股）", display(quantities.volumeShares)], ["成交额（元）", display(quantities.amountCny)],
-        ["换手率", display(basic?.turnoverPct, "%")], ["PE TTM", display(basic?.peTtm)], ["PB", display(basic?.pb)],
+        [t("开盘（元）"), display(bar?.open)], [t("最高（元）"), display(bar?.high)], [t("最低（元）"), display(bar?.low)], [t("收盘（元）"), display(bar?.close)],
+        [t("除权参考昨收（元）"), display(bar?.exRightsPreviousClose)], [t("涨跌额（元）"), display(bar?.changeCny)], [t("涨跌幅"), display(bar?.returnPct, "%")],
+        [t("成交量（股）"), display(quantities.volumeShares)], [t("成交额（元）"), display(quantities.amountCny)],
+        [t("换手率"), display(basic?.turnoverPct, "%")], ["PE TTM", display(basic?.peTtm)], ["PB", display(basic?.pb)],
       ]} />
-      {tradingLimits && <section aria-label="供应商交易所限价">
-        <h5>供应商交易所限价</h5>
+      {tradingLimits && <section aria-label={t("供应商交易所限价")}>
+        <h5>{t("供应商交易所限价")}</h5>
         {tradingLimits.row ? <ListValues values={[
-          ["涨停价（元）", display(tradingLimits.row.limitUp)], ["跌停价（元）", display(tradingLimits.row.limitDown)],
-        ]} /> : <p className="supporting">归档未返回该交易日的限价。</p>}
+          [t("涨停价（元）"), display(tradingLimits.row.limitUp)], [t("跌停价（元）"), display(tradingLimits.row.limitDown)],
+        ]} /> : <p className="supporting">{t("归档未返回该交易日的限价。")}</p>}
         <p className="supporting observation-ref">{tradingLimits.source} · {tradingLimits.endpoint} · <code>{tradingLimits.ref.revision}</code>
           {" · "}<time dateTime={tradingLimits.observedAt}>{tradingLimits.observedAt}</time></p>
       </section>}
@@ -424,35 +428,35 @@ function StockListRow({ row, quote }: { row: ListRow; quote?: ObservationListQuo
       {financial && <StockListFinancial financial={financial} />}
       {membership && <StockListMembership membership={membership} result={watchlistReturn} />}
       {screener && <StockListScreener metric={screener} />}
-      <h5>WHYJ 计算</h5>
+      <h5>{t("WHYJ 计算")}</h5>
       <ListValues values={[
-        ["流通市值（元）", display(liquidity.floatValueCny)], ["按流通股计算的换手率", display(liquidity.turnoverPct, "%")],
+        [t("流通市值（元）"), display(liquidity.floatValueCny)], [t("按流通股计算的换手率"), display(liquidity.turnoverPct, "%")],
       ]} />
       <p className="supporting observation-ref">{liquidity.formula.id} v{liquidity.formula.version} · <code>{liquidity.formula.revision}</code></p>
       {minuteObservation && minuteMetric && <StockListIntraday observation={minuteObservation} metric={minuteMetric} />}
       {deviation && <StockListDeviation metric={deviation} />}
-      {limitStreaks && <section aria-label="WHYJ 连板计数">
-        <h5>WHYJ 连板计数</h5>
+      {limitStreaks && <section aria-label={t("WHYJ 连板计数")}>
+        <h5>{t("WHYJ 连板计数")}</h5>
         <ListValues values={[
-          ["连续涨停（交易日）", display(limitStreaks.consecutiveLimitUps)],
-          ["连续跌停（交易日）", display(limitStreaks.consecutiveLimitDowns)],
+          [t("连续涨停（交易日）"), display(limitStreaks.consecutiveLimitUps)],
+          [t("连续跌停（交易日）"), display(limitStreaks.consecutiveLimitDowns)],
         ]} />
         <p className="supporting observation-ref">{limitStreaks.formula.id} v{limitStreaks.formula.version} · <code>{limitStreaks.formula.revision}</code></p>
       </section>}
-      {history && <p className="supporting observation-ref">日线归档 {history.source} · {history.endpoint} · {history.observedAt}
-        {" · "}{history.firstTradeDate} 至 {history.lastTradeDate} · <code>{history.ref.revision}</code></p>}
+      {history && <p className="supporting observation-ref">{t("日线归档 ")}{history.source} · {history.endpoint} · {history.observedAt}
+        {" · "}{history.firstTradeDate}{t(" 至 ")}{history.lastTradeDate} · <code>{history.ref.revision}</code></p>}
       {daily ? <details>
-        <summary>日线技术指标</summary>
+        <summary>{t("日线技术指标")}</summary>
         <p className="supporting observation-ref">{daily.formula.id} v{daily.formula.version} · <code>{daily.formula.revision}</code></p>
         <ObservationDailyValues values={daily.values} fields={Object.keys(daily.values)} />
-      </details> : <p className="supporting">目标交易日暂无日线技术指标。</p>}
+      </details> : <p className="supporting">{t("目标交易日暂无日线技术指标。")}</p>}
       {signals && <details>
-        <summary>日线信号</summary>
+        <summary>{t("日线信号")}</summary>
         <p className="supporting observation-ref">{signals.formula.id} v{signals.formula.version} · <code>{signals.formula.revision}</code></p>
-        {signals.exchangeInputs && <p className="supporting observation-ref">限价归档 <code>{signals.exchangeInputs.limits.ref.revision}</code>
-          {" · "}未复权日线 <code>{signals.exchangeInputs.raw.ref.revision}</code></p>}
+        {signals.exchangeInputs && <p className="supporting observation-ref">{t("限价归档 ")}<code>{signals.exchangeInputs.limits.ref.revision}</code>
+          {" · "}{t("未复权日线 ")}<code>{signals.exchangeInputs.raw.ref.revision}</code></p>}
         <ListValues values={Object.entries(signals.values).map(([key, value]) =>
-          [key, value === null ? "暂无" : value ? "命中" : "未命中"])} />
+          [key, value === null ? t("暂无") : value ? t("命中") : t("未命中")])} />
       </details>}
     </div>
   </details>;
@@ -462,34 +466,35 @@ export function ObservationListResult({ result, quotes }: {
   result: ObservationListRowsPreview;
   quotes?: ObservationListQuotesPreview["quotes"];
 }) {
+  const t = useText();
   const observed = quotes?.status === "observed" ? quotes : undefined;
   const quoteBySymbol = new Map(observed?.rows.map(row => [row.symbol, row]));
-  return <section className="observation-indicators observation-list-result" aria-label="历史列表结果">
-    <h5>历史列表结果 <time dateTime={result.tradeDate}>{result.tradeDate}</time></h5>
-    <p className="supporting">{result.rows.length} 只股票 · {result.source} · 日线计算{result.adjustment === "forward" ? "前复权" : "未复权"}</p>
-    <p className="supporting">日行情 {result.observations.daily.observedAt} · 估值 {result.observations.dailyBasic.observedAt}</p>
-    <p className="supporting observation-ref">市场截面 <code>{result.marketRef.revision}</code></p>
+  return <section className="observation-indicators observation-list-result" aria-label={t("历史列表结果")}>
+    <h5>{t("历史列表结果 ")}<time dateTime={result.tradeDate}>{result.tradeDate}</time></h5>
+    <p className="supporting">{result.rows.length}{t(" 只股票 · ")}{result.source}{t(" · 日线计算")}{result.adjustment === "forward" ? t("前复权") : t("未复权")}</p>
+    <p className="supporting">{t("日行情 ")}{result.observations.daily.observedAt}{t(" · 估值 ")}{result.observations.dailyBasic.observedAt}</p>
+    <p className="supporting observation-ref">{t("市场截面 ")}<code>{result.marketRef.revision}</code></p>
     {result.screener && <details>
-      <summary>选股评分依据 · 候选 {result.screener.scoped} · 命中 {result.screener.matched}</summary>
+      <summary>{t("选股评分依据 · 候选 ")}{result.screener.scoped}{t(" · 命中 ")}{result.screener.matched}</summary>
       {result.screener.strategies.map(({ strategy, formula, candidateRevision, fieldSources, coverage }) =>
         <div key={strategy.id}>
           <p className="supporting observation-ref">{strategy.id} · <code>{strategy.revision}</code>
             {" · "}{formula.id} v{formula.version} · <code>{formula.revision}</code></p>
-          <p className="supporting observation-ref">候选修订 <code>{candidateRevision}</code>
-            {" · "}命中 {coverage.matched} · 未命中 {coverage.notMatched} · 证据不足 {coverage.unavailable}</p>
+          <p className="supporting observation-ref">{t("候选修订 ")}<code>{candidateRevision}</code>
+            {" · "}{t("命中 ")}{coverage.matched}{t(" · 未命中 ")}{coverage.notMatched}{t(" · 证据不足 ")}{coverage.unavailable}</p>
           {Object.keys(fieldSources).length > 0 && <ListValues values={Object.entries(fieldSources).map(([field, source]) =>
             [field, [source.producer, source.endpoint ?? source.formula, source.unit ?? source.nativeUnit].filter(Boolean).join(" · ")])} />}
         </div>)}
     </details>}
-    {result.limitCalendar && <p className="supporting observation-ref">连板日历 <code>{result.limitCalendar.revision}</code>
-      {" · "}{result.limitCalendar.sessions[0]} 至 {result.limitCalendar.sessions.at(-1)}</p>}
-    {result.deviationCalendar && <p className="supporting observation-ref">偏离日历 <code>{result.deviationCalendar.revision}</code>
-      {" · "}{result.deviationCalendar.sessions[0]} 至 {result.deviationCalendar.sessions.at(-1)}</p>}
+    {result.limitCalendar && <p className="supporting observation-ref">{t("连板日历 ")}<code>{result.limitCalendar.revision}</code>
+      {" · "}{result.limitCalendar.sessions[0]}{t(" 至 ")}{result.limitCalendar.sessions.at(-1)}</p>}
+    {result.deviationCalendar && <p className="supporting observation-ref">{t("偏离日历 ")}<code>{result.deviationCalendar.revision}</code>
+      {" · "}{result.deviationCalendar.sessions[0]}{t(" 至 ")}{result.deviationCalendar.sessions.at(-1)}</p>}
     {quotes && <p className="supporting" role="status">{quotes.status === "observed"
-      ? <>报价 {quotes.source} · {quotes.endpoint} · 获取于 <time dateTime={quotes.observedAt}>{quoteTime.format(new Date(quotes.observedAt))}</time>（上海）· 原始数量单位未知</>
-      : quoteBatchStatus[quotes.status]}</p>}
+      ? <>{t("报价 ")}{quotes.source} · {quotes.endpoint}{t(" · 获取于 ")}<time dateTime={quotes.observedAt}>{quoteTime.format(new Date(quotes.observedAt))}</time>{t("（上海）· 原始数量单位未知")}</>
+      : t(quoteBatchStatus[quotes.status])}</p>}
     {result.rows.length ? result.rows.map(row => <StockListRow key={row.instrument.symbol} row={row}
-      quote={quoteBySymbol.get(row.instrument.symbol)} />) : <p role="status">清单没有请求股票。</p>}
+      quote={quoteBySymbol.get(row.instrument.symbol)} />) : <p role="status">{t("清单没有请求股票。")}</p>}
   </section>;
 }
 
@@ -497,6 +502,7 @@ export function ObservationListRows({ read, readQuotes }: {
   read: WorkbenchClient["readObservationListRows"];
   readQuotes?: WorkbenchClient["readObservationListQuotes"];
 }) {
+  const t = useText();
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState<"fixed" | "quotes" | null>(null);
   const [result, setResult] = useState<ObservationListRowsPreview | null>(null);
@@ -514,9 +520,9 @@ export function ObservationListRows({ read, readQuotes }: {
     setBusy(kind); setError(""); setQuotes(undefined);
     if (kind === "fixed") setResult(null);
     try {
-      if (file.size > 128 * 1024) throw new Error("清单文件不能超过 128 KB。");
+      if (file.size > 128 * 1024) throw new Error(t("清单文件不能超过 128 KB。"));
       let value: unknown;
-      try { value = JSON.parse(await file.text()); } catch { throw new Error("无法读取 JSON 清单。"); }
+      try { value = JSON.parse(await file.text()); } catch { throw new Error(t("无法读取 JSON 清单。")); }
       const request = listRowsManifest(value);
       if (ticket !== generation.current) return;
       if (kind === "quotes" && readQuotes) {
@@ -532,27 +538,27 @@ export function ObservationListRows({ read, readQuotes }: {
     } catch (cause) {
       if (ticket !== generation.current) return;
       const code = isObject(cause) ? cause.code : undefined;
-      setError(code === "METHOD_NOT_FOUND" ? `当前服务不支持${kind === "quotes" ? "当日报价读取" : "历史股票列表"}，请更新并重新连接。` :
-        cause instanceof Error ? cause.message : "无法读取指定归档，请检查连接后重试。");
+      setError(code === "METHOD_NOT_FOUND" ? t("当前服务不支持{0}，请更新并重新连接。", [kind === "quotes" ? t("当日报价读取") : t("历史股票列表")]) :
+        cause instanceof Error ? cause.message : t("无法读取指定归档，请检查连接后重试。"));
     } finally {
       if (ticket === generation.current) setBusy(null);
     }
   };
 
   return <div className="settings-group observation-list" aria-busy={!!busy}>
-    <h4>历史股票列表</h4>
-    {!read ? <p role="status">当前服务不支持历史股票列表，请更新并重新连接。</p> : <>
-      <p className="supporting">上传与 CLI 通用的 list-rows.json，读取当前工作区的市场截面以及可选的日线、分时、限价和财务归档。</p>
-      <label className="field-row">列表清单<input type="file" accept=".json,application/json" disabled={!!busy} onChange={event => {
+    <h4>{t("历史股票列表")}</h4>
+    {!read ? <p role="status">{t("当前服务不支持历史股票列表，请更新并重新连接。")}</p> : <>
+      <p className="supporting">{t("上传与 CLI 通用的 list-rows.json，读取当前工作区的市场截面以及可选的日线、分时、限价和财务归档。")}</p>
+      <label className="field-row">{t("列表清单")}<input type="file" accept=".json,application/json" disabled={!!busy} onChange={event => {
         setFile(event.currentTarget.files?.[0] ?? null); setResult(null); setQuotes(undefined); setError("");
       }} /></label>
       <div className="observation-list-actions">
-        <button type="button" className="action" disabled={!file || !!busy} onClick={() => void load("fixed")}>{busy === "fixed" ? "正在读取归档…" : "读取列表归档"}</button>
+        <button type="button" className="action" disabled={!file || !!busy} onClick={() => void load("fixed")}>{busy === "fixed" ? t("正在读取归档…") : t("读取列表归档")}</button>
         {readQuotes && <button type="button" className="action" disabled={!file || !!busy} onClick={() => void load("quotes")}>
-          {busy === "quotes" ? "正在读取报价…" : "读取当日报价"}
+          {busy === "quotes" ? t("正在读取报价…") : t("读取当日报价")}
         </button>}
       </div>
-      {error && <p role="alert" className="operation-feedback error-feedback">{error}</p>}
+      {error && <p role="alert" className="operation-feedback error-feedback">{t(error)}</p>}
       {result && <ObservationListResult result={result} quotes={quotes} />}
     </>}
   </div>;

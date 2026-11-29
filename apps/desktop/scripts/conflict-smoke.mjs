@@ -36,7 +36,7 @@ try {
   await page.screenshot({ path: join(output, 'version-conflict.png') });
   receipt.checks.push('incompatible version is visible and existing owner is preserved');
   await writeFile(registry, original); original = undefined;
-  await page.locator('#retry').click(); await page.getByRole('combobox', { name: '研究问题', exact: true }).waitFor();
+  await page.locator('#retry').click(); await page.getByRole('combobox', { name: 'Research question', exact: true }).waitFor();
   const firstExit = new Promise(done => application.process().once('exit', done));
   await application.evaluate(({ app }) => app.quit()); await firstExit; application = undefined;
   impostor = createServer((_request, response) => { response.writeHead(200, { 'content-type': 'application/json' }); response.end(JSON.stringify({ instanceId: 'another-instance' })); });
@@ -51,7 +51,7 @@ try {
   await page.screenshot({ path: join(output, 'port-conflict.png') });
   receipt.checks.push('port identity conflict is visible and existing owner is preserved');
   await writeFile(registry, original); original = undefined; await new Promise(done => impostor.close(done)); impostor = undefined;
-  await page.locator('#retry').click(); await page.getByRole('combobox', { name: '研究问题', exact: true }).waitFor();
+  await page.locator('#retry').click(); await page.getByRole('combobox', { name: 'Research question', exact: true }).waitFor();
   const secondExit = new Promise(done => application.process().once('exit', done));
   await application.evaluate(({ app }) => app.quit()); await secondExit; application = undefined;
   original = await readFile(registry); const damaged = Buffer.from('fixture-private-marker-not-valid-json'); await writeFile(registry, damaged);
@@ -63,7 +63,7 @@ try {
   await page.screenshot({ path: join(output, 'damaged-registration.png') });
   receipt.checks.push('damaged registration is preserved without exposing contents');
   await writeFile(registry, original); original = undefined;
-  await page.locator('#retry').click(); await page.getByRole('combobox', { name: '研究问题', exact: true }).waitFor();
+  await page.locator('#retry').click(); await page.getByRole('combobox', { name: 'Research question', exact: true }).waitFor();
   const thirdExit = new Promise(done => application.process().once('exit', done));
   await application.evaluate(({ app }) => app.quit()); await thirdExit; application = undefined;
   blocker = spawn('bun', ['run', 'tests/app/dev/desktop-startup-lock.ts'], { cwd: root, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
@@ -74,7 +74,7 @@ try {
   if (!(await fetch(host.origin + '/api/workbench/bootstrap')).ok) throw Error('Waiting for startup lock stopped the existing Host');
   await page.screenshot({ path: join(output, 'startup-timeout.png') });
   const released = new Promise(done => blocker.once('exit', done)); blocker.stdin.end('\n'); await released; blocker = undefined;
-  await page.locator('#retry').click(); await page.getByRole('combobox', { name: '研究问题', exact: true }).waitFor();
+  await page.locator('#retry').click(); await page.getByRole('combobox', { name: 'Research question', exact: true }).waitFor();
   receipt.checks.push('startup timeout preserves owner and allows retry after lock release');
   receipt.result = 'passed';
 } catch (error) {

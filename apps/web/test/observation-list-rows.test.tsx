@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup } from "./fixtures/render";
 import type { ObservationListRowsPreview } from "../src/client/contract";
 import { listRowsManifest, ObservationListResult, ObservationListRows } from "../src/components/ObservationListRows";
 

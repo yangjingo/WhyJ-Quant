@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup } from "./fixtures/render";
 import { ResearchMarkdown } from "../src/components/Markdown";
 
 test("research prose renders structured paragraphs and GFM tables as accessible text", () => {

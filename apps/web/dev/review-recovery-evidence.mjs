@@ -1,3 +1,4 @@
+import { newChineseContext } from "./review-language-evidence.mjs";
 import { join } from 'node:path';
 import { HOST_PROTOCOL_VERSION, HOST_SERVICE_CONTRACT_VERSION } from '../../../src/types/workbench-host.ts';
 
@@ -6,7 +7,7 @@ export async function captureRecovery({ browser, output }) {
   const results = [];
   for (const state of ['interrupted', 'cancelled', 'failed', 'settled', 'needs_input']) {
     for (const [label, width, height] of [['wide', 1440, 900], ['narrow', 390, 844]]) {
-      const context = await browser.newContext({ viewport: { width, height } });
+      const context = await newChineseContext(browser, { viewport: { width, height } });
       const page = await context.newPage(), errors = [];
       page.on('pageerror', error => errors.push(error.message));
       try {

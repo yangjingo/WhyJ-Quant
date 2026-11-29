@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup } from "./fixtures/render";
 import { Thinking, thinkingSummary } from "../src/components/Thinking";
 import type { Turn } from "../src/client/contract";
 

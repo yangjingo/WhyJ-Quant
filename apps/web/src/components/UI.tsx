@@ -1,3 +1,4 @@
+import { useText } from "../i18n";
 import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 
@@ -8,6 +9,7 @@ export function IconButton({ name, label, expanded, controls, onClick }: { name:
   return <button type="button" className="icon-button" aria-label={label} title={label} aria-expanded={expanded} aria-controls={controls} onClick={onClick}><Icon name={name} /></button>;
 }
 export function Dialog({ title, onClose, children, className = "" }: { title: string; onClose(): void; children: ReactNode; className?: string }) {
+  const t = useText();
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const trigger = document.activeElement;
@@ -16,6 +18,6 @@ export function Dialog({ title, onClose, children, className = "" }: { title: st
     return () => { element.close(); if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus(); };
   }, []);
   return <dialog id="modal" ref={dialog} className={"app-dialog " + className} aria-labelledby="modalTitle" onCancel={event => { event.preventDefault(); onClose(); }}>
-    <header className="modal-header"><h2 id="modalTitle">{title}</h2><IconButton name="x" label="关闭窗口" onClick={onClose} /></header>{children}
+    <header className="modal-header"><h2 id="modalTitle">{title}</h2><IconButton name="x" label={t("关闭窗口")} onClick={onClose} /></header>{children}
   </dialog>;
 }

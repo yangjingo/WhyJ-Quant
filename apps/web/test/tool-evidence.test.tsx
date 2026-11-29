@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup } from "./fixtures/render";
 import { ResearchDialog } from "../src/components/ResearchDialog";
 import { createDemoClient } from "./fixtures/demo-client";
 

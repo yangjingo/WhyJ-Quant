@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup } from "./fixtures/render";
 import type { ObservationListAuctionOverlayPreview } from "../src/client/contract";
 import { AuctionOverlayResult, auctionOverlayManifest, ObservationListAuctionOverlay } from "../src/components/ObservationListAuctionOverlay";
 

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup } from "./fixtures/render";
 import { Header } from "../src/components/Chrome";
 
 test("the header exposes the three ordered actions and reports the open overview", () => {

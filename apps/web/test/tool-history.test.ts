@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup } from "./fixtures/render";
 import { createElement } from "react";
 import type { ToolActivity } from "../src/client/contract";
 import { activitySummary, ToolHistory } from "../src/components/ToolHistory";

@@ -1,3 +1,4 @@
+import { useText } from "../i18n";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { Turn } from "../client/contract";
 
@@ -9,6 +10,7 @@ export function thinkingSummary(text: string | undefined, active: boolean): stri
 
 /** Provider text is plain process content; expansion and scroll position belong to the reader. */
 export function Thinking({ turn }: { turn: Turn }) {
+  const t = useText();
   const [open, setOpen] = useState(false);
   const summary = useRef<HTMLSpanElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -22,17 +24,17 @@ export function Thinking({ turn }: { turn: Turn }) {
     if (open && body.current && following.current) body.current.scrollTop = body.current.scrollHeight;
   }, [turn.thinking, open]);
   if (!turn.thinking?.trim() && !active) return null;
-  const status = active ? "正在输出" : turn.state === "running" ? "已输出" : turn.state === "cancelled" ? "已停止"
-    : turn.state === "interrupted" ? "已中断" : turn.state === "failed" ? "已保留" : "已结束";
+  const status = active ? t("正在输出") : turn.state === "running" ? t("已输出") : turn.state === "cancelled" ? t("已停止")
+    : turn.state === "interrupted" ? t("已中断") : turn.state === "failed" ? t("已保留") : t("已结束");
   return <details className="thinking-process" data-active={active} onToggle={event => {
     setOpen(event.currentTarget.open);
     if (event.currentTarget.open && following.current && body.current) body.current.scrollTop = body.current.scrollHeight;
   }}>
-    <summary><span className="thinking-title">思考过程</span><small>{status}</small>{active && preview && <span className="thinking-preview" ref={summary}>{preview}</span>}</summary>
-    <div className="thinking-body" ref={body} tabIndex={0} role="region" aria-label="模型思考内容" onScroll={event => {
+    <summary><span className="thinking-title">{t("思考过程")}</span><small>{status}</small>{active && preview && <span className="thinking-preview" ref={summary}>{preview}</span>}</summary>
+    <div className="thinking-body" ref={body} tabIndex={0} role="region" aria-label={t("模型思考内容")} onScroll={event => {
       const element = event.currentTarget;
       following.current = element.scrollHeight - element.scrollTop - element.clientHeight <= 32;
-    }}><p>{turn.thinking || "模型正在思考，尚未返回可显示的思考文本。"}</p></div>
-    <small className="thinking-note">模型返回的过程文本，可能包含尚未核对的判断。</small>
+    }}><p>{turn.thinking || t("模型正在思考，尚未返回可显示的思考文本。")}</p></div>
+    <small className="thinking-note">{t("模型返回的过程文本，可能包含尚未核对的判断。")}</small>
   </details>;
 }

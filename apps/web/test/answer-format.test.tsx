@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup } from "./fixtures/render";
 import { ResearchMarkdown } from "../src/components/Markdown";
 
 test("existing terminal-formatted answers preserve rows instead of collapsing them into a paragraph", () => {
