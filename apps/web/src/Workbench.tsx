@@ -49,6 +49,7 @@ const reportOpen = !!report && report.sessionId === selected;
     const expandedControl = document.querySelector<HTMLElement>(".overview-expanded #overview .overview-heading-actions .text-action");
     (expandedControl ?? document.getElementById("input"))?.focus();
   });
+  const closeSidebar = () => { setSidebar(false); document.getElementById("projectSwitch")?.focus(); };
   useLayoutEffect(() => {
     if (overview && !overviewExpanded && restoreOverviewScroll.current && overviewElement.current) {
       overviewElement.current.scrollTop = collapsedOverviewScroll.current;
@@ -79,11 +80,11 @@ const reportOpen = !!report && report.sessionId === selected;
     return false;
   };
   return <div id="app" className={"app " + (sidebar ? "sidebar-open " : "") + (overview ? "" : "no-panel ") + (overviewExpanded ? "overview-expanded " : "") + (reportOpen ? "report-open" : "")} style={{ "--answer-font-size": clientSettings.fontSize + "px" } as React.CSSProperties}>
-    <Header title={session?.name ?? "研究工作台"} code={session?.code ?? ""} running={!!running} mode={client.mode}
-      sidebar={sidebar} onSidebar={() => { if (window.innerWidth <= 760 && !overviewExpanded) setOverview(false); setSidebar(!sidebar); }} onNew={() => void store.create().then(focusInput)}
+    <Header title={session?.name ?? "研究工作台"} code={session?.code ?? ""} desktop={window.location.protocol === "app:" && window.location.hostname === "desktop"}
+      sidebar={sidebar} overview={overview} onSidebar={() => { if (window.innerWidth <= 760 && !overviewExpanded) setOverview(false); setSidebar(!sidebar); }} onNew={() => void store.create().then(focusInput)}
       onSettings={() => openSettings("reading")} onOverview={() => { setSidebar(false); if (overviewExpanded) { restoreOverviewScroll.current = true; setOverviewExpanded(false); if (window.innerWidth <= 760) setOverview(false); } else { setOverview(!overview); } }} />
     <div className="workspace">
-      {sidebar && <Sessions sessions={view.sessions} active={selected} onSelect={id => void store.select(id).then(() => { if (window.innerWidth <= 760) setSidebar(false); focusInput(); })} onNew={() => void store.create().then(() => { if (window.innerWidth <= 760) setSidebar(false); focusInput(); })} onClose={() => setSidebar(false)} />}
+      {sidebar && <Sessions sessions={view.sessions} active={selected} onSelect={id => void store.select(id).then(() => { if (window.innerWidth <= 760) setSidebar(false); focusInput(); })} onNew={() => void store.create().then(() => { if (window.innerWidth <= 760) setSidebar(false); focusInput(); })} onClose={closeSidebar} />}
       <main className="session-panel" aria-hidden={reportOpen || undefined}>
         <div className="section-label"><button id="sessionTitle" title="会话设置" onClick={() => openSettings("session")}><span className="dot">◉</span>{session?.name ?? "研究会话"}</button><div className="session-actions">{snapshot && <button className="text-action" onClick={() => openResearch("conclusion")}>研究成果</button>}<small className="run-badge" data-state={snapshot?.state} role="status">{snapshot ? runLabels[snapshot.state] : view.phase === "loading" ? "读取中" : view.sessions.length ? "会话不可用" : "未连接"}</small></div></div>
         {view.error && <div role="alert" className="connection-error">{view.error} <button onClick={() => void store.load()}>重新连接</button><button aria-label="关闭提示" onClick={store.clearError}>×</button></div>}

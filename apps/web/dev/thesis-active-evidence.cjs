@@ -1,6 +1,6 @@
 async (page) => {
   await page.setViewportSize({width:1440,height:900});
-  if (!await page.getByRole('button',{name:'查看复核记录 ↗',exact:true}).isVisible()) await page.getByRole('button',{name:'切换研究概览',exact:true}).click();
+  if (!await page.getByRole('button',{name:'查看复核记录 ↗',exact:true}).isVisible()) await page.getByRole('button',{name:'行情概览',exact:true}).click();
   await page.getByRole('combobox',{name:'研究问题',exact:true}).fill('运行中保留的未发送草稿');
   await page.getByRole('button',{name:'查看复核记录 ↗',exact:true}).click();
   await page.getByRole('button',{name:'登记事件复核',exact:true}).click();

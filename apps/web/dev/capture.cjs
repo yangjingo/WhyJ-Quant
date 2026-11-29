@@ -67,7 +67,7 @@ async (page) => {
     await inspectOverviewEnd('01-overview-end-low-height');
     await page.setViewportSize({ width: 390, height: 480 });
     await page.locator('#overview').waitFor({ state: 'hidden' });
-    await page.getByRole('button', { name: '切换研究概览', exact: true }).click();
+    await page.getByRole('button', { name: '行情概览', exact: true }).click();
     await inspectOverviewEnd('01-overview-end-narrow-low-height');
     await page.setViewportSize({ width: 1440, height: 960 });
     await input.focus();

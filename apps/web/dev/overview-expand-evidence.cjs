@@ -27,14 +27,14 @@ async (page) => {
   check(!(await page.locator('#overview').isVisible()), 'narrow overlay remains over conversation');
   const after = await page.locator('#stream').evaluate(el => el.scrollTop);
   check(Math.abs(after - before) <= 2, `conversation scroll lost: ${before} -> ${after}`);
-  await page.getByRole('button', {name:'切换研究概览'}).click();
+  await page.getByRole('button', {name:'行情概览'}).click();
   const overview = page.locator('#overview');
   const marketScroll = await overview.evaluate(el => { el.scrollTop = 100; return el.scrollTop; });
   const marketSize = await overview.evaluate(el => [el.scrollHeight, el.clientHeight]);
   const expandBox = await page.getByRole('button', {name:'展开概览'}).boundingBox();
   await page.mouse.click(expandBox.x + expandBox.width / 2, expandBox.y + expandBox.height / 2);
   await page.getByRole('button', {name:'返回对话'}).click();
-  await page.getByRole('button', {name:'切换研究概览'}).click();
+  await page.getByRole('button', {name:'行情概览'}).click();
   const marketAfter = await overview.evaluate(el => el.scrollTop);
   check(Math.abs(marketAfter - marketScroll) <= 2, `Overview scroll lost: ${marketScroll} -> ${marketAfter}, before ${marketSize}, after ${await overview.evaluate(el => [el.scrollHeight, el.clientHeight])}`);
   console.log('Overview expansion: keyboard, resize, draft and both scroll positions passed');
