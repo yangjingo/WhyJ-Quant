@@ -38,13 +38,12 @@ test("data and session sections retain existing controls and honest availability
   expect(session).toContain('disabled=""');
 });
 
-test("version tells host, disconnected and demo states apart", () => {
+test("version tells host and disconnected states apart", () => {
   const reading = render("reading", "host");
   expect(reading).toContain("WhyJ Quant vtest-version");
   expect(reading.indexOf("WhyJ Quant vtest-version")).toBeGreaterThan(reading.indexOf("恢复界面默认值"));
   expect(render("reading", "host")).toContain("当前界面连接到工作区研究服务");
   expect(render("reading", "disconnected", null)).toContain("当前界面尚未连接研究服务");
-  expect(render("reading", "demo")).toContain("数据、证据与报告均为合成示例");
 });
 
 test("footer retains model, source and observation group shortcuts", () => {

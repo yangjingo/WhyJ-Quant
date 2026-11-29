@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { expect, test } from "bun:test";
-import { createDemoClient } from "../dev/demo-client";
+import { createDemoClient } from "./fixtures/demo-client";
 import { createHostClient } from "../src/client/host";
 
 async function fixture(change: (response: { body: string; headers: Record<string, string> }) => void = () => {}) {

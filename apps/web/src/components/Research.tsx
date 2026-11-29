@@ -18,7 +18,7 @@ export function displayMessageTime(value: string): string {
   return Number.isFinite(date.getTime()) ? messageDate.format(date) : "时间未知";
 }
 
-export function Transcript({ snapshot, positions, onEvidence, onReport, onSuggestion, mode = "demo" }: { snapshot: SessionSnapshot; positions: Map<string, number>; onEvidence(): void; onReport(): void; onSuggestion(text: string): void; mode?: string }) {
+export function Transcript({ snapshot, positions, onEvidence, onReport, onSuggestion }: { snapshot: SessionSnapshot; positions: Map<string, number>; onEvidence(): void; onReport(): void; onSuggestion(text: string): void }) {
   const stream = useRef<HTMLDivElement>(null);
   const [away, setAway] = useState(false);
   const [copyStatus, setCopyStatus] = useState("");
@@ -29,11 +29,11 @@ export function Transcript({ snapshot, positions, onEvidence, onReport, onSugges
   }, [copyStatus]);
   const following = useRef(true);
   const id = snapshot.identity.sessionId;
-  const suggestions = mode === "host" ? [
+  const suggestions = [
     { label: "用假设数据计算三种仓位情景", text: "请调用 calculate_position_scenarios：假设100股、成本每股10元、给定2026-10-23收盘12元、币种CNY，计算下跌10%、不变、上涨10%的盈亏。仅使用这些假设输入，不取实时行情，不作投资建议。" },
     { label: "判断一次回撤，需要先收集哪些证据？", text: "我应该收集哪些证据，才能判断回撤结构？请区分必要数据、计算方法和还不能下的结论。" },
     { label: "梳理一个可以验证的研究问题", text: "帮我把一个投资疑问整理成研究问题。请先询问研究对象、时间范围和我已有的材料，不预设结论。" },
-  ] : ["比较 002048.SZ 与沪深300今年的区间表现", "我应该收集哪些证据，才能判断回撤结构？", "帮我检查已有研究中哪些结论还缺少依据"].map(text => ({ label: text, text }));
+  ];
   useEffect(() => {
     const el = stream.current;
     if (!el) return;
@@ -50,7 +50,7 @@ export function Transcript({ snapshot, positions, onEvidence, onReport, onSugges
   return <><div id="stream" ref={stream} className="stream" role="region" aria-label="研究会话" onScroll={e => {
     const el = e.currentTarget; positions.set(id, el.scrollTop); following.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 60; setAway(!following.current);
   }}>
-    {!snapshot.turns.length && <div className="empty-state research-welcome"><span className="eyebrow">从一个明确的问题开始</span><h2>开始一份研究</h2><p>{mode === "host" ? "本机 Agent 已连接。可以先用给定数据验证工具；真实行情来源需要单独配置。" : "说明研究对象、时间区间，以及你想验证的判断。"}</p><div className="starter-questions">{suggestions.map(item => <button key={item.label} onClick={() => onSuggestion(item.text)}>{item.label}<span aria-hidden="true">↗</span></button>)}</div><p className="supporting">{mode === "host" ? "点击只会填入草稿。请核对并修改后再发送；当前连接暂未启用文件引用。" : "点击只会填入草稿。发送前可以修改问题或用 @ 添加引用。"}</p></div>}
+    {!snapshot.turns.length && <div className="empty-state research-welcome"><span className="eyebrow">从一个明确的问题开始</span><h2>开始一份研究</h2><p>本机 Agent 已连接。可以先用给定数据验证工具；真实行情来源需要单独配置。</p><div className="starter-questions">{suggestions.map(item => <button key={item.label} onClick={() => onSuggestion(item.text)}>{item.label}<span aria-hidden="true">↗</span></button>)}</div><p className="supporting">点击只会填入草稿。请核对并修改后再发送。</p></div>}
     <div className="thread-inner">{snapshot.turns.map(turn => <article className={"turn turn-" + turn.role} key={turn.id}>
       {turn.role === "user" ? <div className="question"><span className="prompt">›</span><p>{turn.text}</p></div> : <>
         {turn.state !== "settled" && <RunStatus turn={turn} />}
@@ -66,7 +66,7 @@ export function Transcript({ snapshot, positions, onEvidence, onReport, onSugges
   </div>{copyStatus && <span className="copy-feedback" role="status">{copyStatus}</span>}{away && <button className="jump-latest" onClick={() => { setAway(false); stream.current?.scrollTo({ top: stream.current.scrollHeight }); }}>回到最新 ↓</button>}</>;
 }
 
-export function Overview({ snapshot, portfolio, demo, error, onRefresh, onClose, expanded, onExpand, hidden, elementRef, children }: { snapshot: MarketSnapshot | null; portfolio: string; demo: boolean; error?: string | null; onRefresh?(failedOnly: boolean): void; onClose(): void; expanded: boolean; onExpand(): void; hidden?: boolean; elementRef?: React.Ref<HTMLElement>; children?: React.ReactNode }) {
+export function Overview({ snapshot, portfolio, error, onRefresh, onClose, expanded, onExpand, hidden, elementRef, children }: { snapshot: MarketSnapshot | null; portfolio: string; error?: string | null; onRefresh?(failedOnly: boolean): void; onClose(): void; expanded: boolean; onExpand(): void; hidden?: boolean; elementRef?: React.Ref<HTMLElement>; children?: React.ReactNode }) {
   const rows = snapshot?.quotes ?? [];
   const watch = rows.filter(q => q.group === "watchlist"), market = rows.filter(q => q.group !== "watchlist");
   const busy = snapshot?.status === "fetching";
@@ -74,16 +74,16 @@ export function Overview({ snapshot, portfolio, demo, error, onRefresh, onClose,
   const freshness = { available: "", "outside-window": "最近可用，超出请求窗口", unavailable: "无数据", refreshing: "刷新中 · 旧值", stale: "刷新失败 · 旧值" };
   const group = (title: string, items: typeof rows) => <section className="quote-group"><h3>{title} <small>{items.length}</small></h3>{items.map(q => <div className="quote-item" key={q.code}>
     <div className="quote-row"><small>{q.code}</small><span>{q.name}</span><strong className={q.change === null ? "" : q.change > 0 ? "up" : q.change < 0 ? "down" : ""}>{q.change === null ? "—" : (q.change > 0 ? "+" : "") + q.change.toFixed(2) + "%"}</strong></div>
-    {!demo && <p className="quote-meta">{q.basis === "snapshot" ? "指数快照" : "历史日线"} {q.value === null ? "—" : q.value.toFixed(2)} · {q.basis === "snapshot" ? "相对前收涨跌" : "相邻日线涨跌，非当日快照"}<br />数据日期 {q.asOfDate ?? "未提供"}{q.asOfTime ? " " + q.asOfTime : ""} · {q.provider ?? "暂无来源"}{q.freshness && freshness[q.freshness] ? " · " + freshness[q.freshness] : ""}</p>}
+    <p className="quote-meta">{q.basis === "snapshot" ? "指数快照" : "历史日线"} {q.value === null ? "—" : q.value.toFixed(2)} · {q.basis === "snapshot" ? "相对前收涨跌" : "相邻日线涨跌，非当日快照"}<br />数据日期 {q.asOfDate ?? "未提供"}{q.asOfTime ? " " + q.asOfTime : ""} · {q.provider ?? "暂无来源"}{q.freshness && freshness[q.freshness] ? " · " + freshness[q.freshness] : ""}</p>
   </div>)}</section>;
   return <aside id="overview" ref={elementRef} hidden={hidden} className="overview" data-market-colors={snapshot?.colorScheme ?? "red-up"} aria-label="行情概览" tabIndex={0}><div className="section-label"><strong>行情概览</strong><div className="overview-heading-actions"><button className="text-action" onClick={onExpand}>{expanded ? "返回对话" : "展开概览"}</button><IconButton name="x" label="收起概览" onClick={onClose} /></div></div>
     {children}
-    <div className="refresh"><span>最近拉取：{displayMarketTime(snapshot?.refreshedAt ?? "")}</span><small>{demo ? "合成示例" : snapshot?.source.provider ?? "等待数据源返回"}</small>
-      {!demo && snapshot?.pollIntervalMs !== undefined && <small className="auto-refresh">{snapshot.pollIntervalMs > 0 ? `自动刷新 · 约 ${snapshot.pollIntervalMs / 1000} 秒` : "自动刷新已暂停"}</small>}
-      {!demo && <span role="status">{error ?? states[snapshot?.status ?? "idle"]}{snapshot ? ` · ${snapshot.source.available}/${snapshot.source.total} 可用` : ""}</span>}
+    <div className="refresh"><span>最近拉取：{displayMarketTime(snapshot?.refreshedAt ?? "")}</span><small>{snapshot?.source.provider ?? "等待数据源返回"}</small>
+      {snapshot?.pollIntervalMs !== undefined && <small className="auto-refresh">{snapshot.pollIntervalMs > 0 ? `自动刷新 · 约 ${snapshot.pollIntervalMs / 1000} 秒` : "自动刷新已暂停"}</small>}
+      <span role="status">{error ?? states[snapshot?.status ?? "idle"]}{snapshot ? ` · ${snapshot.source.available}/${snapshot.source.total} 可用` : ""}</span>
       {onRefresh && <div className="overview-actions"><button className="text-action" disabled={busy} onClick={() => onRefresh(false)}>刷新行情</button>{snapshot?.retryable && <button className="text-action" disabled={busy} onClick={() => onRefresh(true)}>重试失败项</button>}</div>}
     </div>
-    <p className="quote-note">{demo ? "刷新时间不等于交易日期；概览不替代研究证据。" : "报价按源时间展示，可能延迟；历史日线回退单独标记。拉取时间不等于行情时间。"}</p>
+    <p className="quote-note">报价按源时间展示，可能延迟；历史日线回退单独标记。拉取时间不等于行情时间。</p>
     {!rows.length ? <p className="empty-state">{busy ? "正在获取行情…" : error ? "行情暂不可用，请重试" : "尚无行情数据"}</p> : <>{watch.length > 0 && <details open><summary className="watch-heading">{portfolio || "已保存观察组"}</summary>{group("关注标的", watch)}</details>}{group("市场指数", market)}</>}
   </aside>;
 }

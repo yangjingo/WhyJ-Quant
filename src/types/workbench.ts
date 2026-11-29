@@ -281,7 +281,7 @@ export interface ModelDraftSave { id: string; version: number }
 export interface RemoveModelCredential { provider: string; revision: string }
 
 export interface WorkbenchClient {
-  readonly mode: "demo" | "host" | "disconnected";
+  readonly mode: "host" | "disconnected";
   session(sessionId: string): Promise<SessionSnapshot>;
   createSession(): Promise<WorkspaceSummary>;
   renameSession(request: RenameSessionRequest): Promise<void>;

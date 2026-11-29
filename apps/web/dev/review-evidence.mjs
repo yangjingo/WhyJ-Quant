@@ -12,6 +12,26 @@ if (!runtime) throw new Error('Set WHYJ_BROWSER_RUNTIME to the isolated Playwrig
 const { chromium } = createRequire(join(resolve(runtime), 'package.json'))('playwright');
 await mkdir(output, { recursive: true });
 const children = [];
+const startHost = assets => new Promise((resolve, reject) => {
+  const child = spawn('bun', ['run', 'tests/app/dev/review-host-fixture.ts'], {
+    cwd: root, env: { ...process.env, WHYJ_REVIEW_WEB_ROOT: assets }, stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let text = '', logs = '';
+  const timer = setTimeout(() => reject(new Error('Host fixture timeout: ' + logs)), 30_000);
+  const closed = new Promise(done => child.once('close', (code) => {
+    clearTimeout(timer);
+    reject(new Error('Host fixture exited: ' + code + ' ' + logs));
+    done();
+  }));
+  children.push({ child, closed });
+  child.once('error', error => { clearTimeout(timer); reject(error); });
+  child.stderr.on('data', data => { logs += data; });
+  child.stdout.on('data', data => {
+    text += data;
+    const line = text.split('\n').find(value => value.startsWith('{"origin"'));
+    if (line) { clearTimeout(timer); resolve(JSON.parse(line)); }
+  });
+});
 const start = (directory, outDir, port) => {
   const child = spawn(process.execPath, [join(directory, 'node_modules/vite/bin/vite.js'), 'preview', '--host', '127.0.0.1', '--port', String(port), '--strictPort', '--outDir', outDir], { cwd: directory, stdio: ['ignore', 'pipe', 'pipe'] });
   let logs = ''; child.stdout.on('data', chunk => { logs += chunk; }); child.stderr.on('data', chunk => { logs += chunk; });
@@ -29,28 +49,28 @@ const start = (directory, outDir, port) => {
 let browser, context;
 const receipt = { headSha: process.env.REVIEW_HEAD_SHA, baseSha: process.env.REVIEW_BASE_SHA,
   checkoutSha: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
-  environment: { platform: process.platform, node: process.version }, data: 'synthetic demo, disconnected production, and isolated Host with controlled synthetic provider', captures: [] };
+  environment: { platform: process.platform, node: process.version }, data: 'normal builds, disconnected preview, and isolated Host with controlled provider data', captures: [] };
 try {
   const web = resolve(root, 'apps/web');
-  const ready = [start(web, 'dist-demo', 4176)(), start(web, 'dist', 4177)()];
   const baseline = process.env.WHYJ_REVIEW_BASE_ROOT;
-  if (baseline) ready.push(start(resolve(baseline, 'apps/web'), 'dist-demo', 4178)());
-  await Promise.all(ready);
+  const [currentHost, baselineHost] = await Promise.all([
+    startHost(join(web, 'dist')),
+    baseline ? startHost(resolve(baseline, 'apps/web/dist')) : null,
+    start(web, 'dist', 4177)(),
+  ]);
   browser = await chromium.launch({ headless: true });
   context = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'], recordVideo: { dir: join(output, 'video'), size: { width: 1440, height: 960 } } });
   const page = await context.newPage();
-  if (baseline) {
+  if (baselineHost) {
     for (const [width, height, name] of [[1440, 960, '00-before-wide'], [390, 844, '00-before-narrow']]) {
-      await page.setViewportSize({ width, height }); await page.goto('http://127.0.0.1:4178/');
-      await page.getByText(/WhyJ Quant/).first().waitFor(); await page.evaluate(() => document.fonts.ready);
+      await page.setViewportSize({ width, height }); await page.goto(baselineHost.origin);
+      await page.locator('#input:enabled').waitFor(); await page.evaluate(() => document.fonts.ready);
       await page.screenshot({ path: join(output, name + '.png'), scale: 'css' });
     }
   }
-  const overviewCapture = (0, eval)(await readFile(join(web, 'dev/overview-expand-evidence.cjs'), 'utf8'));
-  await overviewCapture(page);
   // The existing trusted repository capture script is a function expression used by playwright-cli.
   const capture = (0, eval)(await readFile(join(web, 'dev/capture.cjs'), 'utf8'));
-  receipt.frontend = await capture(page);
+  receipt.frontend = await capture(page, currentHost, 'http://127.0.0.1:4177/');
   const hostCapture = join(web, 'dev/review-host-evidence.mjs');
   let hasHostCapture = false;
   try { await readFile(hostCapture); hasHostCapture = true; }

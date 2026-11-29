@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createDemoClient } from "../dev/demo-client";
+import { createDemoClient } from "./fixtures/demo-client";
 import { createDisconnectedClient } from "../src/client/disconnected";
 import { createWorkbenchStore } from "../src/state/workbench-store";
 import type { SessionSnapshot, WorkbenchEvent } from "../src/client/contract";
