@@ -8,7 +8,7 @@ This is the visual specification for the website, CLI/TUI, Desktop, and generate
 
 The [product guide](./docs/prd.md#scope) defines two product forms: Desktop for Windows/macOS users and CLI/TUI for Linux professionals. Share visual semantics while adapting input, layout, shortcuts, and accessibility to each host. The Web UI is a shared implementation and development surface; the website is public presentation. Current Windows assets and screenshots do not establish macOS delivery or acceptance.
 
-**A quiet research workspace: warm black, cream text, restrained gold, and generous working space.**
+**A professional, uncluttered research workspace with warm black surfaces, cream text, restrained gold accents, and room to read.**
 
 ![Current warm workspace preview: JQ identity, Market research, Overview visible, red-up convention, synthetic demonstration data](./site/public/workspace-preview.png)
 
@@ -142,7 +142,8 @@ CLI conversation body, list text, ordinary table values and code use an opaque `
 - Prefer a continuous canvas, open sections, and a single quiet divider over repeated card borders. Leave working space without hiding useful content or creating artificial empty rows.
 - Use square terminal/data regions, 4px compact controls, and up to 12px graphical overlays. Keep pill shapes for the website's primary call to action; do not turn every data region into a rounded card.
 - Keep website navigation around 64px high and the Desktop utility bar around 48px. Maintain one clear brand group and stable alignment.
-- Use a visible 2px gold focus ring with separation from the component. Focus, selection, and hover must be distinguishable. Every icon-only control needs an accessible name.
+- Use a recognizable icon on its own when the action is clear in context. Give every icon-only control an accessible name and a tooltip. Keep visible text for content names, status messages, and actions that users would otherwise have to guess.
+- Use a visible 2px gold focus ring with separation from the component. Focus, selection, and hover must be distinguishable.
 - Provide at least 44px graphical pointer targets where practical, and prefer 48px for touch. These are product target sizes, not a conversion of Android density-independent units.
 - Keep motion functional: focus, opening, loading, and state feedback. Avoid moving logos, decorative market motion, and repeated entrance effects. Respect reduced-motion preferences.
 - Make loading, empty, partial, stale, failed, and completed states explicit. Do not communicate them through color alone.
