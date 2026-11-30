@@ -81,8 +81,24 @@ async (page, fixture, disconnected) => {
     await button('停止生成').waitFor();
     await input.fill('Keep this draft while running');
     await input.press('Enter');
-    check(await button('停止生成').isVisible(), 'Enter cancelled the active run');
-    await button('停止生成').click();
+    const stop = button('停止生成');
+    check(await stop.isVisible(), 'Enter cancelled the active run');
+    await stop.hover();
+    const stopStyle = await stop.evaluate(element => {
+      const icon = element.querySelector('svg');
+      const style = getComputedStyle(element);
+      return {
+        target: [element.offsetWidth, element.offsetHeight],
+        glyph: icon && [icon.clientWidth, icon.clientHeight],
+        background: style.backgroundColor,
+        border: style.borderTopColor,
+      };
+    });
+    check(JSON.stringify(stopStyle) === JSON.stringify({
+      target: [44, 44], glyph: [14, 14], background: 'rgba(0, 0, 0, 0)', border: 'rgba(0, 0, 0, 0)',
+    }), 'Stop hover must highlight only the 14px glyph inside its 44px target');
+    await capture('05-narrow-stop-hover');
+    await stop.click();
     await button('发送问题').waitFor();
     check(await input.inputValue() === 'Keep this draft while running', 'Stopping lost the next draft');
     await capture('06-narrow-cancelled');
