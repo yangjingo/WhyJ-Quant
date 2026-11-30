@@ -132,9 +132,11 @@ summary { cursor: pointer; min-height: 36px; display: list-item; align-content: 
 .overview[data-market-colors="green-up"] .down { color: var(--red); }
 .watch-heading { margin: 10px 16px 0; font-size: 14px; color: var(--cream); }
 .session-search, .settings-main input, .settings-main select { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--outline); border-radius: 4px; padding: 10px 12px; min-width: 0; min-height: 44px; }
-.session-search { margin: 14px; width: calc(100% - 28px); font-size: 14px; }
+.projects-header > .section-label { height: 52px; flex-wrap: nowrap; padding-block: 0; gap: 4px; }
+.projects-header strong, .session-search { min-width: 0; }
+.session-search { flex: 1; width: 100%; padding-inline: 6px; font-size: 13px; }
 .projects-header { position: sticky; top: 0; z-index: 1; background: var(--bg); }
-.projects-actions { display: flex; align-items: center; }
+.projects-actions { display: flex; align-items: center; flex: none; }
 .session-row { display: flex; border-left: 2px solid transparent; margin: 4px 0; }
 .session-row.active { border-color: var(--gold); background: var(--panel); }
 .session-select { flex: 1; min-width: 0; text-align: left; padding: 13px; }
