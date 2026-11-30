@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 
 export function Icon({ name }: { name: string }) {
-  return <svg className="ui-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><use href={"assets/lucide.svg#" + name} /></svg>;
+  return <svg className="ui-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round"><use href={"assets/lucide.svg#" + name} /></svg>;
 }
 export function IconButton({ name, label, expanded, controls, onClick }: { name: string; label: string; expanded?: boolean; controls?: string; onClick(): void }) {
   return <button type="button" className="icon-button" aria-label={label} title={label} aria-expanded={expanded} aria-controls={controls} onClick={onClick}><Icon name={name} /></button>;
