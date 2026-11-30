@@ -2,7 +2,7 @@ async (page, control, output='output/playwright/thesis-sources') => {
   const state=async()=>await(await page.request.get(control+'/state')).json();
   const mode=async value=>{if(!(await page.request.get(control+'/source-mode?value='+value)).ok())throw new Error('Mode failed');};
   await page.reload();await page.getByRole('button',{name:'研究成果',exact:true}).waitFor();
-  if(!await page.getByRole('button',{name:'查看复核记录 ↗',exact:true}).isVisible())await page.getByRole('button',{name:'切换研究概览',exact:true}).click();
+  if(!await page.getByRole('button',{name:'查看复核记录 ↗',exact:true}).isVisible())await page.getByRole('button',{name:'行情概览',exact:true}).click();
   await page.getByRole('button',{name:'查看复核记录 ↗',exact:true}).click();await page.getByRole('button',{name:'登记事件复核',exact:true}).click();
   const field=name=>page.locator('.thesis-form [name="'+name+'"]');
   await field('summary').fill('合成来源失败后保留的事件');await field('eventUrl').fill('https://example.com/disclosure-needed');

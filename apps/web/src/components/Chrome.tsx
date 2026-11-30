@@ -1,27 +1,76 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { Preferences, WorkspaceSummary } from "../client/contract";
 import type { DialogPage } from "./Settings";
 import { Icon, IconButton } from "./UI";
 import { runLabels } from "../presentation";
 
-export function Header(props: { title: string; code: string; mode: string; running: boolean; sidebar: boolean; onSidebar(): void; onNew(): void; onSettings(): void; onOverview(): void }) {
-  return <header className="topbar"><div className="brand"><img className={props.running ? "thinking-brand" : ""} alt="JQ" src="assets/logo-mark.svg" />WhyJ Quant <small>v{__APP_VERSION__}</small></div><div className="separator" />
-    <button id="projectSwitch" className="switch" aria-expanded={props.sidebar} aria-controls="projects" onClick={props.onSidebar} title="展开会话侧栏"><Icon name="panel-left" /><span>{props.code}</span><span className="project-name">{props.title}</span></button>
-    <div className="top-actions"><span className="demo">{props.mode === "demo" ? "交互演示 · 合成数据" : props.mode === "host" ? "工作区已连接" : "研究服务未连接"}</span>
-      <IconButton name="square-pen" label="新建会话" onClick={props.onNew} /><IconButton name="settings-2" label="界面设置" onClick={props.onSettings} /><IconButton name="panel-right" label="切换研究概览" onClick={props.onOverview} /></div>
+export function Header(props: { title: string; code: string; desktop: boolean; sidebar: boolean; overview: boolean; onSidebar(): void; onNew(): void; onSettings(): void; onOverview(): void }) {
+  const sidebarLabel = props.sidebar ? "收起会话侧栏" : "展开会话侧栏";
+  return <header className="topbar">
+    {!props.desktop && <div className="brand"><img alt="WhyJ Quant" src="assets/logo-mark.svg" /><span aria-hidden="true">WhyJ Quant</span></div>}
+    <button id="projectSwitch" className="switch" type="button" aria-label={sidebarLabel + " · " + props.title}
+      aria-expanded={props.sidebar} aria-controls={props.sidebar ? "projects" : undefined} onClick={props.onSidebar} title={sidebarLabel}>
+      <Icon name="notebook" /><span className="project-name" title={props.title}>{props.title}</span>{props.code && <span className="project-code">{props.code}</span>}
+    </button>
+    <div className="top-actions">
+      <IconButton name="square-pen" label="新建会话" onClick={props.onNew} />
+      <IconButton name="settings-2" label="界面设置" onClick={props.onSettings} />
+      <IconButton name="chart-no-axes-combined" label="行情概览" expanded={props.overview} controls="overview" onClick={props.onOverview} />
+    </div>
   </header>;
 }
 export function Sessions(props: { sessions: readonly WorkspaceSummary[]; active: string; onSelect(id: string): void; onNew(): void; onClose(): void }) {
+  const [searchOpen, setSearchOpen] = useState(false);
   const [search, setSearch] = useState("");
+  const searchAction = searchOpen ? "关闭搜索" : "搜索会话";
+  const searchButton = useRef<HTMLButtonElement>(null);
+  const closeSearch = () => {
+    setSearchOpen(false);
+    setSearch("");
+    searchButton.current?.focus();
+  };
   const [pinned, setPinned] = useState<string[]>([]);
-  const sessions = [...props.sessions].filter(s => (s.name + s.code).includes(search)).sort((a, b) => Number(pinned.includes(b.sessionId)) - Number(pinned.includes(a.sessionId)));
-  return <aside id="projects" className="projects" aria-label="研究会话列表"><div className="section-label"><strong>研究会话</strong><IconButton name="x" label="收起会话" onClick={props.onClose} /></div>
-    <input className="session-search" aria-label="搜索会话" placeholder="搜索会话" value={search} onChange={e => setSearch(e.target.value)} />
-    <button className="new-session" onClick={props.onNew}>＋ 新建研究</button>
-    {sessions.map(s => <div className={"session-row " + (s.sessionId === props.active ? "active" : "")} key={s.sessionId}>
-      <button className="session-select" onClick={() => props.onSelect(s.sessionId)} aria-current={s.sessionId === props.active ? "true" : undefined}><strong>{s.name}</strong><small>{s.code && s.code + " · "}{runLabels[s.state]}</small></button>
-      <button className="pin" aria-label={(pinned.includes(s.sessionId) ? "取消置顶 " : "置顶 ") + s.name} onClick={() => setPinned(p => p.includes(s.sessionId) ? p.filter(id => id !== s.sessionId) : [...p, s.sessionId])}>{pinned.includes(s.sessionId) ? "◆" : "◇"}</button>
-    </div>)}{!sessions.length && <p className="empty-state">没有匹配的会话。试试名称或证券代码。</p>}
+  const query = search.trim().toLowerCase();
+  const sessions = props.sessions.filter(s => s.name.toLowerCase().includes(query) || s.code.toLowerCase().includes(query))
+    .sort((a, b) => Number(pinned.includes(b.sessionId)) - Number(pinned.includes(a.sessionId)));
+  return <aside id="projects" className="projects" aria-label="研究会话列表" onKeyDown={event => {
+    if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      if (searchOpen) closeSearch();
+      else props.onClose();
+    }
+  }}>
+    <div className="projects-header">
+      <div className="section-label">
+        {searchOpen ? <input id="session-search" className="session-search" aria-label="搜索会话" placeholder="搜索会话"
+          autoFocus value={search} onChange={event => setSearch(event.target.value)} /> : <strong>研究会话</strong>}
+        <div className="projects-actions">
+          <button ref={searchButton} type="button" className="icon-button" aria-label={searchAction} title={searchAction}
+            aria-expanded={searchOpen} aria-controls={searchOpen ? "session-search" : undefined} onClick={() => searchOpen ? closeSearch() : setSearchOpen(true)}>
+            <Icon name={searchOpen ? "x" : "search"} />
+          </button>
+          {!searchOpen && <>
+            <IconButton name="square-pen" label="新建研究" onClick={props.onNew} />
+            <IconButton name="x" label="收起会话" onClick={props.onClose} />
+          </>}
+        </div>
+      </div>
+    </div>
+    {sessions.map(session => {
+      const isActive = session.sessionId === props.active;
+      const isPinned = pinned.includes(session.sessionId);
+      const pinLabel = (isPinned ? "取消置顶 " : "置顶 ") + session.name;
+      return <div className={"session-row " + (isActive ? "active" : "")} key={session.sessionId}>
+        <button className="session-select" type="button" onClick={() => props.onSelect(session.sessionId)} aria-current={isActive ? "true" : undefined}>
+          <strong title={session.name}>{session.name}</strong><small>{session.code && session.code + " · "}{runLabels[session.state]}</small>
+        </button>
+        <button className="icon-button pin" type="button" aria-label={pinLabel} title={pinLabel} aria-pressed={isPinned}
+          onClick={() => setPinned(previous => isPinned ? previous.filter(id => id !== session.sessionId) : [...previous, session.sessionId])}>
+          <Icon name="pin" />
+        </button>
+      </div>;
+    })}
+    {!sessions.length && <p className="empty-state" role="status">{props.sessions.length ? "没有匹配的会话。试试名称或证券代码。" : "还没有会话。新建研究以开始。"}</p>}
   </aside>;
 }
 export function Footer({ preferences, mode, onOpen }: { preferences: Preferences; mode: string; onOpen(page: DialogPage, focusPortfolio?: boolean): void }) {

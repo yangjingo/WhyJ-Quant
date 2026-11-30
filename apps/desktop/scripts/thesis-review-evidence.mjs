@@ -20,7 +20,7 @@ try {
   await page.getByTitle('展开会话侧栏',{exact:true}).click();
   await page.locator('.session-select').filter({hasText:'报告体验 · 合成研究'}).click();
   const flow = await runInThisContext('('+readFileSync(join(root,'apps/web/dev/thesis-dashboard-evidence.cjs'),'utf8')+')')(page,output);
-  if (!await page.getByRole('button',{name:'查看复核记录 ↗',exact:true}).isVisible()) await page.getByRole('button',{name:'切换研究概览',exact:true}).click();
+  if (!await page.getByRole('button',{name:'查看复核记录 ↗',exact:true}).isVisible()) await page.getByRole('button',{name:'行情概览',exact:true}).click();
   await page.getByRole('button',{name:'查看复核记录 ↗',exact:true}).click();
   await page.locator('.thesis-record').filter({hasText:'需要复核假设'}).getByRole('button',{name:'打开固定报告',exact:true}).click();
   await page.getByRole('status').filter({hasText:'隔离交互预览'}).waitFor();

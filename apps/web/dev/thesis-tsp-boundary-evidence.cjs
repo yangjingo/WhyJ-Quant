@@ -3,7 +3,7 @@ async (page, control, output='output/playwright/thesis-tsp') => {
   const state=async()=>await(await page.request.get(control+'/state')).json();
   const mode=async value=>{const response=await page.request.get(control+'/tsp-mode?value='+value);if(!response.ok()) throw new Error('Fixture mode unavailable');};
   await page.setViewportSize({width:1024,height:768});await page.reload();await page.getByRole('button',{name:'研究成果',exact:true}).waitFor();
-  if(!await page.getByRole('button',{name:'查看复核记录 ↗',exact:true}).isVisible()) await page.getByRole('button',{name:'切换研究概览',exact:true}).click();
+  if(!await page.getByRole('button',{name:'查看复核记录 ↗',exact:true}).isVisible()) await page.getByRole('button',{name:'行情概览',exact:true}).click();
   await page.getByRole('button',{name:'查看复核记录 ↗',exact:true}).click();await page.getByRole('button',{name:'登记事件复核',exact:true}).click();
   const field=name=>page.locator('.thesis-form [name="'+name+'"]');
   await field('summary').fill('合成连接失败后保留的基本面事件');await field('eventUrl').fill('https://example.com/disclosure-needed');
