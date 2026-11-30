@@ -11,11 +11,11 @@ export function canSubmitText(text: string, running: boolean, disabled: boolean,
   return !!text.trim() && !running && !disabled && !pending && !composing;
 }
 
-export function researchSummary(title: string, snapshot: SessionSnapshot, demo: boolean): string {
+export function researchSummary(title: string, snapshot: SessionSnapshot): string {
   const { output } = snapshot;
   return [
     "# " + title,
-    demo ? "> 合成演示记录，非实际研究报告。" : "> 当前界面的研究摘要，不是不可变报告原文件。",
+    "> 当前界面的研究摘要，不是不可变报告原文件。",
     "## 结论", output.conclusion.statement ?? "暂无已发布结论。",
     "## 观察条件", output.conclusion.boundary ?? "尚未提供观察条件。",
     "## 证据目录",

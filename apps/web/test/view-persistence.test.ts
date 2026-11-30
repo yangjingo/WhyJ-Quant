@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { createDemoClient } from "../dev/demo-client";
+import { createDemoClient } from "./fixtures/demo-client";
 import { createWorkbenchStore } from "../src/state/workbench-store";
 import type { ViewStorage } from "../src/state/view-persistence";
 import type { SessionSnapshot, WorkbenchClient, WorkbenchEvent } from "../src/client/contract";

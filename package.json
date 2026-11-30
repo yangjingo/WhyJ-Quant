@@ -71,7 +71,6 @@
     "web:host": "bun run src/app/bootstrap.ts",
     "host:stop": "bun run src/app/bootstrap.ts --stop",
     "web:start": "bun run web:build && bun run web:host",
-    "web:demo": "bun run --cwd apps/web dev:demo",
     "web:build": "bun run --cwd apps/web build",
     "web:check": "bun run --cwd apps/web check"
   },

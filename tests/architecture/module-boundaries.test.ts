@@ -228,10 +228,8 @@ test.each(["tui", "cli"])("%s test fence accepts the moved suite and rejects sca
   expect(check("check-test-fence.ts")).toMatchObject({ code: 1, error: expect.stringContaining(`${entry.toUpperCase()} tests must live under apps/${entry}/test/`) });
 });
 
-test("Web's explicit demo bootstrap is allowed while component dev imports remain blocked", () => {
+test("Web bootstrap cannot import a development adapter", () => {
   file("apps/web/dev/demo-client.ts", "export const createDemoClient = () => ({});");
   file("apps/web/src/main.tsx", 'if (import.meta.env.MODE === "demo") { const demo = await import("../dev/demo-client"); }');
-  expect(check().code).toBe(0);
-  file("apps/web/src/Component.tsx", 'import { createDemoClient } from "../dev/demo-client";');
   expect(check()).toMatchObject({ code: 1, error: expect.stringContaining("production-does-not-import-dev") });
 });
