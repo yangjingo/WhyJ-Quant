@@ -74,7 +74,16 @@ export function Sessions(props: { sessions: readonly WorkspaceSummary[]; active:
   </aside>;
 }
 export function Footer({ preferences, mode, onOpen }: { preferences: Preferences; mode: string; onOpen(page: DialogPage, focusPortfolio?: boolean): void }) {
-  return <footer className="status"><button className="status-model" onClick={() => onOpen("model")} title={preferences.model || "模型未连接"}><Icon name="settings-2" /><span>{preferences.model || "模型未连接"}</span></button>
-    <button className="status-source" onClick={() => onOpen("source")}>{mode === "host" && preferences.researchSource ? "研究源：" + (preferences.researchSources?.find(item => item.id === preferences.researchSource)?.label ?? preferences.researchSource) : "数据源未连接"}</button>
-    <button id="statusText" className="status-portfolio" onClick={() => onOpen("source", true)}>{preferences.portfolio || "选择投资组合"}</button></footer>;
+  const model = preferences.model || "模型未连接";
+  const source = mode === "host" && preferences.researchSource
+    ? preferences.researchSources?.find(item => item.id === preferences.researchSource)?.label ?? preferences.researchSource
+    : "";
+  const sourceLabel = source ? "研究源：" + source : "数据源未连接";
+  const watchlist = preferences.portfolio;
+  const watchlistLabel = "选择观察组" + (watchlist ? " · " + watchlist : "");
+  return <footer className="status">
+    <button className="status-model" onClick={() => onOpen("model")} title={model}><Icon name="brain-circuit" /><span>{model}</span></button>
+    <button className="status-source" onClick={() => onOpen("source")} aria-label={sourceLabel} title={sourceLabel}><Icon name="database" /><span>{source || "未连接"}</span></button>
+    <button id="statusText" className="status-portfolio" onClick={() => onOpen("source", true)} aria-label={watchlistLabel} title={watchlist || watchlistLabel}><Icon name="bookmark" /></button>
+  </footer>;
 }

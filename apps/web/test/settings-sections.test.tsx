@@ -48,5 +48,13 @@ test("version tells host and disconnected states apart", () => {
 
 test("footer retains model, source and observation group shortcuts", () => {
   const html = renderToStaticMarkup(<Footer preferences={preferences} mode="host" onOpen={() => {}} />);
-  expect(html).toContain("model-id"); expect(html).toContain("研究源：AKShare"); expect(html).toContain("Growth");
+  expect(html).toContain("<span>model-id</span>");
+  expect(html).toContain('aria-label="研究源：AKShare"');
+  expect(html).toContain("<span>AKShare</span>");
+  expect(html).toContain('aria-label="选择观察组 · Growth" title="Growth"');
+  expect(html).not.toContain("<span>Growth</span>");
+
+  const disconnected = renderToStaticMarkup(<Footer preferences={preferences} mode="disconnected" onOpen={() => {}} />);
+  expect(disconnected).toContain('aria-label="数据源未连接"');
+  expect(disconnected).toContain("<span>未连接</span>");
 });

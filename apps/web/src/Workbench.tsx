@@ -3,6 +3,7 @@ import type { ArtifactSummary, WorkbenchClient } from "./client/contract";
 import { createWorkbenchStore } from "./state/workbench-store";
 import { Composer } from "./components/Composer";
 import { Header, Sessions, Footer } from "./components/Chrome";
+import { Icon } from "./components/UI";
 import { Transcript, Overview } from "./components/Research";
 import type { DialogPage } from "./components/Settings";
 import type { ResearchPage } from "./components/ResearchDialog";
@@ -87,8 +88,8 @@ const reportOpen = !!report && report.sessionId === selected;
       {sidebar && <Sessions sessions={view.sessions} active={selected} onSelect={id => void store.select(id).then(() => { if (window.innerWidth <= 760) setSidebar(false); focusInput(); })} onNew={() => void store.create().then(() => { if (window.innerWidth <= 760) setSidebar(false); focusInput(); })} onClose={closeSidebar} />}
       <main className="session-panel" aria-hidden={reportOpen || undefined}>
         <div className="section-label"><button id="sessionTitle" title="会话设置" onClick={() => openSettings("session")}><span className="dot">◉</span>{session?.name ?? "研究会话"}</button><div className="session-actions">{snapshot && <button className="text-action" onClick={() => openResearch("conclusion")}>研究成果</button>}<small className="run-badge" data-state={snapshot?.state} role="status">{snapshot ? runLabels[snapshot.state] : view.phase === "loading" ? "读取中" : view.sessions.length ? "会话不可用" : "未连接"}</small></div></div>
-        {view.error && <div role="alert" className="connection-error">{view.error} <button onClick={() => void store.load()}>重新连接</button><button aria-label="关闭提示" onClick={store.clearError}>×</button></div>}
-        {operationError && <div role="alert" className="connection-error">{operationError} <button onClick={() => void store.load()}>重新读取</button><button aria-label="关闭提示" onClick={() => setOperationError("")}>×</button></div>}
+        {view.error && <div role="alert" className="connection-error">{view.error} <button onClick={() => void store.load()}>重新连接</button><button aria-label="关闭提示" onClick={store.clearError}><Icon name="x" /></button></div>}
+        {operationError && <div role="alert" className="connection-error">{operationError} <button onClick={() => void store.load()}>重新读取</button><button aria-label="关闭提示" onClick={() => setOperationError("")}><Icon name="x" /></button></div>}
         {view.storageWarning && <div role="status" className="connection-error">{view.storageWarning}</div>}
         {(snapshot?.state === "interrupted" || snapshot?.recovery?.acknowledgementRequired) && <div role="status" className="recovery-notice">
           <strong>{snapshot.state === "cancelled" ? "研究已请求停止，工具结果待核对" : snapshot.state === "interrupted" ? "上次研究意外中断" : "工具结果待核对"}</strong><p>{snapshot.state === "cancelled" ? "已请求停止研究，原任务不会自动重跑。" : snapshot.state === "interrupted" ? "已保存的内容已恢复，原任务不会自动重跑。" : "已保留当前状态，原任务不会自动重跑。"}{snapshot.recovery?.acknowledgementRequired ? snapshot.recovery.unconfirmedTools > 0 ? `${snapshot.recovery.unconfirmedTools} 次工具调用的结果待核对，请核对后再继续提问。` : "执行记录不完整，无法确认工具是否运行，请核对后再继续提问。" : "可以继续提问，或新建研究。"}</p>
