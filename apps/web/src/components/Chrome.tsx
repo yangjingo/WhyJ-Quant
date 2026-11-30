@@ -10,7 +10,7 @@ export function Header(props: { title: string; code: string; desktop: boolean; s
     {!props.desktop && <div className="brand"><img alt="WhyJ Quant" src="assets/logo-mark.svg" /><span aria-hidden="true">WhyJ Quant</span></div>}
     <button id="projectSwitch" className="switch" type="button" aria-label={sidebarLabel + " · " + props.title}
       aria-expanded={props.sidebar} aria-controls={props.sidebar ? "projects" : undefined} onClick={props.onSidebar} title={sidebarLabel}>
-      <Icon name="messages-square" /><span className="project-name" title={props.title}>{props.title}</span>{props.code && <span className="project-code">{props.code}</span>}
+      <Icon name="notebook" /><span className="project-name" title={props.title}>{props.title}</span>{props.code && <span className="project-code">{props.code}</span>}
     </button>
     <div className="top-actions">
       <IconButton name="square-pen" label="新建会话" onClick={props.onNew} />
@@ -22,6 +22,7 @@ export function Header(props: { title: string; code: string; desktop: boolean; s
 export function Sessions(props: { sessions: readonly WorkspaceSummary[]; active: string; onSelect(id: string): void; onNew(): void; onClose(): void }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [search, setSearch] = useState("");
+  const searchAction = searchOpen ? "关闭搜索" : "搜索会话";
   const searchButton = useRef<HTMLButtonElement>(null);
   const closeSearch = () => {
     setSearchOpen(false);
@@ -44,10 +45,14 @@ export function Sessions(props: { sessions: readonly WorkspaceSummary[]; active:
         {searchOpen ? <input id="session-search" className="session-search" aria-label="搜索会话" placeholder="搜索会话"
           autoFocus value={search} onChange={event => setSearch(event.target.value)} /> : <strong>研究会话</strong>}
         <div className="projects-actions">
-          <button ref={searchButton} type="button" className="icon-button" aria-label="搜索会话" title="搜索会话"
-            aria-expanded={searchOpen} aria-controls={searchOpen ? "session-search" : undefined} onClick={() => searchOpen ? closeSearch() : setSearchOpen(true)}><Icon name="search" /></button>
-          <IconButton name="square-pen" label="新建研究" onClick={props.onNew} />
-          <IconButton name="x" label="收起会话" onClick={props.onClose} />
+          <button ref={searchButton} type="button" className="icon-button" aria-label={searchAction} title={searchAction}
+            aria-expanded={searchOpen} aria-controls={searchOpen ? "session-search" : undefined} onClick={() => searchOpen ? closeSearch() : setSearchOpen(true)}>
+            <Icon name={searchOpen ? "x" : "search"} />
+          </button>
+          {!searchOpen && <>
+            <IconButton name="square-pen" label="新建研究" onClick={props.onNew} />
+            <IconButton name="x" label="收起会话" onClick={props.onClose} />
+          </>}
         </div>
       </div>
     </div>
