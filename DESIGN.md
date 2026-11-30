@@ -143,6 +143,7 @@ CLI conversation body, list text, ordinary table values and code use an opaque `
 - Use square terminal/data regions, 4px compact controls, and up to 12px graphical overlays. Keep pill shapes for the website's primary call to action; do not turn every data region into a rounded card.
 - Keep website navigation around 64px high and the Desktop utility bar around 48px. Maintain one clear brand group and stable alignment.
 - Use a recognizable icon on its own when the action is clear in context. Give every icon-only control an accessible name and a tooltip. Keep visible text for content names, status messages, and actions that users would otherwise have to guess.
+- Render shared workbench action and status icons in a 14 × 14 CSS px box with a 1 CSS px visible stroke. Size the interactive target independently. Use 44 × 44 CSS px for standard icon buttons.
 - Use a visible 2px gold focus ring with separation from the component. Focus, selection, and hover must be distinguishable.
 - Provide at least 44px graphical pointer targets where practical, and prefer 48px for touch. These are product target sizes, not a conversion of Android density-independent units.
 - Keep motion functional: focus, opening, loading, and state feedback. Avoid moving logos, decorative market motion, and repeated entrance effects. Respect reduced-motion preferences.
