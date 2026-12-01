@@ -14,6 +14,7 @@ type PlotMode = typeof plotModes[number][0];
 type PriceDisplay = "table" | PlotMode;
 export interface ChartView { range: "20" | "60" | "all"; mode: PlotMode }
 const defaultChartView: ChartView = { range: "all", mode: "line" };
+const rowsInRange = (rows: ResearchBar[], range: ChartView["range"]) => range === "all" ? rows : rows.slice(-Number(range));
 
 const labels = { quote: "行情摘要", history: "历史行情", news: "标的新闻", unavailable: "行情资料" };
 const adjustments = new Map([["forward-adjusted", "前复权"], ["unadjusted", "未复权"], ["unit-nav", "单位净值"], ["index-level", "指数点位"]]);
@@ -132,8 +133,7 @@ function HistoryView({ card }: { card: Extract<ResearchMarketCard, { rows: unkno
   const { chart, changeChart } = useContext(Context);
   // Tool results are immutable per card. Keep the plot stable across repeated Session snapshots.
   const [fixedRows] = useState(card.rows);
-  const maxRows = chart.range === "all" ? fixedRows.length : Number(chart.range);
-  const rows = useMemo(() => fixedRows.slice(-maxRows), [fixedRows, maxRows]);
+  const rows = useMemo(() => rowsInRange(fixedRows, chart.range), [fixedRows, chart.range]);
   const mode = chart.mode;
   return <><div className="research-market-controls">
     <div role="group" aria-label={t("行情区间")}>{([["20", "20 日"], ["60", "60 日"], ["all", "全部"]] as const)
@@ -284,6 +284,7 @@ export function ExpandedPriceView({ card, view = defaultChartView, onClose }: {
 }) {
   const t = useText();
   const [display, setDisplay] = useState<PriceDisplay>(card.kind === "history" ? view.mode : "table");
+  const rows = useMemo(() => rowsInRange(card.rows, view.range), [card.rows, view.range]);
   const header = useRef<HTMLElement>(null);
   useLayoutEffect(() => { header.current?.querySelector("button")?.focus({ preventScroll: true }); }, []);
   return <section className="research-expanded-view" aria-labelledby="expanded-price-title" onKeyDown={event => {
@@ -293,14 +294,14 @@ export function ExpandedPriceView({ card, view = defaultChartView, onClose }: {
       <h2 id="expanded-price-title">{t("行情详情")} · {card.symbol}</h2>
       <IconButton className="research-expand-action" name="minimize-2" label={t("收起行情")} onClick={onClose} />
     </header>
-    <div className="research-table-meta"><SourceCaption card={card} /><small>{t("{0} 个交易日", [card.rows.length])}</small></div>
+    <div className="research-table-meta"><SourceCaption card={card} /><small>{t("{0} 个交易日", [rows.length])}</small></div>
     {card.kind === "history" && <div className="research-market-controls research-expanded-controls">
       <div role="group" aria-label={t("行情显示方式")}>
         {([["table", "表格"], ...plotModes] as const).map(([value, label]) =>
           <button key={value} type="button" aria-pressed={display === value} onClick={() => setDisplay(value)}>{t(label)}</button>)}
       </div>
     </div>}
-    <Context.Provider value={{ card, chart: view, changeChart() {} }}>
+    <Context.Provider value={{ card: { ...card, rows }, chart: view, changeChart() {} }}>
       <RenderSpec spec={{ root: "detail", elements: { detail: { type: "PriceDetail", props: { dataRef: "tool-result", display } } } }} />
     </Context.Provider>
   </section>;

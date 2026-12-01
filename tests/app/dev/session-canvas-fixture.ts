@@ -48,9 +48,10 @@ const model = Bun.serve({ hostname: "127.0.0.1", port: 0, idleTimeout: 60, async
         `data: ${JSON.stringify({ id, object: "chat.completion.chunk", created: 0, model: payload.model, choices: [{ index: 0, delta, finish_reason: finishReason }] })}\n\n`));
       const finish = (reason: string) => { push({}, reason); controller.enqueue(encode.encode("data: [DONE]\n\n")); controller.close(); };
       if (observations) {
-        const window = observationWindows[completedTools];
+        const fullHistory = user.includes("Compare date ranges");
+        const window = (fullHistory ? [[0, rows.length - 1]] : observationWindows)[completedTools];
         if (!window) {
-          push({ role: "assistant", content: "已读取 35 条日线观察。采集规则与各条观察由工作台呈现。样本使用本地合成档案。" });
+          push({ role: "assistant", content: fullHistory ? "Compare the selected dates in the chart and table." : "已读取 35 条日线观察。采集规则与各条观察由工作台呈现。样本使用本地合成档案。" });
           timer = setTimeout(() => finish("stop"), 2500);
           return;
         }

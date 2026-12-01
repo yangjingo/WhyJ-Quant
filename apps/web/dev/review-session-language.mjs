@@ -235,8 +235,30 @@ export async function captureSessionLanguages(browser, origin, output) {
     });
     assert.deepEqual(leak, []);
     assert.equal(await stream.evaluate(node => node.scrollWidth <= node.clientWidth), true);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.getByRole("button", exact("New session")).click();
+    await empty.waitFor();
+    await input.fill("Compare date ranges");
+    await page.getByRole("button", exact("Send question")).click();
+    await page.locator(".run-badge[data-state=settled]").waitFor();
+    for (const days of [20, 60]) {
+      await chart.getByRole("button", exact(`${days} days`)).click();
+      const dateRange = await chart.locator(".research-market-range").innerText();
+      const [firstDate, lastDate] = dateRange.match(/\d{4}-\d{2}-\d{2}/g);
+      await chart.getByRole("button", exact(englishDetails.expand)).click();
+      const detail = page.getByRole("region", exact(englishDetails.title));
+      await detail.getByRole("img", exact(englishDetails.plot)).waitFor();
+      assert.match(await detail.locator(".research-table-meta").innerText(), new RegExp(`\\b${days} trading days\\b`));
+      await detail.getByRole("button", exact(englishDetails.table)).click();
+      const dates = await detail.locator("tbody time").allTextContents();
+      assert.equal(dates.length, days);
+      assert.equal(dates[0], firstDate);
+      assert.equal(dates.at(-1), lastDate);
+      await screenshot(`session-workspace-table-${days}-days`);
+      await detail.getByRole("button", exact(englishDetails.collapse)).click();
+    }
     assert.deepEqual(errors, []);
-    return { defaultLanguage: "en", switched: ["zh-CN", "en"], sessionAndDraftPreserved: true, readingPositionPreserved: true, chartModePreserved: true, savedLanguagePersisted: true, workspaceOnly: true, singleClickExpand: true, externalControlsUsable: true, creamAccent: true, glyphFocus: true, englishLabelLeak: false };
+    return { defaultLanguage: "en", switched: ["zh-CN", "en"], sessionAndDraftPreserved: true, readingPositionPreserved: true, chartModePreserved: true, savedLanguagePersisted: true, workspaceOnly: true, singleClickExpand: true, expandedDateRanges: [20, 60], externalControlsUsable: true, creamAccent: true, glyphFocus: true, englishLabelLeak: false };
   } finally {
     await context.close();
   }
