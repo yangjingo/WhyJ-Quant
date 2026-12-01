@@ -62,8 +62,11 @@ export function Transcript({ snapshot, positions, onEvidence, onReport, onSugges
     observedTop.current = el.scrollTop;
     setAway(!following.current);
     const observer = new ResizeObserver(() => {
-      if (!el.clientHeight || !following.current) return;
-      el.scrollTop = el.scrollHeight;
+      if (!el.clientHeight) return;
+      const bottom = Math.max(0, el.scrollHeight - el.clientHeight);
+      // A scroll whose event has not arrived yet takes precedence over restoration.
+      if (!following.current && Math.abs(el.scrollTop - Math.min(observedTop.current, bottom)) > 1) return;
+      el.scrollTop = following.current ? bottom : (positions.get(id) ?? el.scrollTop);
       observedTop.current = el.scrollTop;
     });
     observer.observe(content);
