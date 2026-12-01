@@ -13,8 +13,8 @@ if (!runtime) throw new Error('Set WHYJ_BROWSER_RUNTIME to the isolated Playwrig
 const { chromium } = createRequire(join(resolve(runtime), 'package.json'))('playwright');
 await mkdir(output, { recursive: true });
 const children = [];
-const startHost = assets => new Promise((resolve, reject) => {
-  const child = spawn('bun', ['run', 'tests/app/dev/review-host-fixture.ts'], {
+const startHost = (assets, argumentsList = []) => new Promise((resolve, reject) => {
+  const child = spawn('bun', ['run', 'tests/app/dev/review-host-fixture.ts', ...argumentsList], {
     cwd: root, env: { ...process.env, WHYJ_REVIEW_WEB_ROOT: assets }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   let text = '', logs = '';
@@ -73,6 +73,13 @@ try {
   // The existing trusted repository capture script is a function expression used by playwright-cli.
   const capture = (0, eval)(await readFile(join(web, 'dev/capture.cjs'), 'utf8'));
   receipt.frontend = await capture(page, currentHost, 'http://127.0.0.1:4177/');
+  const transcript = await startHost(join(web, 'dist'), ['--session-transcript']);
+  const transcriptPage = await context.newPage();
+  try {
+    await transcriptPage.goto(transcript.origin + '/?control=' + encodeURIComponent(transcript.control));
+    const captureTranscript = (0, eval)(await readFile(join(web, 'dev/session-transcript-evidence.cjs'), 'utf8'));
+    receipt.transcript = await captureTranscript(transcriptPage);
+  } finally { await transcriptPage.close(); }
   const hostCapture = join(web, 'dev/review-host-evidence.mjs');
   let hasHostCapture = false;
   try { await readFile(hostCapture); hasHostCapture = true; }

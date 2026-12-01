@@ -17,6 +17,7 @@ if (requestedRoot) {
 process.env.OHQUANT_DIR = root; process.env.NO_PROXY = "127.0.0.1,localhost";
 const keepSettings = process.env.WHYJ_REVIEW_KEEP_SETTINGS === "1";
 if (requestedRoot && existsSync(resolveSettingsPath()) && !keepSettings) throw new Error("Fixture refuses to overwrite existing settings");
+const sessionTranscript = process.argv.includes("--session-transcript");
 let stage = "idle", advance: (() => void) | undefined, requests = 0, probes = 0, fail = false, legacy = false, sequence = 0, marketRound = 0;
 const legacyAnswer = "以下为合成展示，不是投资结论。\n\n\n观察摘要\n────────────────────────\n假设 A    2026-10-23    0.00 CNY    —\n假设 B    2026-10-22    80.00 USD   跨窗口，不能直接比较\n\n\n复核边界\n────────────────────────\n原始数据尚未独立复核，不代表实际行情。";
 const provider = Bun.serve({ hostname: "127.0.0.1", port: 0, idleTimeout: 255, async fetch(request) {
@@ -40,11 +41,33 @@ const provider = Bun.serve({ hostname: "127.0.0.1", port: 0, idleTimeout: 255, a
   if (!returning) { fail = JSON.stringify(payload.messages[index]?.content).includes("FAIL"); legacy = JSON.stringify(payload.messages[index]?.content).includes("LEGACY"); }
   const callId = "review-call-" + (++sequence), encoder = new TextEncoder();
   let heartbeat: ReturnType<typeof setInterval>;
+  let transcriptTimer: ReturnType<typeof setTimeout> | undefined;
   const chunk = (delta: unknown, finish_reason: string | null = null) => encoder.encode("data: " + JSON.stringify({ id: "controlled-review", object: "chat.completion.chunk", created: 0, model: payload.model, choices: [{ index: 0, delta, finish_reason }] }) + "\n\n");
   return new Response(new ReadableStream<Uint8Array>({ start(controller) {
     const send = (delta: unknown) => controller.enqueue(chunk(delta));
     const end = (reason: string) => { clearInterval(heartbeat); controller.enqueue(chunk({}, reason)); controller.enqueue(encoder.encode("data: [DONE]\n\n")); controller.close(); };
     heartbeat = setInterval(() => { try { controller.enqueue(encoder.encode(": fixture keepalive\n\n")); } catch { clearInterval(heartbeat); } }, 5000);
+    if (sessionTranscript && !returning) {
+      const manual = JSON.stringify(payload.messages[index]?.content).includes("SESSION-FOLLOW");
+      const rows = (from: number, count: number) => Array.from({ length: count }, (_, offset) =>
+        "观察 " + (from + offset) + " · 对齐一段合成行情，记录日期、收盘价与成交量。").join("\n\n");
+      const parts = [
+        "## 流式研究 · 合成样本\n\n" + rows(1, 18),
+        "\n\n### 收盘价轨迹\n\n" + rows(19, 8),
+        "\n\n### 成交量与缺失值\n\n" + rows(27, 8),
+        "\n\n### 样本比较\n\n| 对象 | 日期 | 收盘价 | 成交量 | 来源 | 复权 |\n| --- | --- | --- | --- | --- | --- |\n| 示例标的 | 2026-10-23 | 12.00 | 100 | 合成 | 未复权 |\n\n" + rows(35, 5),
+        "\n\n### 研究结束\n\n最后一行 · 合成数据仅供会话体验。",
+      ];
+      const step = (position: number) => {
+        stage = "session-" + (position + 1);
+        send(position === 0 ? { role: "assistant", content: parts[position] } : { content: parts[position] });
+        if (position === parts.length - 1) { end("stop"); return; }
+        if (manual) advance = () => step(position + 1);
+        else transcriptTimer = setTimeout(() => step(position + 1), 1700);
+      };
+      step(0);
+      return;
+    }
     if (returning) {
       stage = "answering"; send({ role: "assistant", content: fail ? "受控验收：工具失败已保留。" : legacy ? legacyAnswer : "受控验收：计算工具已返回假设结果，非投资结论。\n\n| 对象 | 观察日期 | 观察值 | 币种 | 缺失字段 | 比较限制 |\n| --- | --- | --- | --- | --- | --- |\n| A | 2026-10-23 | 0.00 | CNY | — | 同一窗口 |\n| B | 2026-10-22 | 80.00 | USD | — | 跨窗口，不直接比较 |" });
       advance = () => { stage = "idle"; end("stop"); }; return;
@@ -56,7 +79,7 @@ const provider = Bun.serve({ hostname: "127.0.0.1", port: 0, idleTimeout: 255, a
           send({ tool_calls: [{ index: 0, function: { arguments: args.slice(1) } }] }); end("tool_calls"); };
       };
     };
-  }, cancel() { clearInterval(heartbeat); if (callId === "review-call-" + sequence) { stage = "idle"; advance = undefined; } } }), { headers: { "Content-Type": "text/event-stream" } });
+  }, cancel() { clearInterval(heartbeat); clearTimeout(transcriptTimer); if (callId === "review-call-" + sequence) { stage = "idle"; advance = undefined; } } }), { headers: { "Content-Type": "text/event-stream" } });
 } });
 const settings = structuredClone(DEFAULT_SETTINGS); settings.provider = "custom"; settings.model = "review-fixture"; settings.thinkingLevel = "off";
 settings.providers = { custom: { api: "openai-completions", baseUrl: provider.url.origin + "/v1", apiKey: "review-fixture-dummy-not-a-secret" } }; if (!keepSettings) saveSettings(settings);

@@ -1,10 +1,16 @@
-import { chineseText, useText, type Translate } from "../i18n";
+import { chineseText, toolContext, useText, type Translate } from "../i18n";
 import type { ToolActivity, Turn } from "../client/contract";
 
 import { ToolResult } from "./ToolResult";
+import { Icon } from "./UI";
+
 
 export const toolStateLabels: Record<ToolActivity["state"], string> = {
   preparing: "准备中", running: "执行中", completed: "已完成", failed: "未成功", cancelled: "已停止", "not-run": "未执行", unconfirmed: "待核对",
+};
+const toolStateIcons: Record<ToolActivity["state"], string> = {
+  preparing: "clock", running: "wrench", completed: "check", failed: "circle-alert",
+  cancelled: "square", "not-run": "x", unconfirmed: "info",
 };
 export function activitySummary(items: readonly ToolActivity[], t: Translate = chineseText): string {
   const counts = ["running", "preparing", "unconfirmed", "completed", "failed", "cancelled", "not-run"] as const;
@@ -27,18 +33,31 @@ export function ToolHistory({ turn, onEvidence }: { turn: Turn; onEvidence?(): v
   const items = turn.activity ?? [];
   if (!items.length) return null;
   const records = <>
-      <ol className="tool-records">{items.map(item => <li key={item.id}>
-        <details className="tool-record" data-state={item.state}>
-          <summary><span className="tool-record-title">{item.title ?? t("研究工具")}</span>{item.context && <span className="tool-record-preview">{item.context}</span>}<span className="tool-record-state">{t(toolStateLabels[item.state])}{item.elapsedMs === undefined ? "" : t(" · {0} 秒", [(item.elapsedMs / 1000).toFixed(2)])}</span></summary>
-          {item.context && <p className="tool-record-context">{item.context}</p>}
-          <p>{t(explanations[item.state])}</p>
-          <dl><dt>{t("工具")}</dt><dd><code>{item.name}</code></dd><dt>{t("调用标识")}</dt><dd><code>{item.id}</code></dd></dl>
-          <ToolResult item={item} />
-        </details>
+      <ol className="tool-records">{items.map(item => <li key={item.id} className="tool-record" data-state={item.state}>
+          <div className="tool-record-heading">
+            <span className="tool-record-title">{item.title ? t(item.title) : t("研究工具")}</span>
+            <span className="tool-record-state" title={t(toolStateLabels[item.state])}>
+              <Icon name={toolStateIcons[item.state]} /><span className="sr-only">{t(toolStateLabels[item.state])}</span>
+              {item.elapsedMs !== undefined && <span>{t("{0} 秒", [(item.elapsedMs / 1000).toFixed(2)])}</span>}
+            </span>
+          </div>
+          <details className="tool-record-details">
+            <summary><span className="session-chevron"><Icon name="chevron-down" /></span>{t("调用详情")}</summary>
+            <dl>
+              {item.context && <><dt>{t("输入摘要")}</dt><dd>{toolContext(item, t)}</dd></>}
+              <dt>{t("工具")}</dt><dd><code>{item.name}</code></dd>
+              <dt>{t("调用标识")}</dt><dd><code>{item.id}</code></dd>
+            </dl>
+            {(item.state !== "completed" || !item.result) && <p>{t(explanations[item.state])}</p>}
+            {item.result && <h4>{t("工具返回文本")}</h4>}
+            <ToolResult item={item} inline />
+          </details>
       </li>)}</ol>
-      <p className="tool-history-note">{t("工具结果按调用保留，失败记录不作为成功证据。")}</p>
       {onEvidence && <button className="text-action" onClick={onEvidence}>{t("查看本会话研究证据")}</button>}
     </>;
   return turn.state === "running" ? <section className="process tool-history live-tools" aria-label={t("执行记录")}>{records}</section>
-    : <details className="process tool-history"><summary><span>{t("执行记录")}</span><small>{activitySummary(items, t)}</small></summary>{records}</details>;
+    : <details className="process tool-history">
+      <summary><span className="session-chevron"><Icon name="chevron-down" /></span><Icon name="list-tree" /><span>{t("执行记录")}</span><small>{activitySummary(items, t)}</small></summary>
+      {records}
+    </details>;
 }

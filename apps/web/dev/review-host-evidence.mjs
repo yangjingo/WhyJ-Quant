@@ -1,4 +1,4 @@
-import { newChineseContext } from "./review-language-evidence.mjs";
+import { newChineseContext } from './review-language-evidence.mjs';
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { writeFile } from 'node:fs/promises';
@@ -101,8 +101,7 @@ export async function captureHost({ browser, output, root }) {
     await capture('host-09-result');
     const modelCallsBeforeEvidence = (await (await fetch(fixture.control + '/state')).json()).requests;
     await page.locator('.tool-history').last().locator('summary').first().click();
-    await page.locator('.tool-record').last().locator('summary').first().click();
-    await page.locator('.tool-record').last().getByText('查看工具返回内容', { exact: true }).click();
+    await page.locator('.tool-record').last().getByText('调用详情', { exact: true }).click();
     await page.locator('.tool-record .tool-result pre').last().filter({ hasText: '100' }).waitFor();
     await capture('host-tool-result-expanded');
     await page.getByRole('button', { name: '查看本会话研究证据', exact: true }).last().click();
@@ -152,7 +151,7 @@ export async function captureHost({ browser, output, root }) {
     await page.setViewportSize({ width: 390, height: 844 }); await capture('host-15-narrow');
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await submit('Reduced motion fixture');
-    if (await page.locator('.agent-status-mark').last().evaluate(element => getComputedStyle(element).animationName) !== 'none') throw new Error('Reduced motion animates');
+    if (await page.locator('.agent-status > .ui-icon').last().evaluate(element => getComputedStyle(element).animationName) !== 'none') throw new Error('Reduced motion animates');
     await capture('host-16-reduced-motion'); await stop();
     await page.setViewportSize({ width: 1280, height: 720 });
     await submit('LEGACY synthetic reading exhibit'); await next(); await state('思考中'); await next(); await state('准备调用工具'); await next(); await state('正在调用工具'); await next(); await state('正在生成回答'); await next();
