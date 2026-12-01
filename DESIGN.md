@@ -8,7 +8,7 @@ This is the visual specification for the website, CLI/TUI, Desktop, and generate
 
 The [product guide](./docs/prd.md#scope) defines two product forms: Desktop for Windows/macOS users and CLI/TUI for Linux professionals. Share visual semantics while adapting input, layout, shortcuts, and accessibility to each host. The Web UI is a shared implementation and development surface; the website is public presentation. Current Windows assets and screenshots do not establish macOS delivery or acceptance.
 
-**A quiet research workspace: warm black, cream text, restrained gold, and generous working space.**
+**A professional, uncluttered research workspace with warm black surfaces, cream text and accents, and room to read.**
 
 ![Current warm workspace preview: JQ identity, Market research, Overview visible, red-up convention, synthetic demonstration data](./site/public/workspace-preview.png)
 
@@ -31,8 +31,8 @@ Keep three levels of responsibility clear:
 
 | Level | Example | Responsibility |
 |---|---|---|
-| Reference value | `ref.color.gold = #C99A2E` | A reusable palette value |
-| Semantic role | `sys.color.primary = ref.color.gold` | What that value means in the interface |
+| Reference value | `ref.color.cream = #FFF3C4` | A reusable palette value |
+| Semantic role | `sys.color.primary = ref.color.cream` | What that value means in the interface |
 | Component assignment | `button.primary.background = sys.color.primary` | Where a role is used |
 
 These semantic names describe the design contract; the implementation uses the existing shared token names. The shared implementation owner remains [theme-colors.ts](./src/types/theme-colors.ts).
@@ -46,13 +46,12 @@ The following exact colors were sampled from the supplied PNG, excluding antiali
 | Reference color | Value | Visual purpose |
 |---|---|---|
 | Warm black | `#0C0C0C` | Continuous workspace background |
-| Cream | `#FFF3C4` | Important text and the product name |
-| Gold | `#C99A2E` | Brand identity and selective emphasis |
+| Cream | `#FFF3C4` | Brand identity, interaction emphasis, and important text |
 | Warm gray | `#8F8A7B` | Supporting text |
 | Quiet bronze-gray | `#8C856B` | Low-emphasis labels in the reference |
 | Warm divider | `#3A362C` | Subtle separation |
 
-Cream is for titles, the product name, essential values, and selective emphasis, including a key sentence within a paragraph. Do not use it as the default color of long paragraphs. Long-form reading uses a softer warm gray, `#B8B4A8`, with restrained links at `#C4B68E`; these are editorial role choices, not sampled reference colors. Supporting text stays `#8F8A7B`. Gold remains the only brand accent; it should not dominate paragraphs or data tables.
+Cream is the sole brand and interaction accent. Use it for titles, the product name, essential values, and selective emphasis. Long-form reading uses `#B8B4A8`, with links at `#C4B68E` and supporting text at `#8F8A7B`. Use cream sparingly in paragraphs and data tables.
 
 ### Semantic roles
 
@@ -63,16 +62,16 @@ Cream is for titles, the product name, essential values, and selective emphasis,
 | `surfaceContainerHigh` | `#1C1B18` | Raised controls or overlays when separation is needed |
 | `onSurface` | `#FFF3C4` | Titles, emphasized phrases or key sentences, product identity, and essential values |
 | `readingText` | `#B8B4A8` | Long-form paragraphs, list items, table values, code, and bibliography text |
-| `readingLink` | `#C4B68E` | Underlined links within reading prose; gold on hover/focus |
+| `readingLink` | `#C4B68E` | Underlined links within reading prose; cream on hover and focus |
 | `onSurfaceVariant` | `#8F8A7B` | Supporting text on the three surfaces above |
-| `primary` | `#C99A2E` | JQ mark, selected indicator, primary action, and focus ring |
-| `onPrimary` | `#0C0C0C` | Text and icons on a gold fill |
+| `primary` | `#FFF3C4` | JQ mark, selected icons, primary actions, and focus indicators |
+| `onPrimary` | `#0C0C0C` | Text and icons on a cream fill |
 | `primaryContainer` | `#2A2416` | Restrained selected or highlighted container |
 | `onPrimaryContainer` | `#FFF3C4` | Text inside that highlighted container |
 | `outline` | `#817F77` | Control boundaries that must remain identifiable |
 | `outlineVariant` | `#3A362C` | Decorative dividers and grouping rules |
 
-The surface ladder, selection container, and role assignments are product design decisions derived from the reference; they are not an automatically generated Material tonal palette. Do not introduce secondary or tertiary brand accents without a concrete information need.
+The surface ladder, selection container, and role assignments are product design decisions derived from the reference; they are not an automatically generated Material tonal palette. Use the same cream accent across brand and interaction states.
 
 ### Pairing and contrast
 
@@ -82,17 +81,16 @@ Calculated against `surface` (`#0C0C0C`):
 
 | Pair | Contrast |
 |---|---|
-| Cream text / warm black | 17.58:1 |
+| Cream / warm black, including dark text on a cream fill | 17.58:1 |
 | Reading text (`#B8B4A8`) / warm black | 9.44:1 |
 | Supporting warm-gray text (`#8F8A7B`) / warm black | 5.67:1 |
-| Gold / warm black, including dark text on gold | 7.59:1 |
 | Decorative divider / warm black | 1.62:1 |
 
 The decorative divider must not be the only cue for a control or an important boundary. On selected containers, use `onPrimaryContainer`; warm-gray text on `#2A2416` is only about 4.47:1 and is unsuitable for ordinary text. Avoid opacity-based dimming of essential copy.
 
 ### Market and status semantics
 
-Brand, market movement, and operation status are separate responsibilities. Gold does not mean profit, success, or investment quality.
+Use cream for brand identity and interaction. Market movement and operation status have their own semantic colors.
 
 The reference's dark green (`#3D603A`) and dark red (`#713228`) have only about 2.73:1 and 2.04:1 contrast against its canvas. Preserve their restrained character through these more readable domain colors:
 
@@ -142,7 +140,9 @@ CLI conversation body, list text, ordinary table values and code use an opaque `
 - Prefer a continuous canvas, open sections, and a single quiet divider over repeated card borders. Leave working space without hiding useful content or creating artificial empty rows.
 - Use square terminal/data regions, 4px compact controls, and up to 12px graphical overlays. Keep pill shapes for the website's primary call to action; do not turn every data region into a rounded card.
 - Keep website navigation around 64px high and the Desktop utility bar around 48px. Maintain one clear brand group and stable alignment.
-- Use a visible 2px gold focus ring with separation from the component. Focus, selection, and hover must be distinguishable. Every icon-only control needs an accessible name.
+- Use a recognizable icon on its own when the action is clear in context. Give every icon-only control an accessible name and a tooltip. Keep visible text for content names, status messages, and actions that users would otherwise have to guess.
+- Render shared workbench action and status icons in a 14 × 14 CSS px box with a 1 CSS px visible stroke. Size the interactive target independently. Use 44 × 44 CSS px for standard icon buttons.
+- Use a visible 2px cream focus ring for text and form controls. For icon-only Web controls, apply cream to the glyph on hover, press, selection, and keyboard focus. Keyboard focus also adds a neutral background. In forced-colors mode, use the system focus ring.
 - Provide at least 44px graphical pointer targets where practical, and prefer 48px for touch. These are product target sizes, not a conversion of Android density-independent units.
 - Keep motion functional: focus, opening, loading, and state feedback. Avoid moving logos, decorative market motion, and repeated entrance effects. Respect reduced-motion preferences.
 - Make loading, empty, partial, stale, failed, and completed states explicit. Do not communicate them through color alone.
@@ -170,18 +170,18 @@ Use the same SVG in website and Desktop chrome. Terminal headers use the fixed-c
 
 ## 6. Implementation and Verification
 
-The warm palette is implemented across the [shared theme](./src/types/theme-colors.ts), [website tokens](./site/public/styles.css), [workbench styles](./apps/web/src/styles/app.css), active report renderers, and SVG masters. The PNG icons and Windows ICO are exported from the same JQ geometry and colors.
+The target palette applies across the [shared theme](./src/types/theme-colors.ts), [website tokens](./site/public/styles.css), [workbench styles](./apps/web/src/styles/app.css), active report renderers, and SVG masters. Export the PNG icons and Windows ICO from the same JQ geometry and colors.
 
-| Area | Implemented roles |
+| Area | Target roles |
 |---|---|
 | Canvas and panels | `#0C0C0C`, `#141312`, `#1C1B18` |
 | Headings/emphasis, blog reading text, and supporting text | `#FFF3C4`, `#B8B4A8`, `#8F8A7B` |
-| Brand and focus | `#C99A2E` |
+| Brand and focus | `#FFF3C4` |
 | Decorative dividers | `#3A362C` |
 | Domain green / red | `#75A26F` / `#D87565` |
 | Current product preview | One website capture reused by README and slides |
 
-Preserve semantic mappings, explicit market conventions, and immutable historical reports. These changes affect newly generated reports; saved historical reports retain their original bytes. The historical reference remains unchanged and is labeled as design input. Never create a second current palette in a report template or a client-specific patch.
+Preserve semantic mappings, explicit market conventions, and immutable historical reports. Apply the palette to newly generated reports. Saved historical reports retain their original bytes. The historical reference remains unchanged and is labeled as design input. Never create a second current palette in a report template or a client-specific patch.
 
 Maintain the committed assets directly. When a master changes, update its SVG variants, website/Desktop copies, size-named PNGs, and Windows ICO together. Keep the PNG set only in `docs/assets/icons/`; Desktop consumes its committed `app-icon.ico` and `logo-mark.svg`. Builds use those files directly, without a separate brand-generation script. Verify both the color assignments and the rendered result.
 
