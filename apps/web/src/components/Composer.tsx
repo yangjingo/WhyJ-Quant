@@ -1,3 +1,4 @@
+import { useText } from "../i18n";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReferenceCandidate, WorkbenchClient } from "../client/contract";
 import { detect, replaceToken } from "../features/composer/editor.mjs";
@@ -9,6 +10,7 @@ export function Composer(props: {
   client: WorkbenchClient; sessionId: string; text: string; onText(text: string): void;
   running: boolean; disabled: boolean; sendKey: "enter" | "ctrl-enter"; submitBlocked?: boolean; onSubmit(text: string): Promise<boolean>; onCancel(): void; onCommand(name: string): boolean;
 }) {
+  const t = useText();
   const input = useRef<HTMLTextAreaElement>(null);
   const [caret, setCaret] = useState(props.text.length);
   const [choices, setChoices] = useState<readonly ReferenceCandidate[]>([]);
@@ -56,7 +58,7 @@ export function Composer(props: {
     const timer = setTimeout(() => {
       void props.client.references(props.sessionId, query).then(rows => {
         if (ticket === generation.current) { setChoices(rows); setSearching(false); }
-      }, error => { if (ticket === generation.current) { setFeedback(error instanceof Error ? error.message : "引用搜索失败"); setSearching(false); } });
+      }, error => { if (ticket === generation.current) { setFeedback(error instanceof Error ? error.message : t("引用搜索失败")); setSearching(false); } });
     }, 80);
     return () => { clearTimeout(timer); generation.current++; };
   }, [props.client, props.sessionId, open, trigger, query, caret]);
@@ -87,8 +89,8 @@ export function Composer(props: {
   };
   return <form id="composer" className="composer" onSubmit={e => { e.preventDefault(); void send(); }}>
     <div className="input-box"><div className="input-tools"><span aria-hidden="true" className="prompt">›</span></div>
-      <div className="editor-wrap"><textarea ref={input} id="input" aria-label="研究问题" value={props.text} rows={1}
-        placeholder={props.disabled ? "连接研究服务后开始提问" : "提出研究问题，/ 界面操作"} spellCheck={false} disabled={props.disabled}
+      <div className="editor-wrap"><textarea ref={input} id="input" aria-label={t("研究问题")} value={props.text} rows={1}
+        placeholder={props.disabled ? t("连接研究服务后开始提问") : t("提出研究问题，/ 界面操作")} spellCheck={false} disabled={props.disabled}
         role="combobox" aria-autocomplete="list" aria-controls="suggestionList" aria-expanded={open} aria-activedescendant={open && choices[index] ? "choice-" + index : undefined}
         onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
         onChange={e => { props.onText(e.target.value); setCaret(e.target.selectionStart); setDismissed(false); setFeedback(""); }}
@@ -105,15 +107,15 @@ export function Composer(props: {
           if (e.key === "Enter" && !e.shiftKey && (props.sendKey === "enter" ? !e.ctrlKey && !e.metaKey : e.ctrlKey || e.metaKey)) { e.preventDefault(); void send(); }
         }} /></div>
       <div className="composer-actions"><button key={props.running ? "stop" : "send"} id="send" type={props.running ? "button" : "submit"} onClick={props.running ? event => { event.preventDefault(); props.onCancel(); requestAnimationFrame(() => input.current?.focus()); } : undefined} className="icon-button send-button" disabled={props.disabled || props.submitBlocked || pending || (!props.running && !props.text.trim())}
-        aria-label={props.running ? "停止生成" : "发送问题"} title={props.running ? "停止生成 · Ctrl + G" : (props.sendKey === "enter" ? "发送 · Enter" : "发送 · Ctrl/⌘ + Enter")}><Icon name={props.running ? "square" : "corner-down-left"} /></button></div>
+        aria-label={props.running ? t("停止生成") : t("发送问题")} title={props.running ? t("停止生成 · Ctrl + G") : (props.sendKey === "enter" ? t("发送 · Enter") : t("发送 · Ctrl/⌘ + Enter"))}><Icon name={props.running ? "square" : "corner-down-left"} /></button></div>
     </div>
-    {open && <section id="cmdMenu" className="suggestion-panel" aria-label="输入候选">
-      <div className="suggestion-header"><strong>{trigger === "/" ? "命令" : "文件 · 会话 · 证据"}</strong><small>当前工作区</small></div>
+    {open && <section id="cmdMenu" className="suggestion-panel" aria-label={t("输入候选")}>
+      <div className="suggestion-header"><strong>{trigger === "/" ? t("命令") : t("文件 · 会话 · 证据")}</strong><small>{t("当前工作区")}</small></div>
       <div id="suggestionList" className="suggestion-list" role="listbox">
-        {choices.map((choice, i) => <button type="button" role="option" id={"choice-" + i} aria-selected={index === i} key={choice.kind + choice.id} className="completion-row" onMouseDown={e => e.preventDefault()} onClick={() => complete(choice)}><span>{choice.label}</span><small>{choice.description}</small></button>)}
-        {!choices.length && <p className="completion-empty" role="status">{searching ? "正在查找引用…" : "没有匹配的候选"}</p>}
-      </div><div className="suggestion-footer">↑ ↓ 选择 · Enter / Tab 确认 · Esc 收起</div>
+        {choices.map((choice, i) => <button type="button" role="option" id={"choice-" + i} aria-selected={index === i} key={choice.kind + choice.id} className="completion-row" onMouseDown={e => e.preventDefault()} onClick={() => complete(choice)}><span>{choice.label}</span><small>{trigger === "/" && choice.description ? t(choice.description) : choice.description}</small></button>)}
+        {!choices.length && <p className="completion-empty" role="status">{searching ? t("正在查找引用…") : t("没有匹配的候选")}</p>}
+      </div><div className="suggestion-footer">{t("↑ ↓ 选择 · Enter / Tab 确认 · Esc 收起")}</div>
     </section>}
-    {feedback && <div role="status" className="composer-feedback">{feedback}</div>}
+    {feedback && <div role="status" className="composer-feedback">{t(feedback)}</div>}
   </form>;
 }

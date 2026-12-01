@@ -2,6 +2,8 @@
 
 React + TypeScript + Vite presentation shared by the browser and Desktop renderer. The module follows [architecture](../../docs/agent-runtime/architecture.md) and [Web UI](../../docs/quant-harness/web-ui.md). It replaces the retired static design renderer.
 
+The interface defaults to English. Choose English or Simplified Chinese under **Settings → Interface → Language**. The choice is saved in the current client. Research content and saved reports retain their original language.
+
 ## Run
 
 From the repository root:

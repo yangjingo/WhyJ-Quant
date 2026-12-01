@@ -1,3 +1,4 @@
+import { useText } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 import type { EChartsType } from "echarts/core";
 import type { ObservationListAuctionOverlayPreview, ObservationListAuctionOverlayRequest, WorkbenchClient } from "../client/contract";
@@ -37,6 +38,7 @@ const availability = { observed: "已观测", missing: "未提供序列", empty:
 const show = (value: number | null) => value === null ? "暂无" : String(value);
 
 function AuctionPriceChart({ points }: { points: AuctionPoint[] }) {
+  const t = useText();
   const region = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -76,47 +78,49 @@ function AuctionPriceChart({ points }: { points: AuctionPoint[] }) {
     });
     return () => { active = false; observer?.disconnect(); chart?.dispose(); };
   }, [points]);
-  return failed ? <p role="status">价格曲线暂不可用，仍可查看逐秒数值。</p> :
-    <div ref={region} className="observation-list-intraday-chart" role="img" aria-label="集合竞价价格曲线" />;
+  return failed ? <p role="status">{t("价格曲线暂不可用，仍可查看逐秒数值。")}</p> :
+    <div ref={region} className="observation-list-intraday-chart" role="img" aria-label={t("集合竞价价格曲线")} />;
 }
 
 export function AuctionOverlayResult({ result }: { result: ObservationListAuctionOverlayPreview }) {
+  const t = useText();
   const { input, overlay } = result;
   const [symbol, select] = useState(overlay.rows.find(row => row.status === "observed")?.symbol ?? overlay.rows[0]?.symbol);
   const [time, selectTime] = useState<string>();
   const row = overlay.rows.find(item => item.symbol === symbol);
   const selected = row?.points.find(point => point.time === time) ?? row?.points.at(-1);
   const display = (role: keyof typeof label) => selected && row?.ambiguous.some(item => item.role === role && item.time === selected.time)
-    ? "重复时刻" : show(selected?.[role] ?? null);
+    ? t("重复时刻") : show(selected?.[role] ?? null);
   return <div className="observation-list-result">
-    <p className="supporting">TSP · {input.datasetId} · {overlay.tradeDate} · 上海时间</p>
-    <label className="field-row">竞价标的<select value={symbol} onChange={event => { select(event.currentTarget.value); selectTime(undefined); }}>
+    <p className="supporting">TSP · {input.datasetId} · {overlay.tradeDate}{t(" · 上海时间")}</p>
+    <label className="field-row">{t("竞价标的")}<select value={symbol} onChange={event => { select(event.currentTarget.value); selectTime(undefined); }}>
       {overlay.rows.map(item => <option key={item.symbol} value={item.symbol}>{item.symbol}</option>)}
     </select></label>
     {row?.status === "observed" ? <AuctionPriceChart key={row.symbol} points={row.points} /> :
-      <p role="status">该标的暂无可用竞价价格。</p>}
+      <p role="status">{t("该标的暂无可用竞价价格。")}</p>}
     {selected && <>
-      <label className="field-row">查看竞价时刻<select value={selected.time} onChange={event => selectTime(event.currentTarget.value)}>
+      <label className="field-row">{t("查看竞价时刻")}<select value={selected.time} onChange={event => selectTime(event.currentTarget.value)}>
         {row?.points.map(point => <option key={point.time} value={point.time}>{point.time}</option>)}
       </select></label>
-      <p>价格 {display("price")} · 匹配量 {display("matchedQuantity")} · 未匹配量 {display("unmatchedQuantity")}
-        {selected.unmatchedSide && " · " + side[selected.unmatchedSide]}</p>
-      {!!row?.ambiguous.length && <p className="supporting">重复时刻导致 {row.ambiguous.length} 个字段值无法确认。</p>}
+      <p>{t("价格 ")}{display("price")}{t(" · 匹配量 ")}{display("matchedQuantity")}{t(" · 未匹配量 ")}{display("unmatchedQuantity")}
+        {selected.unmatchedSide && " · " + t(side[selected.unmatchedSide])}</p>
+      {!!row?.ambiguous.length && <p className="supporting">{t("重复时刻导致 ")}{row.ambiguous.length}{t(" 个字段值无法确认。")}</p>}
     </>}
     <details className="observation-list-stock">
-      <summary>TSP 字段来源</summary>
+      <summary>{t("TSP 字段来源")}</summary>
       {(["price", "matchedQuantity", "unmatchedQuantity"] as const).map(role => {
         const receipt = input[role];
         if (!receipt) return null;
         const item = receipt.series.find(series => series.symbol === symbol);
-        return <p key={role} className="supporting observation-ref">{label[role]} · {receipt.field} · {item ? availability[item.status] : "暂无"}
-          {" · "}单位未知 · <time dateTime={receipt.observedAt}>{receipt.observedAt}</time> · <code>{receipt.revision}</code></p>;
+        return <p key={role} className="supporting observation-ref">{t(label[role])} · {receipt.field} · {item ? t(availability[item.status]) : t("暂无")}
+          {" · "}{t("单位未知 · ")}<time dateTime={receipt.observedAt}>{receipt.observedAt}</time> · <code>{receipt.revision}</code></p>;
       })}
     </details>
   </div>;
 }
 
 export function ObservationListAuctionOverlay({ read }: { read: WorkbenchClient["readObservationListAuctionOverlay"] }) {
+  const t = useText();
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -126,15 +130,15 @@ export function ObservationListAuctionOverlay({ read }: { read: WorkbenchClient[
     setBusy(false); setResult(null); setError("");
     return () => { generation.current++; };
   }, [read]);
-  const unsupported = "当前服务不支持集合竞价读取，请更新并重新连接。";
+  const unsupported = t("当前服务不支持集合竞价读取，请更新并重新连接。");
   const load = async () => {
     if (!file || !read || busy) return;
     const ticket = ++generation.current;
     setBusy(true); setResult(null); setError("");
     try {
-      if (file.size > 32 * 1024) throw new Error("清单文件不能超过 32 KB。");
+      if (file.size > 32 * 1024) throw new Error(t("清单文件不能超过 32 KB。"));
       let value: unknown;
-      try { value = JSON.parse(await file.text()); } catch { throw new Error("无法读取 JSON 清单。"); }
+      try { value = JSON.parse(await file.text()); } catch { throw new Error(t("无法读取 JSON 清单。")); }
       const request = auctionOverlayManifest(value);
       if (ticket !== generation.current) return;
       const preview = await read(request);
@@ -142,23 +146,23 @@ export function ObservationListAuctionOverlay({ read }: { read: WorkbenchClient[
     } catch (cause) {
       if (ticket !== generation.current) return;
       setError(cause instanceof Error && "code" in cause && cause.code === "METHOD_NOT_FOUND" ? unsupported
-        : cause instanceof Error ? cause.message : "无法读取指定的集合竞价数据。");
+        : cause instanceof Error ? cause.message : t("无法读取指定的集合竞价数据。"));
     } finally {
       if (ticket === generation.current) setBusy(false);
     }
   };
 
   return <div className="settings-group observation-list" aria-busy={busy}>
-    <h4>集合竞价</h4>
+    <h4>{t("集合竞价")}</h4>
     {!read ? <p role="status">{unsupported}</p> : <>
-      <p className="supporting">上传 CLI 竞价清单，查看价格曲线及各时刻的原始匹配量和未匹配量。</p>
-      <label className="field-row">竞价清单<input type="file" accept=".json,application/json" disabled={busy} onChange={event => {
+      <p className="supporting">{t("上传 CLI 竞价清单，查看价格曲线及各时刻的原始匹配量和未匹配量。")}</p>
+      <label className="field-row">{t("竞价清单")}<input type="file" accept=".json,application/json" disabled={busy} onChange={event => {
         setFile(event.currentTarget.files?.[0] ?? null); setResult(null); setError("");
       }} /></label>
       <button type="button" className="action" disabled={!file || busy} onClick={() => void load()}>
-        {busy ? "正在读取竞价…" : "读取集合竞价"}
+        {busy ? t("正在读取竞价…") : t("读取集合竞价")}
       </button>
-      {error && <p role="alert" className="operation-feedback error-feedback">{error}</p>}
+      {error && <p role="alert" className="operation-feedback error-feedback">{t(error)}</p>}
       {result && <AuctionOverlayResult result={result} />}
     </>}
   </div>;

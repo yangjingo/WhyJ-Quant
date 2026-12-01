@@ -1,3 +1,4 @@
+import { chineseText, type Translate } from "./i18n";
 import type { RunState, SessionSnapshot } from "./client/contract";
 
 export const runLabels: Record<RunState, string> = {
@@ -11,16 +12,16 @@ export function canSubmitText(text: string, running: boolean, disabled: boolean,
   return !!text.trim() && !running && !disabled && !pending && !composing;
 }
 
-export function researchSummary(title: string, snapshot: SessionSnapshot): string {
+export function researchSummary(title: string, snapshot: SessionSnapshot, t: Translate = chineseText): string {
   const { output } = snapshot;
   return [
     "# " + title,
-    "> 当前界面的研究摘要，不是不可变报告原文件。",
-    "## 结论", output.conclusion.statement ?? "暂无已发布结论。",
-    "## 观察条件", output.conclusion.boundary ?? "尚未提供观察条件。",
-    "## 证据目录",
-    ...output.evidence.map(e => `- ${e.label}｜${e.available ? "已记录" : "缺失"}｜来源：${e.source ?? "未提供"}｜日期：${e.asOf ?? "未提供"}｜ID：${e.id}`),
-    "## 报告版本",
+    t("> 当前界面的研究摘要，不是不可变报告原文件。"),
+    t("## 结论"), output.conclusion.statement ?? t("暂无已发布结论。"),
+    t("## 观察条件"), output.conclusion.boundary ?? t("尚未提供观察条件。"),
+    t("## 证据目录"),
+    ...output.evidence.map(e => t("- {0}｜{1}｜来源：{2}｜日期：{3}｜ID：{4}", [e.label, e.available ? t("已记录") : t("缺失"), e.source ?? t("未提供"), e.asOf ?? t("未提供"), e.id])),
+    t("## 报告版本"),
     ...output.artifacts.map(a => `- v${a.version} ${a.title}｜${a.createdAt}｜SHA-256：${a.sha256}`),
   ].join("\n\n") + "\n";
 }

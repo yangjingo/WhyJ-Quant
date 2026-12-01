@@ -57,7 +57,7 @@ try {
   assert.equal(await page.evaluate(() => typeof window.require), "undefined");
   assert.equal(await page.evaluate(async () => { try { await window.desktopRecovery.status(); return false; } catch { return true; } }), true);
   record("renderer isolation and recovery IPC origin restriction");
-  const input = page.getByRole("combobox", { name: "研究问题", exact: true });
+  const input = page.getByRole("combobox", { name: "Research question", exact: true });
   await input.fill("中文桌面草稿");
   await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
   assert.equal(await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()), false);

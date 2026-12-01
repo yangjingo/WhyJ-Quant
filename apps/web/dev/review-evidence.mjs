@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { resolve, join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
+import { captureLanguages, newChineseContext } from './review-language-evidence.mjs';
 
 const root = process.cwd(), output = resolve(root, 'output/web-react');
 const runtime = process.env.WHYJ_BROWSER_RUNTIME;
@@ -59,7 +60,8 @@ try {
     start(web, 'dist', 4177)(),
   ]);
   browser = await chromium.launch({ headless: true });
-  context = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'], recordVideo: { dir: join(output, 'video'), size: { width: 1440, height: 960 } } });
+  receipt.languages = await captureLanguages(browser, currentHost.origin, output, 'http://127.0.0.1:4177/');
+  context = await newChineseContext(browser, { permissions: ['clipboard-read', 'clipboard-write'], recordVideo: { dir: join(output, 'video'), size: { width: 1440, height: 960 } } });
   const page = await context.newPage();
   if (baselineHost) {
     for (const [width, height, name] of [[1440, 960, '00-before-wide'], [390, 844, '00-before-narrow']]) {

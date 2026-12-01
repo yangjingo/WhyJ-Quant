@@ -1,3 +1,4 @@
+import { newChineseContext } from "./review-language-evidence.mjs";
 import { spawn } from 'node:child_process';
 import { cp, mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -23,7 +24,7 @@ export async function captureReport({ browser, output, root }) {
       if (!fixture) await new Promise(resolve => setTimeout(resolve, 100));
     }
     if (!fixture) throw new Error('Synthetic Host did not become ready: ' + logs);
-    context = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
+    context = await newChineseContext(browser, { viewport: { width: 1440, height: 900 }, acceptDownloads: true });
     const page = await context.newPage(); await page.goto(fixture.origin);
     await page.getByRole('button', { name: '研究成果', exact: true }).waitFor();
     await page.getByTitle('展开会话侧栏', { exact: true }).click();

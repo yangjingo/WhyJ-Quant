@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup } from "./fixtures/render";
 import { Settings, type DialogPage } from "../src/components/Settings";
 import { Footer } from "../src/components/Chrome";
 import type { Preferences, SessionSnapshot } from "../src/client/contract";
@@ -9,7 +9,7 @@ Object.assign(globalThis, { __APP_VERSION__: "test-version" });
 const preferences: Preferences = { model: "model-id", source: "none", portfolio: "Growth", availablePortfolios: ["Growth", "Value"], researchSource: "akshare", researchSources: [{ id: "akshare", label: "AKShare", requiresCredential: false, credentialConfigured: false }] };
 const snapshot = { state: "running", identity: { workspaceId: "workspace", sessionId: "session", runId: "run" } } as SessionSnapshot;
 function render(page: DialogPage, mode = "host", current: SessionSnapshot | null = snapshot) {
-  return renderToStaticMarkup(<Settings page={page} mode={mode} preferences={preferences} setPage={() => {}} onClose={() => {}} onPreferences={async () => {}} snapshot={current} title="My session" onRename={async () => {}} clientSettings={{ fontSize: 15, sendKey: "enter" }} onClientSettings={() => {}} settingsSaved onStop={() => {}} canDelete onDelete={async () => {}} />);
+  return renderToStaticMarkup(<Settings page={page} mode={mode} preferences={preferences} setPage={() => {}} onClose={() => {}} onPreferences={async () => {}} snapshot={current} title="My session" onRename={async () => {}} clientSettings={{ fontSize: 15, sendKey: "enter", language: "zh-CN" }} onClientSettings={() => {}} settingsSaved onStop={() => {}} canDelete onDelete={async () => {}} />);
 }
 
 test("settings sections are ordered, selected, and omit frontend command help", () => {

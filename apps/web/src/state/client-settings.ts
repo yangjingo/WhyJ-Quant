@@ -1,6 +1,8 @@
-export interface ClientSettings { fontSize: 13 | 15 | 16 | 18; sendKey: "enter" | "ctrl-enter" }
+import type { Language } from "../i18n";
+
+export interface ClientSettings { fontSize: 13 | 15 | 16 | 18; sendKey: "enter" | "ctrl-enter"; language: Language }
 const key = "whyj:client-settings:1";
-export const defaultClientSettings: ClientSettings = { fontSize: 15, sendKey: "enter" };
+export const defaultClientSettings: ClientSettings = { fontSize: 15, sendKey: "enter", language: "en" };
 
 /** Presentation preferences only: no conversation text, execution state, or secrets. */
 export function readClientSettings(): ClientSettings {
@@ -9,7 +11,8 @@ export function readClientSettings(): ClientSettings {
     if (!value || typeof value !== "object") return { ...defaultClientSettings };
     const candidate = value as Partial<ClientSettings>;
     return { fontSize: [13, 15, 16, 18].includes(candidate.fontSize as number) ? candidate.fontSize! : 15,
-      sendKey: candidate.sendKey === "ctrl-enter" ? "ctrl-enter" : "enter" };
+      sendKey: candidate.sendKey === "ctrl-enter" ? "ctrl-enter" : "enter",
+      language: candidate.language === "zh-CN" ? "zh-CN" : "en" };
   } catch { return { ...defaultClientSettings }; }
 }
 export function writeClientSettings(value: ClientSettings): boolean {

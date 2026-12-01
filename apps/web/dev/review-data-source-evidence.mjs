@@ -1,3 +1,4 @@
+import { newChineseContext } from "./review-language-evidence.mjs";
 import { spawn } from 'node:child_process';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -17,7 +18,7 @@ export async function captureDataSource({ browser, output, root }) {
       if (!fixture) await new Promise(resolve => setTimeout(resolve, 100));
     }
     if (!fixture) throw new Error('Synthetic data Host did not become ready: ' + logs);
-    context = await browser.newContext({ viewport: { width: 1440, height: 900 }, recordVideo: { dir: join(directory, 'video') } });
+    context = await newChineseContext(browser, { viewport: { width: 1440, height: 900 }, recordVideo: { dir: join(directory, 'video') } });
     const page = await context.newPage(); await page.goto(fixture.origin);
     const run = (0, eval)(await readFile(join(root, 'apps/web/dev/data-source-settings-evidence.cjs'), 'utf8'));
     return await run({ page, control: fixture.control, output: directory });

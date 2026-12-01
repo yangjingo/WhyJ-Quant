@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "check": "bun run typecheck && bun run test && bun run build && node dev/check-production.mjs",
+    "check": "bun run typecheck && bun run test && node dev/check-translations.mjs && bun run build && node dev/check-production.mjs",
     "preview": "vite preview",
     "test": "bun test",
     "typecheck": "tsc --noEmit"

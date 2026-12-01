@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup } from "./fixtures/render";
 import type { ObservationMarketRegimePreview } from "../src/client/contract";
 import { ObservationMarketRegime, ObservationMarketRegimeResult } from "../src/components/ObservationMarketRegime";
 

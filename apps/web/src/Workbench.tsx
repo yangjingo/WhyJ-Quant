@@ -10,6 +10,7 @@ import type { ResearchPage } from "./components/ResearchDialog";
 import { runLabels } from "./presentation";
 import { ThesisDashboard } from "./components/ThesisReview";
 import { readClientSettings, writeClientSettings, type ClientSettings } from "./state/client-settings";
+import { displaySessionName, TextContext, textFor } from "./i18n";
 
 const Settings = lazy(() => import("./components/Settings").then(module => ({ default: module.Settings })));
 const ResearchDialog = lazy(() => import("./components/ResearchDialog").then(module => ({ default: module.ResearchDialog })));
@@ -33,10 +34,13 @@ export function Workbench({ client }: { client: WorkbenchClient }) {
   const [report, setReport] = useState<{ sessionId: string; artifact: ArtifactSummary } | null>(null);
   const [positions] = useState(() => new Map<string, number>());
   const [clientSettings, setClientSettings] = useState<ClientSettings>(readClientSettings);
+  const t = textFor(clientSettings.language);
+  useLayoutEffect(() => { document.documentElement.lang = clientSettings.language; }, [clientSettings.language]);
   const [settingsSaved, setSettingsSaved] = useState(true);
   const updateClientSettings = (next: ClientSettings) => { setClientSettings(next); setSettingsSaved(writeClientSettings(next)); };
   const [operationError, setOperationError] = useState("");
   const session = view.sessions.find(s => s.sessionId === view.selected);
+  const sessionName = session ? displaySessionName(session, t) : undefined;
   const snapshot = view.snapshot;
   const running = snapshot?.state === "running";
   const selected = view.selected ?? "";
@@ -80,30 +84,30 @@ const reportOpen = !!report && report.sessionId === selected;
     if (pages[name]) { openSettings(pages[name]!, name === "portfolio"); return true; }
     return false;
   };
-  return <div id="app" className={"app " + (sidebar ? "sidebar-open " : "") + (overview ? "" : "no-panel ") + (overviewExpanded ? "overview-expanded " : "") + (reportOpen ? "report-open" : "")} style={{ "--answer-font-size": clientSettings.fontSize + "px" } as React.CSSProperties}>
-    <Header title={session?.name ?? "研究工作台"} code={session?.code ?? ""} desktop={window.location.protocol === "app:" && window.location.hostname === "desktop"}
+  return <TextContext.Provider value={t}><div id="app" className={"app " + (sidebar ? "sidebar-open " : "") + (overview ? "" : "no-panel ") + (overviewExpanded ? "overview-expanded " : "") + (reportOpen ? "report-open" : "")} style={{ "--answer-font-size": clientSettings.fontSize + "px" } as React.CSSProperties}>
+    <Header title={sessionName ?? t("研究工作台")} code={session?.code ?? ""} desktop={window.location.protocol === "app:" && window.location.hostname === "desktop"}
       sidebar={sidebar} overview={overview} onSidebar={() => { if (window.innerWidth <= 760 && !overviewExpanded) setOverview(false); setSidebar(!sidebar); }} onNew={() => void store.create().then(focusInput)}
       onSettings={() => openSettings("reading")} onOverview={() => { setSidebar(false); if (overviewExpanded) { restoreOverviewScroll.current = true; setOverviewExpanded(false); if (window.innerWidth <= 760) setOverview(false); } else { setOverview(!overview); } }} />
     <div className="workspace">
       {sidebar && <Sessions sessions={view.sessions} active={selected} onSelect={id => void store.select(id).then(() => { if (window.innerWidth <= 760) setSidebar(false); focusInput(); })} onNew={() => void store.create().then(() => { if (window.innerWidth <= 760) setSidebar(false); focusInput(); })} onClose={closeSidebar} />}
       <main className="session-panel" aria-hidden={reportOpen || undefined}>
-        <div className="section-label"><button id="sessionTitle" title="会话设置" onClick={() => openSettings("session")}><span className="dot">◉</span>{session?.name ?? "研究会话"}</button><div className="session-actions">{snapshot && <button className="text-action" onClick={() => openResearch("conclusion")}>研究成果</button>}<small className="run-badge" data-state={snapshot?.state} role="status">{snapshot ? runLabels[snapshot.state] : view.phase === "loading" ? "读取中" : view.sessions.length ? "会话不可用" : "未连接"}</small></div></div>
-        {view.error && <div role="alert" className="connection-error">{view.error} <button onClick={() => void store.load()}>重新连接</button><button aria-label="关闭提示" onClick={store.clearError}><Icon name="x" /></button></div>}
-        {operationError && <div role="alert" className="connection-error">{operationError} <button onClick={() => void store.load()}>重新读取</button><button aria-label="关闭提示" onClick={() => setOperationError("")}><Icon name="x" /></button></div>}
-        {view.storageWarning && <div role="status" className="connection-error">{view.storageWarning}</div>}
+        <div className="section-label"><button id="sessionTitle" title={t("会话设置")} onClick={() => openSettings("session")}><span className="dot">◉</span>{sessionName ?? t("研究会话")}</button><div className="session-actions">{snapshot && <button className="text-action" onClick={() => openResearch("conclusion")}>{t("研究成果")}</button>}<small className="run-badge" data-state={snapshot?.state} role="status">{snapshot ? t(runLabels[snapshot.state]) : view.phase === "loading" ? t("读取中") : view.sessions.length ? t("会话不可用") : t("未连接")}</small></div></div>
+        {view.error && <div role="alert" className="connection-error">{t(view.error)} <button onClick={() => void store.load()}>{t("重新连接")}</button><button aria-label={t("关闭提示")} onClick={store.clearError}><Icon name="x" /></button></div>}
+        {operationError && <div role="alert" className="connection-error">{t(operationError)} <button onClick={() => void store.load()}>{t("重新读取")}</button><button aria-label={t("关闭提示")} onClick={() => setOperationError("")}><Icon name="x" /></button></div>}
+        {view.storageWarning && <div role="status" className="connection-error">{t(view.storageWarning)}</div>}
         {(snapshot?.state === "interrupted" || snapshot?.recovery?.acknowledgementRequired) && <div role="status" className="recovery-notice">
-          <strong>{snapshot.state === "cancelled" ? "研究已请求停止，工具结果待核对" : snapshot.state === "interrupted" ? "上次研究意外中断" : "工具结果待核对"}</strong><p>{snapshot.state === "cancelled" ? "已请求停止研究，原任务不会自动重跑。" : snapshot.state === "interrupted" ? "已保存的内容已恢复，原任务不会自动重跑。" : "已保留当前状态，原任务不会自动重跑。"}{snapshot.recovery?.acknowledgementRequired ? snapshot.recovery.unconfirmedTools > 0 ? `${snapshot.recovery.unconfirmedTools} 次工具调用的结果待核对，请核对后再继续提问。` : "执行记录不完整，无法确认工具是否运行，请核对后再继续提问。" : "可以继续提问，或新建研究。"}</p>
-          {snapshot.recovery?.acknowledgementRequired && <button className="action" onClick={() => void store.acknowledgeInterruption()}>我已核对，继续提问</button>}
+          <strong>{snapshot.state === "cancelled" ? t("研究已请求停止，工具结果待核对") : snapshot.state === "interrupted" ? t("上次研究意外中断") : t("工具结果待核对")}</strong><p>{snapshot.state === "cancelled" ? t("已请求停止研究，原任务不会自动重跑。") : snapshot.state === "interrupted" ? t("已保存的内容已恢复，原任务不会自动重跑。") : t("已保留当前状态，原任务不会自动重跑。")}{snapshot.recovery?.acknowledgementRequired ? snapshot.recovery.unconfirmedTools > 0 ? t("{0} 次工具调用的结果待核对，请核对后再继续提问。", [snapshot.recovery.unconfirmedTools]) : t("执行记录不完整，无法确认工具是否运行，请核对后再继续提问。") : t("可以继续提问，或新建研究。")}</p>
+          {snapshot.recovery?.acknowledgementRequired && <button className="action" onClick={() => void store.acknowledgeInterruption()}>{t("我已核对，继续提问")}</button>}
         </div>}
-        {snapshot && ["cancelled", "failed", "interrupted"].includes(snapshot.state) && snapshot.identity.runId && client.continue && !snapshot.recovery?.acknowledgementRequired && <div className="recovery-notice"><p>这次研究尚未完成。服务会检查能否安全继续；若不能，请核对后提交新问题。</p><button className="action" onClick={() => { setOperationError(""); void store.continueRun().catch(error => setOperationError(error instanceof Error ? error.message : "继续研究失败。")); }}>继续未完成的研究</button></div>}
-        {view.phase === "loading" && <p role="status" className="empty-state">正在读取会话…</p>}
+        {snapshot && ["cancelled", "failed", "interrupted"].includes(snapshot.state) && snapshot.identity.runId && client.continue && !snapshot.recovery?.acknowledgementRequired && <div className="recovery-notice"><p>{t("这次研究尚未完成。服务会检查能否安全继续；若不能，请核对后提交新问题。")}</p><button className="action" onClick={() => { setOperationError(""); void store.continueRun().catch(error => setOperationError(error instanceof Error ? error.message : t("继续研究失败。"))); }}>{t("继续未完成的研究")}</button></div>}
+        {view.phase === "loading" && <p role="status" className="empty-state">{t("正在读取会话…")}</p>}
         {snapshot && <Transcript key={selected} snapshot={snapshot} positions={positions} onEvidence={() => openResearch("evidence")} onReport={() => openResearch("report")} onSuggestion={text => { store.setDraft(text); focusInput(); }} />}
-        {!snapshot && view.phase !== "loading" && <div className="empty-state research-welcome"><span className="eyebrow">研究工作台</span><h2>{view.sessions.length ? "这条会话暂时无法打开" : "连接工作区后开始研究"}</h2><p>{view.sessions.length ? "请切换其他会话或新建研究，原记录会保留。" : "当前没有可打开的会话。请检查连接或新建研究。"}</p><div className="welcome-actions"><button className="action" onClick={() => client.mode !== "disconnected" ? void store.create().then(focusInput) : openSettings("reading", false, true)}>{client.mode !== "disconnected" ? "新建研究" : "了解当前连接方式"}</button><button className="text-action" onClick={() => void store.load()}>重试连接</button></div></div>}
+        {!snapshot && view.phase !== "loading" && <div className="empty-state research-welcome"><span className="eyebrow">{t("研究工作台")}</span><h2>{view.sessions.length ? t("这条会话暂时无法打开") : t("连接工作区后开始研究")}</h2><p>{view.sessions.length ? t("请切换其他会话或新建研究，原记录会保留。") : t("当前没有可打开的会话。请检查连接或新建研究。")}</p><div className="welcome-actions"><button className="action" onClick={() => client.mode !== "disconnected" ? void store.create().then(focusInput) : openSettings("reading", false, true)}>{client.mode !== "disconnected" ? t("新建研究") : t("了解当前连接方式")}</button><button className="text-action" onClick={() => void store.load()}>{t("重试连接")}</button></div></div>}
       </main>
       <Overview elementRef={overviewElement} hidden={!overview} snapshot={view.market ?? snapshot?.market ?? null} error={view.marketError} onRefresh={client.refreshMarket ? failedOnly => void store.refreshMarket(failedOnly) : undefined} portfolio={view.preferences.portfolio} expanded={overviewExpanded} onExpand={() => { setSidebar(false); if (overviewExpanded) restoreOverviewScroll.current = true; else collapsedOverviewScroll.current = overviewElement.current?.scrollTop ?? 0; if (overviewExpanded && window.innerWidth <= 760) setOverview(false); setOverviewExpanded(!overviewExpanded); if (overviewExpanded && window.innerWidth <= 760) focusInput(); }} onClose={() => { if (overviewExpanded) restoreOverviewScroll.current = true; setOverviewExpanded(false); setOverview(false); focusInput(); }}>
         {snapshot && client.readThesis && client.establishThesis && client.saveThesisReview && <ThesisDashboard key={selected} client={client} snapshot={snapshot} portfolio={view.preferences.portfolio} refresh={() => store.select(selected)} onReport={artifact => { setReport({ sessionId: selected, artifact }); setResearch(null); }} />}
       </Overview>
-      {reportOpen && snapshot && <Suspense fallback={<p role="status">正在打开报告视图…</p>}><ReportView key={report.artifact.id + report.artifact.sha256} client={client}
+      {reportOpen && snapshot && <Suspense fallback={<p role="status">{t("正在打开报告视图…")}</p>}><ReportView key={report.artifact.id + report.artifact.sha256} client={client}
         request={{ workspaceId: snapshot.identity.workspaceId, sessionId: selected, artifactId: report.artifact.id, sha256: report.artifact.sha256 }} artifact={report.artifact} onClose={closeReport} /></Suspense>}
     </div>
     <Composer key={selected} client={client} sessionId={selected} text={view.draft}
@@ -112,13 +116,13 @@ const reportOpen = !!report && report.sessionId === selected;
       submitBlocked={!!snapshot?.recovery?.acknowledgementRequired}
       onSubmit={text => store.submit(text)} />
     <Footer preferences={view.preferences} mode={client.mode} onOpen={openSettings} />
-    <Suspense fallback={<div className="overlay-loading" role="status">正在打开面板…</div>}>
+    <Suspense fallback={<div className="overlay-loading" role="status">{t("正在打开面板…")}</div>}>
     {dialog && <Settings key={selected} page={dialog} setPage={page => { setFocusPortfolio(false); setFocusVersion(false); setDialog(page); }} onClose={() => setDialog(null)} focusPortfolio={focusPortfolio} focusVersion={focusVersion} preferences={view.preferences}
       onPreferences={p => store.preferences(p)} client={client} onSettingsSaved={() => store.refreshPreferences()} snapshot={snapshot} title={session?.name ?? ""} onRename={title => store.rename(title)}
       canDelete={!!client.deleteSession} onDelete={() => store.deleteSelected()} clientSettings={clientSettings} onClientSettings={updateClientSettings} settingsSaved={settingsSaved} onStop={() => void store.cancel()} mode={client.mode} />}
-    {research && snapshot && <ResearchDialog key={selected} page={research} setPage={setResearch} snapshot={snapshot} title={session?.name ?? "当前研究"} onClose={() => setResearch(null)}
+    {research && snapshot && <ResearchDialog key={selected} page={research} setPage={setResearch} snapshot={snapshot} title={sessionName ?? t("当前研究")} onClose={() => setResearch(null)}
       canSave={!!client.save} canOpen={!!client.reload} canReview={!!client.review} onSave={() => store.saveReport()} onOpen={artifact => store.openReport(artifact)} onReview={async (artifact, text) => { if (await store.reviewReport(artifact, text)) setResearch(null); }}
       onPreview={client.readReport ? artifact => { setReport({ sessionId: selected, artifact }); setResearch(null); } : undefined} />}
     </Suspense>
-  </div>;
+  </div></TextContext.Provider>;
 }

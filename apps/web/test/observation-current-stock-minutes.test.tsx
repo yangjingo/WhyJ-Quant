@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup } from "./fixtures/render";
 import type { ObservationCurrentStockMinutesPreview } from "../src/client/contract";
 import { CurrentMinuteResult, currentMinutesManifest, ObservationCurrentMinutes } from "../src/components/ObservationCurrentStockMinutes";
 

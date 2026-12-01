@@ -16,7 +16,7 @@ try {
   page.on("pageerror", error => errors.push(error.message));
   const navigation = await page.goto(origin);
   assert.equal(navigation?.status(), 200, "Packaged Host did not serve the production Web page");
-  const input = page.getByRole("combobox", { name: "研究问题", exact: true });
+  const input = page.getByRole("combobox", { name: "Research question", exact: true });
   await input.fill(question);
   await input.press("Enter");
   await page.locator(".turn-user").getByText(question, { exact: true }).waitFor();

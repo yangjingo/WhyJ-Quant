@@ -1,3 +1,4 @@
+import { newChineseContext } from "./review-language-evidence.mjs";
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { writeFile } from 'node:fs/promises';
@@ -17,7 +18,7 @@ export async function captureHost({ browser, output, root }) {
       child.stdout.on('data', data => { text += data; const line = text.split('\n').find(line => line.startsWith('{"origin"'));
         if (line) { clearTimeout(timer); done(JSON.parse(line)); } });
     });
-    context = await browser.newContext({ viewport: { width: 1280, height: 720 }, recordVideo: { dir: join(output, 'host-video'), size: { width: 1280, height: 720 } } });
+    context = await newChineseContext(browser, { viewport: { width: 1280, height: 720 }, recordVideo: { dir: join(output, 'host-video'), size: { width: 1280, height: 720 } } });
     const page = await context.newPage(), errors = [];
     page.on('pageerror', error => errors.push(error.message));
     const capture = async name => {

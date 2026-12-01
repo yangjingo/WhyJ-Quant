@@ -72,7 +72,23 @@ try {
   if (await page.evaluate(async () => (await fetch('/api/host/shutdown', { method: 'POST' })).status) !== 404) throw Error('Control endpoint was exposed to the renderer');
   receipt.checks.push('isolated renderer and authenticated Host');
   await capture(page, 'electron-01-workbench.png');
-  const input = page.getByRole('combobox', { name: '研究问题', exact: true }); await input.fill('中文草稿验证');
+  const input = page.getByRole('combobox', { name: 'Research question', exact: true }); await input.fill('中文草稿验证');
+  if (await page.locator('html').getAttribute('lang') !== 'en') throw Error('Desktop did not default to English');
+  if (!(await page.locator('#sessionTitle').textContent()).includes('New research')) throw Error('Desktop did not localize the default session title');
+  if (await page.locator('#app > header > .brand').count()) throw Error('Desktop duplicated the app icon in the workbench');
+  await page.getByRole('button', { name: 'Interface settings', exact: true }).click();
+  await page.getByLabel('Language', { exact: true }).selectOption('zh-CN');
+  await page.getByLabel('语言', { exact: true }).waitFor();
+  await capture(page, 'electron-01-language-zh.png');
+  await page.keyboard.press('Escape');
+  if (await page.locator('#input').inputValue() !== '中文草稿验证') throw Error('Desktop locale switch lost the draft');
+  await page.reload();
+  await page.getByRole('button', { name: '界面设置', exact: true }).click();
+  await page.getByLabel('语言', { exact: true }).selectOption('en');
+  await page.getByLabel('Language', { exact: true }).waitFor();
+  await capture(page, 'electron-01-language-en.png');
+  await page.keyboard.press('Escape');
+  receipt.checks.push('Desktop defaults to English and preserves the selected language and draft');
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
   if (await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible())) throw Error('Close did not hide the window');
   const second = spawn(require('electron'), [appRoot], { env, stdio: 'ignore', windowsHide: true });
@@ -101,7 +117,7 @@ try {
   browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } }), web = await context.newPage();
   await web.goto(address.origin); await web.getByText('Compare supplied scenarios').first().waitFor();
-  await web.locator('.agent-status-label').last().filter({ hasText: '思考中' }).waitFor();
+  await web.locator('.agent-status-label').last().filter({ hasText: 'Thinking' }).waitFor();
   const webRun = await web.evaluate(async () => {
     const bootstrap = await (await fetch('/api/workbench/bootstrap')).json();
     const response = await fetch('/api/workbench/rpc', { method: 'POST', headers: { 'content-type': 'application/json', 'x-workbench-token': bootstrap.token }, body: JSON.stringify({ method: 'identity', args: [] }) });
@@ -114,22 +130,22 @@ try {
   const third = spawn(require('electron'), [appRoot], { env, stdio: 'ignore', windowsHide: true });
   const thirdExit = new Promise(done => third.once('exit', done));
   await page.waitForFunction(() => document.visibilityState === 'visible', null, { timeout: 15000 }); await thirdExit;
-  await page.locator('.agent-status-label').last().filter({ hasText: '思考中' }).waitFor();
+  await page.locator('.agent-status-label').last().filter({ hasText: 'Thinking' }).waitFor();
   await capture(page, 'electron-03-running-reopened.png');
   await advance(); await awaitStage('preparing'); await advance(); await awaitStage('executing'); await advance(); await awaitStage('answering'); await advance();
-  await page.getByRole('button', { name: '发送问题', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Send question', exact: true }).waitFor();
   const completed = await rpc('session', [identityBefore.sessionId]);
   if (completed.identity.runId !== running.identity.runId || completed.state !== 'settled') throw Error('Completed run identity changed');
   receipt.checks.push('run progresses while window is hidden and reopens with same identity');
-  await page.getByRole('button', { name: '研究成果', exact: true }).click(); await page.getByRole('tab', { name: '报告版本' }).click();
-  await page.getByRole('button', { name: '保存当前研究' }).click(); await page.getByText('报告版本已保存。').waitFor();
+  await page.getByRole('button', { name: 'Research results', exact: true }).click(); await page.getByRole('tab', { name: 'Report versions' }).click();
+  await page.getByRole('button', { name: 'Save current research' }).click(); await page.getByText('Report version saved.').waitFor();
   await capture(page, 'electron-04-saved.png');
-  await page.getByRole('button', { name: '关闭窗口', exact: true }).click();
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
   await input.fill('Check the assumptions'); await input.press('Enter'); await awaitStage('waiting');
   const followup = await rpc('session', [identityBefore.sessionId]);
   if (followup.identity.runId === running.identity.runId || !followup.turns.some(turn => turn.operation === 'followup' && turn.previousRunId === running.identity.runId)) throw Error('Follow-up did not reference the prior run');
-  await page.getByRole('button', { name: '停止生成', exact: true }).click();
-  await page.locator('.agent-status-label').last().filter({ hasText: '已停止' }).waitFor();
+  await page.getByRole('button', { name: 'Stop response', exact: true }).click();
+  await page.locator('.agent-status-label').last().filter({ hasText: 'Stopped' }).waitFor();
   // A stopped snapshot can be published before the cancelled run releases its owner.
   // Session reads wait for that exact non-running run to drain before returning.
   const stopped = await rpc('session', [identityBefore.sessionId], AbortSignal.timeout(30000));
@@ -137,7 +153,7 @@ try {
   receipt.checks.push('save, follow-up and explicit cancellation use the shared service');
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(390, 720));
   await page.waitForFunction(() => innerWidth <= 390 && document.documentElement.scrollWidth <= innerWidth);
-  await page.getByRole('combobox', { name: '研究问题', exact: true }).fill('窄屏中文草稿');
+  await page.getByRole('combobox', { name: 'Research question', exact: true }).fill('窄屏中文草稿');
   await capture(page, 'electron-05-narrow.png');
   receipt.checks.push('390px layout and Chinese draft input');
   await input.fill('Continue with another assumption'); await input.press('Enter'); await awaitStage('waiting');

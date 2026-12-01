@@ -1,3 +1,4 @@
+import { useText } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 import type { ObservationIntradayPreview, ObservationIntradayRequest, WorkbenchClient } from "../client/contract";
 
@@ -32,34 +33,34 @@ function display(value: number | null | undefined, kind: "price" | "percent" | "
 }
 
 export function IntradayIndicatorResult({ result, minute }: { result: ObservationIntradayPreview; minute: string }) {
+  const t = useText();
   const row = result.rows.find(item => item.minute === minute);
   const { input, formula } = result;
   return <>
-    <p className="supporting">数据源 {input.source} · {input.endpoint} · {input.timeZone} · {result.rows.length} 根分钟记录 · 覆盖与最终状态未知</p>
-    <p className="supporting observation-ref">WhyJ 计算 · 公式 v{formula.version} · TSP 修订 <code>{formula.revision}</code></p>
-    {input.previousClose && <p className="supporting observation-ref">昨收来源 {input.previousClose.source} · <code>{input.previousClose.archiveRef.revision}</code></p>}
+    <p className="supporting">{t("数据源 ")}{input.source} · {input.endpoint} · {input.timeZone} · {result.rows.length}{t(" 根分钟记录 · 覆盖与最终状态未知")}</p>
+    <p className="supporting observation-ref">{t("WhyJ 计算 · 公式 v")}{formula.version}{t(" · TSP 修订 ")}<code>{formula.revision}</code></p>
+    {input.previousClose && <p className="supporting observation-ref">{t("昨收来源 ")}{input.previousClose.source} · <code>{input.previousClose.archiveRef.revision}</code></p>}
     {row ? <>
-      <p className="supporting">分钟起点 {row.minute} · 原始时间 {row.originalTradeTime}</p>
+      <p className="supporting">{t("分钟起点 ")}{row.minute}{t(" · 原始时间 ")}{row.originalTradeTime}</p>
       <div className="observation-indicator-groups">
         {indicatorGroups.map(group => <details key={group.title} open>
-          <summary>{group.title}</summary>
+          <summary>{t(group.title)}</summary>
           <dl className="observation-indicator-values">
-            {group.fields.map(([field, label, kind]) => <div key={field}><dt>{label}</dt><dd>{display(row.values[field], kind)}</dd></div>)}
+            {group.fields.map(([field, label, kind]) => <div key={field}><dt>{t(label)}</dt><dd>{t(display(row.values[field], kind))}</dd></div>)}
           </dl>
         </details>)}
         <details open>
-          <summary>穿越信号</summary>
+          <summary>{t("穿越信号")}</summary>
           <dl className="observation-indicator-values">
             {Object.entries(signals).map(([field, label]) => {
               const crossed = row.signals[field];
-              return <div key={field}><dt>{label}</dt><dd>{crossed == null ? "暂无" : crossed ? "命中" : "未命中"}</dd></div>;
+              return <div key={field}><dt>{t(label)}</dt><dd>{crossed == null ? t("暂无") : crossed ? t("命中") : t("未命中")}</dd></div>;
             })}
           </dl>
         </details>
       </div>
-    </> : <p role="status" className="supporting">归档中没有该日期的常规分钟记录。</p>}
-    {result.openingBoundaries.map(item => <p key={item.tradeTime} className="supporting">
-      开盘边界 {item.tradeTime} · 成交量 {number.format(item.volume)} 股 · 成交额 {display(item.amount, "price")}
+    </> : <p role="status" className="supporting">{t("归档中没有该日期的常规分钟记录。")}</p>}
+    {result.openingBoundaries.map(item => <p key={item.tradeTime} className="supporting">{t("开盘边界 ")}{item.tradeTime}{t(" · 成交量 ")}{number.format(item.volume)}{t(" 股 · 成交额 ")}{t(display(item.amount, "price"))}
     </p>)}
   </>;
 }
@@ -74,6 +75,7 @@ export function ObservationIntraday({ read, archiveRef, startDate, endDate }: {
   startDate: string;
   endDate: string;
 }) {
+  const t = useText();
   const [tradeDate, setTradeDate] = useState(endDate);
   const [previousRevision, setPreviousRevision] = useState("");
   const [compatible, setCompatible] = useState(false);
@@ -109,34 +111,29 @@ export function ObservationIntraday({ read, archiveRef, startDate, endDate }: {
       setState({ status: code === "METHOD_NOT_FOUND" || code === "UNAVAILABLE" ? "unsupported" : "failed" });
     }
   };
-  if (!read || state.status === "unsupported") return <p role="status" className="supporting">当前服务版本不支持分时指标预览。</p>;
-  return <section className="observation-indicators" aria-label="历史分时指标">
-    <h5>历史分时指标</h5>
+  if (!read || state.status === "unsupported") return <p role="status" className="supporting">{t("当前服务版本不支持分时指标预览。")}</p>;
+  return <section className="observation-indicators" aria-label={t("历史分时指标")}>
+    <h5>{t("历史分时指标")}</h5>
     <div className="data-source-grid">
-      <label className="field-row">预览交易日
-        <input type="date" min={startDate} max={endDate} value={tradeDate} onChange={e => { setTradeDate(e.target.value); invalidate(); }} />
+      <label className="field-row">{t("预览交易日")}<input type="date" min={startDate} max={endDate} value={tradeDate} onChange={e => { setTradeDate(e.target.value); invalidate(); }} />
       </label>
-      {state.status === "ready" && state.result.rows.length > 0 && <label className="field-row">分钟（上海）
-        <select value={state.minute} onChange={e => setState({ ...state, minute: e.target.value })}>
+      {state.status === "ready" && state.result.rows.length > 0 && <label className="field-row">{t("分钟（上海）")}<select value={state.minute} onChange={e => setState({ ...state, minute: e.target.value })}>
           {state.result.rows.map(row => <option key={row.minute} value={row.minute}>{row.minute}</option>)}
         </select>
       </label>}
     </div>
     <details>
-      <summary>补充昨收（可选）</summary>
-      <label className="field-row">昨收归档引用
-        <input value={previousRevision} maxLength={64} spellCheck={false} autoComplete="off" onChange={e => {
+      <summary>{t("补充昨收（可选）")}</summary>
+      <label className="field-row">{t("昨收归档引用")}<input value={previousRevision} maxLength={64} spellCheck={false} autoComplete="off" onChange={e => {
           setPreviousRevision(e.target.value.trim()); setCompatible(false); invalidate();
         }} />
       </label>
-      {previousRevision && <label><input type="checkbox" checked={compatible} onChange={e => { setCompatible(e.target.checked); invalidate(); }} />
-        确认昨收与分时价格口径相容
-      </label>}
+      {previousRevision && <label><input type="checkbox" checked={compatible} onChange={e => { setCompatible(e.target.checked); invalidate(); }} />{t("确认昨收与分时价格口径相容")}</label>}
     </details>
     <button type="button" className="action" disabled={!dateValid || !previousValid || state.status === "loading"} onClick={() => void load()}>
-      {state.status === "loading" ? "正在读取分时…" : "预览分时指标"}
+      {state.status === "loading" ? t("正在读取分时…") : t("预览分时指标")}
     </button>
-    {state.status === "failed" && <p role="alert" className="operation-feedback error-feedback">无法读取分时预览，请核对日期和归档引用后重试。</p>}
+    {state.status === "failed" && <p role="alert" className="operation-feedback error-feedback">{t("无法读取分时预览，请核对日期和归档引用后重试。")}</p>}
     {state.status === "ready" && <IntradayIndicatorResult result={state.result} minute={state.minute} />}
   </section>;
 }

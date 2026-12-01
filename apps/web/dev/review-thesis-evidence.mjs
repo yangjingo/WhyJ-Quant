@@ -1,3 +1,4 @@
+import { newChineseContext } from "./review-language-evidence.mjs";
 import { spawn } from 'node:child_process';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -24,7 +25,7 @@ export async function captureThesis({ browser, output, root }) {
       if (!fixture) await new Promise(resolve => setTimeout(resolve, 100));
     }
     if (!fixture) throw new Error('Synthetic Host did not become ready: ' + logs);
-    context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    context = await newChineseContext(browser, { viewport: { width: 1440, height: 900 } });
     const page = await context.newPage();
     await page.goto(fixture.origin);
     const run = async name => (0, eval)(await readFile(join(root, 'apps/web/dev', name), 'utf8'));
