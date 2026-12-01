@@ -1,6 +1,7 @@
 import { useText } from "../i18n";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { Turn } from "../client/contract";
+import { Icon } from "./UI";
 
 /** Select actual provider text; never generate progress narration. */
 export function thinkingSummary(text: string | undefined, active: boolean): string {
@@ -30,7 +31,12 @@ export function Thinking({ turn }: { turn: Turn }) {
     setOpen(event.currentTarget.open);
     if (event.currentTarget.open && following.current && body.current) body.current.scrollTop = body.current.scrollHeight;
   }}>
-    <summary><span className="thinking-title">{t("思考过程")}</span><small>{status}</small>{active && preview && <span className="thinking-preview" ref={summary}>{preview}</span>}</summary>
+    <summary>
+      <span className="session-chevron"><Icon name="chevron-down" /></span>
+      <Icon name="brain-circuit" />
+      <span className="thinking-title">{t("思考过程")}</span><small>{status}</small>
+      {active && preview && <span className="thinking-preview" ref={summary}>{preview}</span>}
+    </summary>
     <div className="thinking-body" ref={body} tabIndex={0} role="region" aria-label={t("模型思考内容")} onScroll={event => {
       const element = event.currentTarget;
       following.current = element.scrollHeight - element.scrollTop - element.clientHeight <= 32;

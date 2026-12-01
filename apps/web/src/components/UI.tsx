@@ -1,12 +1,12 @@
 import { useText } from "../i18n";
 import { useEffect, useRef } from "react";
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 
 export function Icon({ name }: { name: string }) {
   return <svg className="ui-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round"><use href={"assets/lucide.svg#" + name} /></svg>;
 }
-export function IconButton({ name, label, expanded, controls, onClick }: { name: string; label: string; expanded?: boolean; controls?: string; onClick(): void }) {
-  return <button type="button" className="icon-button" aria-label={label} title={label} aria-expanded={expanded} aria-controls={controls} onClick={onClick}><Icon name={name} /></button>;
+export function IconButton({ name, label, expanded, controls, onClick, className }: { name: string; label: string; expanded?: boolean; controls?: string; onClick(event: MouseEvent<HTMLButtonElement>): void; className?: string }) {
+  return <button type="button" className={className ? "icon-button " + className : "icon-button"} aria-label={label} title={label} aria-expanded={expanded} aria-controls={controls} onClick={onClick}><Icon name={name} /></button>;
 }
 export function Dialog({ title, onClose, children, className = "" }: { title: string; onClose(): void; children: ReactNode; className?: string }) {
   const t = useText();

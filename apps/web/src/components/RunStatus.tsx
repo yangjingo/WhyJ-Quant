@@ -1,13 +1,40 @@
 import { useText, chineseText, type Translate } from "../i18n";
 import { useEffect, useState } from "react";
-import type { Turn } from "../client/contract";
+import type { RunState, Turn } from "../client/contract";
 import { runLabels } from "../presentation";
+import { Icon } from "./UI";
+
+const runningPhases = {
+  waiting: { label: "等待模型响应", icon: "cpu" },
+  thinking: { label: "思考中", icon: "brain-circuit" },
+  preparing: { label: "准备调用工具", icon: "clock" },
+  tool: { label: "正在调用工具", icon: "wrench" },
+  answering: { label: "正在生成回答", icon: "file-text" },
+};
+
+const sessionStateIcons: Record<RunState, string> = {
+  idle: "clock", running: "activity", settled: "check", needs_input: "info",
+  cancelled: "square", failed: "circle-alert", interrupted: "circle-alert",
+};
+
+export function SessionRunBadge({ state, loading, hasSessions }: { state?: RunState; loading: boolean; hasSessions: boolean }) {
+  const t = useText();
+  const label = t(state ? runLabels[state] : loading ? "读取中" : hasSessions ? "会话不可用" : "未连接");
+  const icon = state ? sessionStateIcons[state] : loading ? "clock" : "info";
+  return <small className="run-badge" data-state={state} role="status" title={label}>
+    <Icon name={icon} /><span className="sr-only">{label}</span>
+  </small>;
+}
+
+function runningPhase(turn: Turn): keyof typeof runningPhases {
+  if (turn.activity?.some(item => item.state === "running")) return "tool";
+  if (turn.activity?.some(item => item.state === "preparing")) return "preparing";
+  return turn.phase ?? (turn.text ? "answering" : "waiting");
+}
 
 export function runStatusLabel(turn: Turn, t: Translate = chineseText): string {
   if (turn.state !== "running") return t(runLabels[turn.state]);
-  if (turn.activity?.some(item => item.state === "running")) return t("正在调用工具");
-  if (turn.activity?.some(item => item.state === "preparing")) return t("准备调用工具");
-  return ({ waiting: t("等待模型响应"), thinking: t("思考中"), preparing: t("准备调用工具"), tool: t("正在调用工具"), answering: t("正在生成回答") })[turn.phase ?? (turn.text ? "answering" : "waiting")];
+  return t(runningPhases[runningPhase(turn)].label);
 }
 
 export function elapsedLabel(turn: Turn, now: number, t: Translate = chineseText): string | null {
@@ -29,9 +56,13 @@ export function RunStatus({ turn }: { turn: Turn }) {
     return () => clearInterval(timer);
   }, [turn.id, running]);
   const elapsed = elapsedLabel(turn, now, t);
-  return <div className={"agent-status" + (running ? " is-running" : "")}>
-    <span className="agent-status-mark" aria-hidden="true" />
-    <span role="status" className="agent-status-label">{runStatusLabel(turn, t)}</span>
+  const phase = running ? runningPhase(turn) : null;
+  const icon = phase ? runningPhases[phase].icon : sessionStateIcons[turn.state];
+  const toolPhase = phase === "preparing" || phase === "tool";
+  const label = runStatusLabel(turn, t);
+  return <div className={"agent-status" + (running ? " is-running" : "")} title={toolPhase ? label : undefined}>
+    <Icon name={icon} />
+    <span role="status" className={toolPhase ? "agent-status-label sr-only" : "agent-status-label"}>{label}</span>
     {elapsed && <small aria-hidden="true">{t("已用 ")}{elapsed}</small>}
   </div>;
 }

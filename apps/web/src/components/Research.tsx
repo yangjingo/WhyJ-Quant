@@ -1,12 +1,13 @@
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { MarketSnapshot, SessionSnapshot, Turn } from "../client/contract";
 import { useText } from "../i18n";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import type { MarketSnapshot, SessionSnapshot } from "../client/contract";
 import { IconButton } from "./UI";
 import { confidenceLabels } from "../presentation";
 import { RunStatus, elapsedLabel } from "./RunStatus";
 import { ToolHistory } from "./ToolHistory";
 import { Thinking } from "./Thinking";
 
+const FOLLOW_THRESHOLD = 24;
 const AnswerMarkdown = lazy(() => import("./Markdown").then(module => ({ default: module.ResearchMarkdown })));
 const marketTime = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 export function displayMarketTime(value: string): string {
@@ -19,9 +20,20 @@ export function displayMessageTime(value: string): string {
   return Number.isFinite(date.getTime()) ? messageDate.format(date) : "时间未知";
 }
 
-export function Transcript({ snapshot, positions, onEvidence, onReport, onSuggestion }: { snapshot: SessionSnapshot; positions: Map<string, number>; onEvidence(): void; onReport(): void; onSuggestion(text: string): void }) {
+function latestUserTurnId(turns: SessionSnapshot["turns"]): string | undefined {
+  for (let index = turns.length - 1; index >= 0; index--) {
+    const turn = turns[index];
+    if (turn?.role === "user") return turn.id;
+  }
+  return undefined;
+}
+
+export function Transcript({ snapshot, positions, onEvidence, onReport, onSuggestion }: {
+  snapshot: SessionSnapshot; positions: Map<string, number>; onEvidence(): void; onReport(): void; onSuggestion(text: string): void;
+}) {
   const t = useText();
   const stream = useRef<HTMLDivElement>(null);
+  const thread = useRef<HTMLDivElement>(null);
   const [away, setAway] = useState(false);
   const [copyStatus, setCopyStatus] = useState("");
   useEffect(() => {
@@ -30,42 +42,95 @@ export function Transcript({ snapshot, positions, onEvidence, onReport, onSugges
     return () => clearTimeout(timer);
   }, [copyStatus]);
   const following = useRef(true);
+  const observedTop = useRef(0);
   const id = snapshot.identity.sessionId;
+  const lastUserTurn = latestUserTurnId(snapshot.turns);
+  const previousUserTurn = useRef(lastUserTurn);
   const suggestions = [
     { label: t("用假设数据计算三种仓位情景"), text: t("请调用 calculate_position_scenarios：假设100股、成本每股10元、给定2026-10-23收盘12元、币种CNY，计算下跌10%、不变、上涨10%的盈亏。仅使用这些假设输入，不取实时行情，不作投资建议。") },
     { label: t("判断一次回撤，需要先收集哪些证据？"), text: t("我应该收集哪些证据，才能判断回撤结构？请区分必要数据、计算方法和还不能下的结论。") },
     { label: t("梳理一个可以验证的研究问题"), text: t("帮我把一个投资疑问整理成研究问题。请先询问研究对象、时间范围和我已有的材料，不预设结论。") },
   ];
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const el = stream.current;
+    const content = thread.current;
+    if (!el || !content) return;
+    // Only manual reading positions are stored. A missing entry follows the latest output.
+    const savedTop = positions.get(id);
+    following.current = savedTop === undefined;
+    el.scrollTop = savedTop ?? el.scrollHeight;
+    observedTop.current = el.scrollTop;
+    setAway(!following.current);
+    const observer = new ResizeObserver(() => {
+      if (!el.clientHeight) return;
+      const bottom = Math.max(0, el.scrollHeight - el.clientHeight);
+      // A scroll whose event has not arrived yet takes precedence over restoration.
+      if (!following.current && Math.abs(el.scrollTop - Math.min(observedTop.current, bottom)) > 1) return;
+      el.scrollTop = following.current ? bottom : (positions.get(id) ?? el.scrollTop);
+      observedTop.current = el.scrollTop;
+    });
+    observer.observe(content);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [id, positions]);
+
+  useLayoutEffect(() => {
+    const el = stream.current;
+    if (lastUserTurn && lastUserTurn !== previousUserTurn.current) {
+      following.current = true;
+      positions.delete(id);
+      setAway(false);
+    }
+    previousUserTurn.current = lastUserTurn;
+    if (!el?.clientHeight || !following.current) return;
+    el.scrollTop = el.scrollHeight;
+    observedTop.current = el.scrollTop;
+  }, [id, lastUserTurn, positions, snapshot.turns, snapshot.output]);
+
+  const jumpToLatest = () => {
     const el = stream.current;
     if (!el) return;
-    el.scrollTop = positions.get(id) ?? el.scrollHeight;
-    following.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 60;
-    setAway(!following.current);
-  }, [id, positions]);
-  useEffect(() => { if (following.current && stream.current) stream.current.scrollTop = stream.current.scrollHeight; }, [snapshot.turns]);
+    following.current = true;
+    positions.delete(id);
+    el.scrollTop = el.scrollHeight;
+    observedTop.current = el.scrollTop;
+    el.focus({ preventScroll: true });
+    setAway(false);
+  };
   const copy = async (text: string) => {
     setCopyStatus("");
-    try { await navigator.clipboard.writeText(text); setCopyStatus(t("已复制")); }
-    catch { setCopyStatus(t("无法复制，请手动选择文本")); }
+    try { await navigator.clipboard.writeText(text); setCopyStatus("已复制"); }
+    catch { setCopyStatus("无法复制，请手动选择文本"); }
   };
-  return <><div id="stream" ref={stream} className="stream" role="region" aria-label={t("研究会话")} onScroll={e => {
-    const el = e.currentTarget; positions.set(id, el.scrollTop); following.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 60; setAway(!following.current);
+  return <><div id="stream" ref={stream} className="stream" role="region" aria-label={t("研究会话")} tabIndex={0} onScroll={event => {
+    const el = event.currentTarget;
+    if (!el.clientHeight) return;
+    const floor = Math.max(0, el.scrollHeight - el.clientHeight);
+    // Browser clamping and delayed events from our own writes preserve follow intent.
+    if (Math.abs(el.scrollTop - Math.min(observedTop.current, floor)) <= 1) return;
+    observedTop.current = el.scrollTop;
+    following.current = floor - el.scrollTop <= FOLLOW_THRESHOLD;
+    if (following.current) positions.delete(id);
+    else positions.set(id, el.scrollTop);
+    setAway(!following.current);
   }}>
     {!snapshot.turns.length && <div className="empty-state research-welcome"><span className="eyebrow">{t("从一个明确的问题开始")}</span><h2>{t("开始一份研究")}</h2><p>{t("本机 Agent 已连接。可以先用给定数据验证工具；真实行情来源需要单独配置。")}</p><div className="starter-questions">{suggestions.map(item => <button key={item.label} onClick={() => onSuggestion(item.text)}>{item.label}<span aria-hidden="true">↗</span></button>)}</div><p className="supporting">{t("点击只会填入草稿。请核对并修改后再发送。")}</p></div>}
-    <div className="thread-inner">{snapshot.turns.map(turn => <article className={"turn turn-" + turn.role} key={turn.id}>
+    <div className="thread-inner" ref={thread}>{snapshot.turns.map(turn => <article className={"turn turn-" + turn.role} key={turn.id} data-state={turn.state}>
       {turn.role === "user" ? <div className="question"><span className="prompt">›</span><p>{turn.text}</p></div> : <>
         {turn.state !== "settled" && <RunStatus turn={turn} />}
         <Thinking turn={turn} />
         <ToolHistory turn={turn} onEvidence={onEvidence} />
         <span className="assistant-label">WhyJ</span><div className="answer markdown-body">{turn.text ? <Suspense fallback={<p className="plain-answer">{turn.text}</p>}><AnswerMarkdown text={turn.text} /></Suspense> : <p className="waiting-message">{turn.state === "running" ? t("Agent 正在处理，你可以继续写下一条草稿。") : t("本轮未返回文字内容。")}</p>}</div>
       </>}
-      <div className="turn-meta"><span><time dateTime={turn.at} title={turn.at}>{t(displayMessageTime(turn.at))}</time>{turn.role === "assistant" && turn.state === "settled" && elapsedLabel(turn, 0) && <span>{t(" · 用时 ")}{elapsedLabel(turn, 0)}</span>}</span><button onClick={() => void copy(turn.text)}>{t("复制")}{turn.role === "user" ? t("问题") : t("回答")}</button></div>
+      <div className="turn-meta">
+        <span><time dateTime={turn.at} title={turn.at}>{t(displayMessageTime(turn.at))}</time>{turn.role === "assistant" && turn.state === "settled" && elapsedLabel(turn, 0, t) && <span>{t(" · 用时 {0}", [elapsedLabel(turn, 0, t)])}</span>}</span>
+        {turn.text && <IconButton name="copy" label={turn.role === "user" ? t("复制问题") : t("复制回答")} onClick={() => void copy(turn.text)} />}
+      </div>
     </article>)}
-    {snapshot.output.conclusion.statement && <section className="conclusion"><span className="eyebrow">{snapshot.state === "running" ? t("上次已记录的结论 · 本轮尚未结束") : t("已记录的研究结论")}</span><h2>{snapshot.output.conclusion.statement}</h2><p>{snapshot.output.conclusion.boundary}</p><small>{snapshot.output.conclusion.settled ? t("结论已记录") : t("尚未完成")}{t(" · 模型置信度")}{snapshot.output.conclusion.confidence ? "：" + confidenceLabels[snapshot.output.conclusion.confidence] : t("未提供")}{t(" · 不代表独立核验")}</small></section>}
+    {snapshot.output.conclusion.statement && <section className="conclusion"><span className="eyebrow">{snapshot.state === "running" ? t("上次已记录的结论 · 本轮尚未结束") : t("已记录的研究结论")}</span><h2>{snapshot.output.conclusion.statement}</h2><p>{snapshot.output.conclusion.boundary}</p><small>{snapshot.output.conclusion.settled ? t("结论已记录") : t("尚未完成")}{t(" · 模型置信度")}{snapshot.output.conclusion.confidence ? ": " + t(confidenceLabels[snapshot.output.conclusion.confidence]) : t("未提供")}{t(" · 不代表独立核验")}</small></section>}
     {!!(snapshot.output.evidence.length || snapshot.output.artifacts.length) && <div className="result-links"><button onClick={onEvidence}>{t("查看证据 ")}<span>{snapshot.output.evidence.filter(e => e.available).length} / {snapshot.output.evidence.length}</span> ↗</button><button onClick={onReport}>{t("研究报告 ")}<span>{snapshot.output.artifacts.length}{t(" 个版本")}</span> ↗</button></div>}
     </div>
-  </div>{copyStatus && <span className="copy-feedback" role="status">{copyStatus}</span>}{away && <button className="jump-latest" onClick={() => { setAway(false); stream.current?.scrollTo({ top: stream.current.scrollHeight }); }}>{t("回到最新 ↓")}</button>}</>;
+  </div>{copyStatus && <span className="copy-feedback" role="status">{t(copyStatus)}</span>}{away && <IconButton className="jump-latest" name="arrow-down" label={t("回到底部")} onClick={jumpToLatest} />}</>;
 }
 
 export function Overview({ snapshot, portfolio, error, onRefresh, onClose, expanded, onExpand, hidden, elementRef, children }: { snapshot: MarketSnapshot | null; portfolio: string; error?: string | null; onRefresh?(failedOnly: boolean): void; onClose(): void; expanded: boolean; onExpand(): void; hidden?: boolean; elementRef?: React.Ref<HTMLElement>; children?: React.ReactNode }) {

@@ -3,11 +3,11 @@ import type { ArtifactSummary, WorkbenchClient } from "./client/contract";
 import { createWorkbenchStore } from "./state/workbench-store";
 import { Composer } from "./components/Composer";
 import { Header, Sessions, Footer } from "./components/Chrome";
-import { Icon } from "./components/UI";
+import { Icon, IconButton } from "./components/UI";
 import { Transcript, Overview } from "./components/Research";
 import type { DialogPage } from "./components/Settings";
 import type { ResearchPage } from "./components/ResearchDialog";
-import { runLabels } from "./presentation";
+import { SessionRunBadge } from "./components/RunStatus";
 import { ThesisDashboard } from "./components/ThesisReview";
 import { readClientSettings, writeClientSettings, type ClientSettings } from "./state/client-settings";
 import { displaySessionName, TextContext, textFor } from "./i18n";
@@ -91,7 +91,13 @@ const reportOpen = !!report && report.sessionId === selected;
     <div className="workspace">
       {sidebar && <Sessions sessions={view.sessions} active={selected} onSelect={id => void store.select(id).then(() => { if (window.innerWidth <= 760) setSidebar(false); focusInput(); })} onNew={() => void store.create().then(() => { if (window.innerWidth <= 760) setSidebar(false); focusInput(); })} onClose={closeSidebar} />}
       <main className="session-panel" aria-hidden={reportOpen || undefined}>
-        <div className="section-label"><button id="sessionTitle" title={t("会话设置")} onClick={() => openSettings("session")}><span className="dot">◉</span>{sessionName ?? t("研究会话")}</button><div className="session-actions">{snapshot && <button className="text-action" onClick={() => openResearch("conclusion")}>{t("研究成果")}</button>}<small className="run-badge" data-state={snapshot?.state} role="status">{snapshot ? t(runLabels[snapshot.state]) : view.phase === "loading" ? t("读取中") : view.sessions.length ? t("会话不可用") : t("未连接")}</small></div></div>
+        <div className="section-label">
+          <button id="sessionTitle" title={t("会话设置")} onClick={() => openSettings("session")}><span className="dot">◉</span>{sessionName ?? t("研究会话")}</button>
+          <div className="session-actions">
+            {snapshot && <IconButton name="file-text" label={t("研究成果")} onClick={() => openResearch("conclusion")} />}
+            <SessionRunBadge state={snapshot?.state} loading={view.phase === "loading"} hasSessions={view.sessions.length > 0} />
+          </div>
+        </div>
         {view.error && <div role="alert" className="connection-error">{t(view.error)} <button onClick={() => void store.load()}>{t("重新连接")}</button><button aria-label={t("关闭提示")} onClick={store.clearError}><Icon name="x" /></button></div>}
         {operationError && <div role="alert" className="connection-error">{t(operationError)} <button onClick={() => void store.load()}>{t("重新读取")}</button><button aria-label={t("关闭提示")} onClick={() => setOperationError("")}><Icon name="x" /></button></div>}
         {view.storageWarning && <div role="status" className="connection-error">{t(view.storageWarning)}</div>}
