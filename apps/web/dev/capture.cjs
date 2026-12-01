@@ -90,13 +90,15 @@ async (page, fixture, disconnected) => {
       return {
         target: [element.offsetWidth, element.offsetHeight],
         glyph: icon && [icon.clientWidth, icon.clientHeight],
+        stroke: icon && getComputedStyle(icon).stroke,
         background: style.backgroundColor,
-        border: style.borderTopColor,
+        border: style.borderTopWidth === '0px' ? 'none' : style.borderTopColor,
       };
     });
-    check(JSON.stringify(stopStyle) === JSON.stringify({
-      target: [44, 44], glyph: [14, 14], background: 'rgba(0, 0, 0, 0)', border: 'rgba(0, 0, 0, 0)',
-    }), 'Stop hover must highlight only the 14px glyph inside its 44px target');
+    check(stopStyle.target.join() === '44,44' && stopStyle.glyph?.join() === '14,14'
+      && stopStyle.stroke === 'rgb(255, 243, 196)' && stopStyle.background === 'rgba(0, 0, 0, 0)'
+      && ['none', 'rgba(0, 0, 0, 0)'].includes(stopStyle.border),
+    'Stop hover must highlight only the 14px glyph inside its 44px target: ' + JSON.stringify(stopStyle));
     await capture('05-narrow-stop-hover');
     await stop.click();
     await button('发送问题').waitFor();
