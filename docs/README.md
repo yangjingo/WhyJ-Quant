@@ -100,6 +100,8 @@ Desktop 面向 Windows/macOS，CLI/TUI 面向 Linux 专业用户；Web 是共享
 
 **品牌与产品**：[app-icon.ico](./assets/app-icon.ico) · [app-icon.svg](./assets/app-icon.svg) · [geist-license.txt](./assets/geist-license.txt) · [index.html](./assets/index.html) · [logo-lockup-dark.svg](./assets/logo-lockup-dark.svg) · [logo-lockup-light.svg](./assets/logo-lockup-light.svg) · [logo-lockup-mono.svg](./assets/logo-lockup-mono.svg) · [logo-mark-mono.svg](./assets/logo-mark-mono.svg) · [logo-mark.svg](./assets/logo-mark.svg) · [logo-wordmark.svg](./assets/logo-wordmark.svg)
 
+Session GenUI 功能演示使用合成行情。[README 动图](./assets/session-genui-demo.gif) · [完整视频](./assets/session-genui-demo.mp4)
+
 **图标尺寸**：[1024x1024.png](./assets/icons/1024x1024.png) · [128x128.png](./assets/icons/128x128.png) · [16x16.png](./assets/icons/16x16.png) · [24x24.png](./assets/icons/24x24.png) · [256x256.png](./assets/icons/256x256.png) · [32x32.png](./assets/icons/32x32.png) · [48x48.png](./assets/icons/48x48.png) · [512x512.png](./assets/icons/512x512.png) · [64x64.png](./assets/icons/64x64.png)
 
 **系列机制图**：[01-harness.svg](./blog/images/01-harness.svg) · [02-data.svg](./blog/images/02-data.svg) · [03-context.svg](./blog/images/03-context.svg) · [04-capabilities.svg](./blog/images/04-capabilities.svg) · [05-evaluation.svg](./blog/images/05-evaluation.svg) · [06-terminal.svg](./blog/images/06-terminal.svg) · [07-artifacts.svg](./blog/images/07-artifacts.svg) · [08-workbench.svg](./blog/images/08-workbench.svg) · [10-layout.svg](./blog/images/10-layout.svg) · [11-discovery.svg](./blog/images/11-discovery.svg) · [12-recovery.svg](./blog/images/12-recovery.svg)
