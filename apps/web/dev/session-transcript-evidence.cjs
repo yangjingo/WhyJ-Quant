@@ -119,11 +119,15 @@ async page => {
   const name = await page.locator("#sessionTitle").innerText();
   await page.getByRole("button",exact("新建会话")).click();
   await page.getByRole("heading",exact("开始一份研究")).waitFor();
+  const compact = await page.addStyleTag({ content: "#stream .answer { max-height: 50px; overflow: hidden; }" });
   await page.getByRole("button",{name:/展开会话侧栏/}).click();
   await page.locator("#projects").getByRole("button",{name:new RegExp(name.replace(/^◉/,"").trim().replace(/[.*+?^$(){}|[\]\\]/g,"\\$&"))}).first().click();
-  await assistant.getByRole("heading",exact("研究结束")).waitFor();
+  await assistant.getByRole("heading",exact("研究结束")).waitFor({ state: "attached" });
+  const whileCompact = await scroll.evaluate(el => el.scrollHeight - el.clientHeight);
+  if (whileCompact >= saved) throw new Error("The short initial layout did not clamp the saved position");
+  await compact.evaluate(element => element.remove());
   await jump.waitFor();
-  if (Math.abs((await scroll.evaluate(el => el.scrollTop)) - saved) > 2) throw new Error("Session scroll position was lost");
+  await page.waitForFunction(expected => Math.abs(document.querySelector("#stream").scrollTop - expected) <= 2, saved);
   await page.emulateMedia({reducedMotion:"reduce"});
   await start();
   if (await assistant.evaluate(el => getComputedStyle(el).animationName) !== "none") throw new Error("Reduced motion is ignored");
