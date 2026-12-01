@@ -11,8 +11,8 @@ export type ResearchPage = "conclusion" | "evidence" | "report";
 const pages: ResearchPage[] = ["conclusion", "evidence", "report"];
 const labels = { conclusion: "结论与条件", evidence: "证据", report: "报告版本" };
 
-export function ResearchDialog({ page, setPage, snapshot, title, demo, canSave, canOpen, canReview, onSave, onOpen, onReview, onClose, onPreview }: {
-  page: ResearchPage; setPage(page: ResearchPage): void; snapshot: SessionSnapshot; title: string; demo: boolean; onClose(): void;
+export function ResearchDialog({ page, setPage, snapshot, title, canSave, canOpen, canReview, onSave, onOpen, onReview, onClose, onPreview }: {
+  page: ResearchPage; setPage(page: ResearchPage): void; snapshot: SessionSnapshot; title: string; onClose(): void;
   canSave: boolean; canOpen: boolean; canReview: boolean; onSave(): Promise<void>; onOpen(artifact: ArtifactSummary): Promise<SavedResearch>; onReview(artifact: ArtifactSummary, text: string): Promise<void>;
   onPreview?(artifact: ArtifactSummary): void;
 }) {
@@ -38,12 +38,12 @@ export function ResearchDialog({ page, setPage, snapshot, title, demo, canSave, 
   const available = output.evidence.filter(item => item.available).length;
   const returned = calls.filter(call => !!call.item.result).length;
   const download = () => {
-    const url = URL.createObjectURL(new Blob([researchSummary(title, snapshot, demo)], { type: "text/markdown;charset=utf-8" }));
+    const url = URL.createObjectURL(new Blob([researchSummary(title, snapshot)], { type: "text/markdown;charset=utf-8" }));
     const link = document.createElement("a"); link.href = url; link.download = "research-summary.md"; link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
   return <Dialog title="研究成果" onClose={onClose} className="research-dialog">
-    <div className="research-context"><strong>{title}</strong><span>{demo ? "合成示例 · 非实际研究" : "当前会话的成果摘要"}</span></div>
+    <div className="research-context"><strong>{title}</strong><span>当前会话的成果摘要</span></div>
     <div className="research-tabs" role="tablist" aria-label="研究成果分区" onKeyDown={event => {
       if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
       event.preventDefault();
@@ -66,7 +66,7 @@ export function ResearchDialog({ page, setPage, snapshot, title, demo, canSave, 
           <dl className="evidence-facts"><dt>来源</dt><dd>{item.source ?? "未提供"}</dd><dt>数据日期</dt><dd>{item.asOf ?? "未提供"}</dd></dl>
           <details><summary>证据标识</summary><code>{item.id}</code></details>
         </article>)}
-        {!output.evidence.length && !calls.length && <div className="empty-state"><h3>{demo ? "还没有可查看的证据" : "尚无工具返回记录"}</h3><p>{demo ? "示例目录为空。" : "请先发起研究。新工具调用返回后会保留可查看的文本；旧会话未保存的结果不会补造。"}</p></div>}
+        {!output.evidence.length && !calls.length && <div className="empty-state"><h3>尚无工具返回记录</h3><p>请先发起研究。新工具调用返回后会保留可查看的文本；旧会话未保存的结果不会补造。</p></div>}
         {!!calls.length && <section aria-label="工具取证记录"><h3>工具取证记录</h3><p>按本会话调用顺序保留。返回记录时间不是行情日期；来源、数据日期与计算口径请核对工具内容。成功状态只表示工具返回。</p>
           {calls.map(({ item, turnId, at }) => <article className="evidence-card" key={turnId + item.id}>
             <div className="evidence-heading"><h3>{item.title ?? item.name}</h3><span className={"badge " + (item.state === "completed" ? "" : "badge-warning")}>{toolStateLabels[item.state]}</span></div>
@@ -90,6 +90,6 @@ export function ResearchDialog({ page, setPage, snapshot, title, demo, canSave, 
         {feedback && <p ref={feedbackElement} className={feedback.error ? "operation-feedback error-feedback" : "operation-feedback"} role={feedback.error ? "alert" : "status"}>{feedback.text}</p>}
       </>}
     </section>
-    <footer className="research-footer"><span role="status">{copied || (demo ? "全部内容为合成示例" : "保留来源与缺失信息")}</span><button className="action" onClick={download}>下载当前摘要 Markdown</button></footer>
+    <footer className="research-footer"><span role="status">{copied || "保留来源与缺失信息"}</span><button className="action" onClick={download}>下载当前摘要 Markdown</button></footer>
   </Dialog>;
 }

@@ -1,4 +1,4 @@
-import type { MarketSnapshot, Preferences, ReferenceCandidate, SessionSnapshot, WorkbenchClient, WorkbenchEvent, WorkspaceOutput, WorkspaceSummary } from "../src/client/contract";
+import type { MarketSnapshot, Preferences, ReferenceCandidate, SessionSnapshot, WorkbenchClient, WorkbenchEvent, WorkspaceOutput, WorkspaceSummary } from "../../src/client/contract";
 
 const EMPTY_OUTPUT: WorkspaceOutput = {
   conclusion: { statement: null, confidence: null, boundary: null, settled: false },
@@ -85,7 +85,7 @@ export function createDemoClient(options: { settleAfterMs?: number; storage?: Pi
     return structuredClone({ ...snapshot, market: prefs.portfolio === "宽基指数观察组" ? { ...market, quotes: market.quotes.filter(q => q.code.endsWith(".SH")) } : market });
   };
   return {
-    mode: "demo",
+    mode: "host",
     async identity() { return structuredClone(requireSession("sample").identity); },
     async workspaces() { return structuredClone([...summaries.values()]); },
     async session(id) { return read(id); },

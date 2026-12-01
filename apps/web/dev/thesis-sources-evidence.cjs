@@ -6,7 +6,7 @@ async (page, output = 'output/playwright/thesis-sources') => {
   if(await page.locator('.session-select').filter({hasText:'报告体验 · 合成研究'}).isVisible()) await page.locator('.session-select').filter({hasText:'报告体验 · 合成研究'}).click();
   if(await page.getByRole('button',{name:'收起会话',exact:true}).count()) await page.getByRole('button',{name:'收起会话',exact:true}).click();
   await page.getByRole('combobox',{name:'研究问题',exact:true}).fill('公告核对后保留的未发送草稿');
-  if(!await page.getByRole('button',{name:'查看复核记录 ↗',exact:true}).isVisible()) await page.getByRole('button',{name:'切换研究概览',exact:true}).click();
+  if(!await page.getByRole('button',{name:'查看复核记录 ↗',exact:true}).isVisible()) await page.getByRole('button',{name:'行情概览',exact:true}).click();
   await page.getByRole('button',{name:'查看复核记录 ↗',exact:true}).click();
   await page.getByRole('button',{name:'设立假设基线',exact:true}).click();
   const field=name=>page.locator('.thesis-form [name="'+name+'"]');
@@ -49,7 +49,7 @@ async (page, output = 'output/playwright/thesis-sources') => {
   await inner.locator('#thesis-sources').scrollIntoViewIfNeeded();await page.screenshot({path:output+'/05-fixed-report.png'});
   await page.getByRole('button',{name:'返回研究工作区',exact:true}).click();
   if(await page.getByRole('combobox',{name:'研究问题',exact:true}).inputValue()!=='公告核对后保留的未发送草稿')throw new Error('Draft lost');
-  if(!await page.getByRole('button',{name:'查看复核记录 ↗',exact:true}).isVisible())await page.getByRole('button',{name:'切换研究概览',exact:true}).click();
+  if(!await page.getByRole('button',{name:'查看复核记录 ↗',exact:true}).isVisible())await page.getByRole('button',{name:'行情概览',exact:true}).click();
   await page.getByRole('button',{name:'查看复核记录 ↗',exact:true}).click();
   await page.locator('.thesis-record').filter({hasText:saved.sha256.slice(0,12)}).getByRole('button',{name:'查看行情与公告来源',exact:true}).click();
   await page.getByRole('status').filter({hasText:'隔离交互预览'}).waitFor();

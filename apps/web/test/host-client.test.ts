@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { isWorkbenchSnapshot } from "../src/client/contract";
 import { createHostClient } from "../src/client/host";
-import { createDemoClient } from "../dev/demo-client";
+import { createDemoClient } from "./fixtures/demo-client";
 import { createWorkbenchStore } from "../src/state/workbench-store";
 import type { WorkbenchEvent } from "../src/client/contract";
 

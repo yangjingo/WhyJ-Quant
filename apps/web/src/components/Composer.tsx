@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReferenceCandidate, WorkbenchClient } from "../client/contract";
 import { detect, replaceToken } from "../features/composer/editor.mjs";
 import { canSubmitText } from "../presentation";
+import { Icon } from "./UI";
 
 const descriptions: Record<string, string> = { config: "界面与连接设置", resume: "切换会话", clear: "新建研究", portfolio: "选择观察组", artifact: "报告与版本", evidence: "当前证据" };
 export function Composer(props: {
@@ -87,7 +88,7 @@ export function Composer(props: {
   return <form id="composer" className="composer" onSubmit={e => { e.preventDefault(); void send(); }}>
     <div className="input-box"><div className="input-tools"><span aria-hidden="true" className="prompt">›</span></div>
       <div className="editor-wrap"><textarea ref={input} id="input" aria-label="研究问题" value={props.text} rows={1}
-        placeholder={props.disabled ? "连接研究服务后开始提问" : props.client.mode === "demo" ? "提出研究问题，@ 示例引用，/ 界面操作" : "提出研究问题，/ 界面操作"} spellCheck={false} disabled={props.disabled}
+        placeholder={props.disabled ? "连接研究服务后开始提问" : "提出研究问题，/ 界面操作"} spellCheck={false} disabled={props.disabled}
         role="combobox" aria-autocomplete="list" aria-controls="suggestionList" aria-expanded={open} aria-activedescendant={open && choices[index] ? "choice-" + index : undefined}
         onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
         onChange={e => { props.onText(e.target.value); setCaret(e.target.selectionStart); setDismissed(false); setFeedback(""); }}
@@ -104,16 +105,15 @@ export function Composer(props: {
           if (e.key === "Enter" && !e.shiftKey && (props.sendKey === "enter" ? !e.ctrlKey && !e.metaKey : e.ctrlKey || e.metaKey)) { e.preventDefault(); void send(); }
         }} /></div>
       <div className="composer-actions"><button key={props.running ? "stop" : "send"} id="send" type={props.running ? "button" : "submit"} onClick={props.running ? event => { event.preventDefault(); props.onCancel(); requestAnimationFrame(() => input.current?.focus()); } : undefined} className="icon-button send-button" disabled={props.disabled || props.submitBlocked || pending || (!props.running && !props.text.trim())}
-        aria-label={props.running ? "停止生成" : "发送问题"} title={props.running ? "停止生成 · Ctrl + G" : (props.sendKey === "enter" ? "发送 · Enter" : "发送 · Ctrl/⌘ + Enter")}><span aria-hidden="true">{props.running ? "■" : "↵"}</span></button></div>
+        aria-label={props.running ? "停止生成" : "发送问题"} title={props.running ? "停止生成 · Ctrl + G" : (props.sendKey === "enter" ? "发送 · Enter" : "发送 · Ctrl/⌘ + Enter")}><Icon name={props.running ? "square" : "corner-down-left"} /></button></div>
     </div>
     {open && <section id="cmdMenu" className="suggestion-panel" aria-label="输入候选">
-      <div className="suggestion-header"><strong>{trigger === "/" ? "命令" : "文件 · 会话 · 证据"}</strong><small>{props.client.mode === "demo" ? "示例工作区" : "当前工作区"}</small></div>
+      <div className="suggestion-header"><strong>{trigger === "/" ? "命令" : "文件 · 会话 · 证据"}</strong><small>当前工作区</small></div>
       <div id="suggestionList" className="suggestion-list" role="listbox">
         {choices.map((choice, i) => <button type="button" role="option" id={"choice-" + i} aria-selected={index === i} key={choice.kind + choice.id} className="completion-row" onMouseDown={e => e.preventDefault()} onClick={() => complete(choice)}><span>{choice.label}</span><small>{choice.description}</small></button>)}
         {!choices.length && <p className="completion-empty" role="status">{searching ? "正在查找引用…" : "没有匹配的候选"}</p>}
       </div><div className="suggestion-footer">↑ ↓ 选择 · Enter / Tab 确认 · Esc 收起</div>
     </section>}
     {feedback && <div role="status" className="composer-feedback">{feedback}</div>}
-    <div className="composer-hint"><span>{props.running ? "可继续写草稿，运行结束后发送" : (props.sendKey === "enter" ? "Enter 发送 · Shift + Enter 换行" : "Ctrl/⌘ + Enter 发送 · Enter 换行")}</span><span>{props.running ? "Ctrl + G 停止" : ""}</span></div>
   </form>;
 }

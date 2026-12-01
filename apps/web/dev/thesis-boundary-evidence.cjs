@@ -36,7 +36,7 @@ async (page) => {
     seen.push(expected);
     await page.getByRole('button',{name:'返回研究工作区',exact:true}).click();
     await page.setViewportSize({width:1440,height:900});
-    if (!await page.getByRole('button',{name:'查看复核记录 ↗',exact:true}).isVisible()) await page.getByRole('button',{name:'切换研究概览',exact:true}).click();
+    if (!await page.getByRole('button',{name:'查看复核记录 ↗',exact:true}).isVisible()) await page.getByRole('button',{name:'行情概览',exact:true}).click();
     await page.getByRole('button',{name:'查看复核记录 ↗',exact:true}).click();
   }
   // A lost response after the real service persisted the result must not duplicate it on retry.

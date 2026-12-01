@@ -32,8 +32,8 @@ function connectedDevelopment(target: string): Plugin {
   };
 }
 
-export default defineConfig(({ command, mode }) => {
-  const target = command === "serve" && mode !== "demo" ? process.env.WHYJ_DEV_HOST_URL : undefined;
+export default defineConfig(({ command }) => {
+  const target = command === "serve" ? process.env.WHYJ_DEV_HOST_URL : undefined;
   const port = command === "serve" && process.env.WHYJ_DEV_WEB_PORT ? Number(process.env.WHYJ_DEV_WEB_PORT) : 4176;
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("WHYJ_DEV_WEB_PORT must be between 1 and 65535.");
   return {

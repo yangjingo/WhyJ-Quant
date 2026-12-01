@@ -36,11 +36,10 @@ jobs:
           bun install --cwd ../before/apps/web --frozen-lockfile
           npm install --prefix "$RUNNER_TEMP/whyj-review-browser" --no-save --ignore-scripts --no-audit --no-fund playwright@1.64.1
           node "$RUNNER_TEMP/whyj-review-browser/node_modules/playwright/cli.js" install --with-deps chromium
-      - name: Build explicit demo and disconnected production entry
+      - name: Build the current and baseline workbench
         run: |
-          bun run --cwd apps/web build:demo
           bun run --cwd apps/web build
-          bun run --cwd ../before/apps/web build:demo
+          bun run --cwd ../before/apps/web build
       - name: Capture actual before and after browser states
         env:
           WHYJ_BROWSER_RUNTIME: ${{ runner.temp }}/whyj-review-browser
