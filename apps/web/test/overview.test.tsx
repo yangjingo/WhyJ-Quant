@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
+import { renderToReadableStream } from "react-dom/server";
 import { renderToStaticMarkup } from "./fixtures/render";
+import { TextContext, textFor } from "../src/i18n";
 import { Overview, displayMarketTime } from "../src/components/Research";
 import { createWorkbenchStore } from "../src/state/workbench-store";
 import { createDemoClient } from "./fixtures/demo-client";
@@ -21,13 +23,15 @@ test("accepted source changes replace the independent market view without forcin
     expect(store.getSnapshot().market!.quotes.length).toBeGreaterThan(0);
   } finally { release(); }
 });
-test("overview distinguishes refresh time, trading date, stale values and retry", () => {
-  const html = renderToStaticMarkup(<Overview snapshot={market} portfolio="" onRefresh={() => {}} onClose={() => {}} expanded={false} onExpand={() => {}} />);
+test("overview distinguishes refresh time, trading date, stale values and retry", async () => {
+  const render = async (node: React.ReactNode) =>
+    new Response(await renderToReadableStream(<TextContext.Provider value={textFor("zh-CN")}>{node}</TextContext.Provider>)).text();
+  const html = await render(<Overview snapshot={market} portfolio="" onRefresh={() => {}} onClose={() => {}} expanded={false} onExpand={() => {}} />);
   for (const text of ["2026-10-24 12:00", "2026-10-23", "旧值", "刷新超时", "重试失败项", "可能延迟", "拉取时间不等于行情时间", "AKShare"]) expect(html).toContain(text);
   expect(isMarketSnapshot({ ...market, status: "fake" })).toBe(false);
   expect(isMarketSnapshot({ ...market, colorScheme: "fake" })).toBe(false);
   expect(renderToStaticMarkup(<Overview snapshot={{ ...market, colorScheme: "green-up" }} portfolio="" onClose={() => {}} expanded={false} onExpand={() => {}} />)).toContain('data-market-colors="green-up"');
-  const snapshotHtml = renderToStaticMarkup(<Overview snapshot={{ ...market, quotes: [{ ...market.quotes[0]!, basis: "snapshot", asOfTime: "15:00:03" }] }} portfolio="" onClose={() => {}} expanded={false} onExpand={() => {}} />);
+  const snapshotHtml = await render(<Overview snapshot={{ ...market, quotes: [{ ...market.quotes[0]!, basis: "snapshot", asOfTime: "15:00:03" }] }} portfolio="" onClose={() => {}} expanded={false} onExpand={() => {}} />);
   expect(snapshotHtml).toContain("相对前收涨跌"); expect(snapshotHtml).toContain("15:00:03");
   expect(html).toContain("相邻日线涨跌，非当日快照");
   expect(displayMarketTime("2026-10-28T01:04:05.000Z")).toBe("09:04:05");

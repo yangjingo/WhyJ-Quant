@@ -9,6 +9,7 @@ import { Thinking } from "./Thinking";
 
 const FOLLOW_THRESHOLD = 24;
 const AnswerMarkdown = lazy(() => import("./Markdown").then(module => ({ default: module.ResearchMarkdown })));
+const MarketOverviewCards = lazy(() => import("../features/research-market/Cards").then(module => ({ default: module.MarketOverviewCards })));
 const marketTime = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 export function displayMarketTime(value: string): string {
   return /^\d{4}-\d{2}-\d{2}T/.test(value) && Number.isFinite(Date.parse(value)) ? marketTime.format(new Date(value)) : value || "尚未刷新";
@@ -28,8 +29,9 @@ function latestUserTurnId(turns: SessionSnapshot["turns"]): string | undefined {
   return undefined;
 }
 
-export function Transcript({ snapshot, positions, onEvidence, onReport, onSuggestion }: {
+export function Transcript({ snapshot, positions, onEvidence, onReport, onSuggestion, renderMarketCards }: {
   snapshot: SessionSnapshot; positions: Map<string, number>; onEvidence(): void; onReport(): void; onSuggestion(text: string): void;
+  renderMarketCards?(turn: Turn): React.ReactNode;
 }) {
   const t = useText();
   const stream = useRef<HTMLDivElement>(null);
@@ -120,6 +122,7 @@ export function Transcript({ snapshot, positions, onEvidence, onReport, onSugges
         {turn.state !== "settled" && <RunStatus turn={turn} />}
         <Thinking turn={turn} />
         <ToolHistory turn={turn} onEvidence={onEvidence} />
+        {renderMarketCards?.(turn)}
         <span className="assistant-label">WhyJ</span><div className="answer markdown-body">{turn.text ? <Suspense fallback={<p className="plain-answer">{turn.text}</p>}><AnswerMarkdown text={turn.text} /></Suspense> : <p className="waiting-message">{turn.state === "running" ? t("Agent 正在处理，你可以继续写下一条草稿。") : t("本轮未返回文字内容。")}</p>}</div>
       </>}
       <div className="turn-meta">
@@ -133,18 +136,16 @@ export function Transcript({ snapshot, positions, onEvidence, onReport, onSugges
   </div>{copyStatus && <span className="copy-feedback" role="status">{t(copyStatus)}</span>}{away && <IconButton className="jump-latest" name="arrow-down" label={t("回到底部")} onClick={jumpToLatest} />}</>;
 }
 
-export function Overview({ snapshot, portfolio, error, onRefresh, onClose, expanded, onExpand, hidden, elementRef, children }: { snapshot: MarketSnapshot | null; portfolio: string; error?: string | null; onRefresh?(failedOnly: boolean): void; onClose(): void; expanded: boolean; onExpand(): void; hidden?: boolean; elementRef?: React.Ref<HTMLElement>; children?: React.ReactNode }) {
+export function Overview({ snapshot, portfolio, error, onRefresh, onClose, expanded, onExpand, hidden, elementRef, children, research }: {
+  snapshot: MarketSnapshot | null; portfolio: string; error?: string | null; onRefresh?(failedOnly: boolean): void; onClose(): void;
+  expanded: boolean; onExpand(): void; hidden?: boolean; elementRef?: React.Ref<HTMLElement>; children?: React.ReactNode; research?: React.ReactNode;
+}) {
   const t = useText();
   const rows = snapshot?.quotes ?? [];
-  const watch = rows.filter(q => q.group === "watchlist"), market = rows.filter(q => q.group !== "watchlist");
   const busy = snapshot?.status === "fetching";
-  const states = { idle: t("尚未刷新"), fetching: t("正在刷新"), success: t("刷新完成"), partial: t("部分可用，请核对日期"), unavailable: t("暂无可用数据，请重试或检查数据源"), timeout: t("刷新超时，已有数据保留"), error: t("刷新失败，已有数据保留") };
-  const freshness = { available: "", "outside-window": t("最近可用，超出请求窗口"), unavailable: t("无数据"), refreshing: t("刷新中 · 旧值"), stale: t("刷新失败 · 旧值") };
-  const group = (title: string, items: typeof rows) => <section className="quote-group"><h3>{title} <small>{items.length}</small></h3>{items.map(q => <div className="quote-item" key={q.code}>
-    <div className="quote-row"><small>{q.code}</small><span>{q.name}</span><strong className={q.change === null ? "" : q.change > 0 ? "up" : q.change < 0 ? "down" : ""}>{q.change === null ? "—" : (q.change > 0 ? "+" : "") + q.change.toFixed(2) + "%"}</strong></div>
-    <p className="quote-meta">{q.basis === "snapshot" ? t("指数快照") : t("历史日线")} {q.value === null ? "—" : q.value.toFixed(2)} · {q.basis === "snapshot" ? t("相对前收涨跌") : t("相邻日线涨跌，非当日快照")}<br />{t("数据日期 ")}{q.asOfDate ?? t("未提供")}{q.asOfTime ? " " + q.asOfTime : ""} · {q.provider ?? t("暂无来源")}{q.freshness && t(freshness[q.freshness]) ? " · " + t(freshness[q.freshness]) : ""}</p>
-  </div>)}</section>;
-  return <aside id="overview" ref={elementRef} hidden={hidden} className="overview" data-market-colors={snapshot?.colorScheme ?? "red-up"} aria-label={t("行情概览")} tabIndex={0}><div className="section-label"><strong>{t("行情概览")}</strong><div className="overview-heading-actions"><button className="text-action" onClick={onExpand}>{expanded ? t("返回对话") : t("展开概览")}</button><IconButton name="x" label={t("收起概览")} onClick={onClose} /></div></div>
+  const states = { idle: "尚未刷新", fetching: "正在刷新", success: "刷新完成", partial: "部分可用，请核对日期", unavailable: "暂无可用数据，请重试或检查数据源", timeout: "刷新超时，已有数据保留", error: "刷新失败，已有数据保留" };
+  return <aside id="overview" ref={elementRef} hidden={hidden} className="overview" data-market-colors={snapshot?.colorScheme ?? "red-up"} aria-label={t(research ? "研究画布" : "行情概览")} tabIndex={0}><div className="section-label"><strong>{t(research ? "研究画布" : "行情概览")}</strong><div className="overview-heading-actions"><button className="text-action" onClick={onExpand}>{expanded ? t("返回对话") : t("展开概览")}</button><IconButton name="x" label={t("收起概览")} onClick={onClose} /></div></div>
+    {research ?? <>
     {children}
     <div className="refresh"><span>{t("最近拉取：")}{t(displayMarketTime(snapshot?.refreshedAt ?? ""))}</span><small>{snapshot?.source.provider ?? t("等待数据源返回")}</small>
       {snapshot?.pollIntervalMs !== undefined && <small className="auto-refresh">{snapshot.pollIntervalMs > 0 ? t("自动刷新 · 约 {0} 秒", [snapshot.pollIntervalMs / 1000]) : t("自动刷新已暂停")}</small>}
@@ -152,6 +153,8 @@ export function Overview({ snapshot, portfolio, error, onRefresh, onClose, expan
       {onRefresh && <div className="overview-actions"><button className="text-action" disabled={busy} onClick={() => onRefresh(false)}>{t("刷新行情")}</button>{snapshot?.retryable && <button className="text-action" disabled={busy} onClick={() => onRefresh(true)}>{t("重试失败项")}</button>}</div>}
     </div>
     <p className="quote-note">{t("报价按源时间展示，可能延迟；历史日线回退单独标记。拉取时间不等于行情时间。")}</p>
-    {!rows.length ? <p className="empty-state">{busy ? t("正在获取行情…") : error ? t("行情暂不可用，请重试") : t("尚无行情数据")}</p> : <>{watch.length > 0 && <details open><summary className="watch-heading">{portfolio || t("已保存观察组")}</summary>{group(t("关注标的"), watch)}</details>}{group(t("市场指数"), market)}</>}
+    {!rows.length ? <p className="empty-state">{busy ? t("正在获取行情…") : error ? t("行情暂不可用，请重试") : t("尚无行情数据")}</p>
+      : <Suspense fallback={<p className="supporting" role="status">{t("行情卡片加载中…")}</p>}><MarketOverviewCards rows={rows} portfolio={portfolio} /></Suspense>}
+    </>}
   </aside>;
 }

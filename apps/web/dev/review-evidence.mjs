@@ -13,8 +13,8 @@ if (!runtime) throw new Error('Set WHYJ_BROWSER_RUNTIME to the isolated Playwrig
 const { chromium } = createRequire(join(resolve(runtime), 'package.json'))('playwright');
 await mkdir(output, { recursive: true });
 const children = [];
-const startHost = (assets, argumentsList = []) => new Promise((resolve, reject) => {
-  const child = spawn('bun', ['run', 'tests/app/dev/review-host-fixture.ts', ...argumentsList], {
+const startHost = (assets, argumentsList = [], entry = 'tests/app/dev/review-host-fixture.ts') => new Promise((resolve, reject) => {
+  const child = spawn('bun', ['run', entry, ...argumentsList], {
     cwd: root, env: { ...process.env, WHYJ_REVIEW_WEB_ROOT: assets }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   let text = '', logs = '';
@@ -73,6 +73,8 @@ try {
   // The existing trusted repository capture script is a function expression used by playwright-cli.
   const capture = (0, eval)(await readFile(join(web, 'dev/capture.cjs'), 'utf8'));
   receipt.frontend = await capture(page, currentHost, 'http://127.0.0.1:4177/');
+  const observations = await startHost(join(web, 'dist'), ['--observations'], 'tests/app/dev/session-canvas-fixture.ts');
+  receipt.session = await (await import('./review-session-language.mjs')).captureSessionLanguages(browser, observations.origin, output);
   const transcript = await startHost(join(web, 'dist'), ['--session-transcript']);
   const transcriptPage = await context.newPage();
   try {

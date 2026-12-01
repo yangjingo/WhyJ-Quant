@@ -1,5 +1,7 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import type { ArtifactSummary, WorkbenchClient } from "./client/contract";
+import type { ArtifactSummary, ToolActivity, Turn, WorkbenchClient } from "./client/contract";
+import { isResearchMarketCard } from "../../../src/types/research-market-card";
+import type { ChartView } from "./features/research-market/Cards";
 import { createWorkbenchStore } from "./state/workbench-store";
 import { Composer } from "./components/Composer";
 import { Header, Sessions, Footer } from "./components/Chrome";
@@ -15,6 +17,13 @@ import { displaySessionName, TextContext, textFor } from "./i18n";
 const Settings = lazy(() => import("./components/Settings").then(module => ({ default: module.Settings })));
 const ResearchDialog = lazy(() => import("./components/ResearchDialog").then(module => ({ default: module.ResearchDialog })));
 const ReportView = lazy(() => import("./components/ReportView").then(module => ({ default: module.ReportView })));
+const ResearchCard = lazy(() => import("./features/research-market/Cards").then(module => ({ default: module.ResearchCard })));
+const ExpandedPriceView = lazy(() => import("./features/research-market/Cards").then(module => ({ default: module.ExpandedPriceView })));
+const ResearchObservations = lazy(() => import("./features/research-market/Cards").then(module => ({ default: module.ResearchObservations })));
+const SessionChartGallery = import.meta.env?.MODE === "session-chart-showcase"
+  ? lazy(() => import("./features/research-market/SessionChartGallery"))
+  : null;
+type CardSelection = { sessionId: string; turnId: string; activityId: string };
 
 /** Browser and Electron mount the same presentation with an entry-supplied client. */
 export function Workbench({ client }: { client: WorkbenchClient }) {
@@ -24,6 +33,9 @@ export function Workbench({ client }: { client: WorkbenchClient }) {
   const [sidebar, setSidebar] = useState(false);
   const [overview, setOverview] = useState(() => window.innerWidth > 760);
   const [overviewExpanded, setOverviewExpanded] = useState(false);
+  const [canvasSelection, setCanvasSelection] = useState<CardSelection | null>(null);
+  const [expandedPrice, setExpandedPrice] = useState<(CardSelection & { trigger: HTMLButtonElement }) | null>(null);
+  const [chartViews, setChartViews] = useState<Record<string, ChartView>>({});
   const overviewElement = useRef<HTMLElement>(null);
   const collapsedOverviewScroll = useRef(0);
   const restoreOverviewScroll = useRef(false);
@@ -44,8 +56,8 @@ export function Workbench({ client }: { client: WorkbenchClient }) {
   const snapshot = view.snapshot;
   const running = snapshot?.state === "running";
   const selected = view.selected ?? "";
-const reportOpen = !!report && report.sessionId === selected;
-  useEffect(() => { setReport(null); }, [selected]);
+  const reportOpen = !!report && report.sessionId === selected;
+  useEffect(() => { setReport(null); setExpandedPrice(null); }, [selected]);
   const closeReport = () => { setReport(null); requestAnimationFrame(() => document.getElementById("sessionTitle")?.focus()); };
 
   const openSettings = (page: DialogPage, portfolio = false, version = false) => { setResearch(null); setFocusPortfolio(portfolio); setFocusVersion(version); setDialog(page); };
@@ -55,6 +67,41 @@ const reportOpen = !!report && report.sessionId === selected;
     (expandedControl ?? document.getElementById("input"))?.focus();
   });
   const closeSidebar = () => { setSidebar(false); document.getElementById("projectSwitch")?.focus(); };
+  const closePriceDetails = (restoreFocus = true) => {
+    const trigger = expandedPrice?.trigger;
+    setExpandedPrice(null);
+    if (restoreFocus && trigger) requestAnimationFrame(() => {
+      if (trigger.isConnected) trigger.focus({ preventScroll: true });
+    });
+  };
+  const canvasTurn = canvasSelection?.sessionId === selected && snapshot?.identity.sessionId === selected
+    ? snapshot.turns.find(turn => turn.id === canvasSelection.turnId) : undefined;
+  const canvasActivity = canvasTurn?.activity?.find(activity => activity.id === canvasSelection?.activityId);
+  const expandedCard = expandedPrice?.sessionId === selected && snapshot?.identity.sessionId === selected
+    ? snapshot.turns.find(turn => turn.id === expandedPrice.turnId)?.activity?.find(activity => activity.id === expandedPrice.activityId)?.marketCard
+    : undefined;
+  const openCard = (turnId: string, activityId: string) => {
+    setCanvasSelection({ sessionId: selected, turnId, activityId });
+    setSidebar(false);
+    setOverview(true);
+    if (window.innerWidth <= 760) setOverviewExpanded(true);
+    requestAnimationFrame(() => { if (overviewElement.current) overviewElement.current.scrollTop = 0; overviewElement.current?.focus(); });
+  };
+  const renderMarketCard = (turn: Turn, activity: ToolActivity, pane: "session" | "canvas") => {
+    const card = activity.marketCard;
+    if (!isResearchMarketCard(card)) return null;
+    const key = JSON.stringify([selected, turn.id, activity.id]);
+    return <Suspense key={key} fallback={<p className="supporting" role="status">{t("行情卡片加载中…")}</p>}>
+      <ResearchCard pane={pane} card={card} view={chartViews[key]}
+      changeView={chart => setChartViews(previous => ({ ...previous, [key]: chart }))}
+      actions={pane === "session"
+        ? <div className="research-market-actions">
+          {"rows" in card && <IconButton className="research-expand-action" name="maximize-2" label={t("展开行情")} onClick={event => setExpandedPrice({ sessionId: selected, turnId: turn.id, activityId: activity.id, trigger: event.currentTarget })} />}
+          <IconButton name="panel-right-open" label={t("在 Canvas 打开")} controls="overview" onClick={() => openCard(turn.id, activity.id)} />
+        </div>
+        : <button type="button" className="text-action" onClick={() => { setCanvasSelection(null); requestAnimationFrame(() => overviewElement.current?.focus()); }}>{t("返回行情概览")}</button>} />
+    </Suspense>;
+  };
   useLayoutEffect(() => {
     if (overview && !overviewExpanded && restoreOverviewScroll.current && overviewElement.current) {
       overviewElement.current.scrollTop = collapsedOverviewScroll.current;
@@ -78,7 +125,7 @@ const reportOpen = !!report && report.sessionId === selected;
   }, [running, store]);
   const command = (name: string) => {
     if (name === "clear") { void store.create().then(focusInput); return true; }
-    if (name === "resume") { if (window.innerWidth <= 760) setOverview(false); setSidebar(true); return true; }
+    if (name === "resume") { closePriceDetails(false); if (window.innerWidth <= 760) setOverview(false); setSidebar(true); return true; }
     if (name === "evidence" || name === "artifact") { openResearch(name === "evidence" ? "evidence" : "report"); return true; }
     const pages: Record<string, DialogPage> = { config: "reading", portfolio: "source" };
     if (pages[name]) { openSettings(pages[name]!, name === "portfolio"); return true; }
@@ -86,8 +133,8 @@ const reportOpen = !!report && report.sessionId === selected;
   };
   return <TextContext.Provider value={t}><div id="app" className={"app " + (sidebar ? "sidebar-open " : "") + (overview ? "" : "no-panel ") + (overviewExpanded ? "overview-expanded " : "") + (reportOpen ? "report-open" : "")} style={{ "--answer-font-size": clientSettings.fontSize + "px" } as React.CSSProperties}>
     <Header title={sessionName ?? t("研究工作台")} code={session?.code ?? ""} desktop={window.location.protocol === "app:" && window.location.hostname === "desktop"}
-      sidebar={sidebar} overview={overview} onSidebar={() => { if (window.innerWidth <= 760 && !overviewExpanded) setOverview(false); setSidebar(!sidebar); }} onNew={() => void store.create().then(focusInput)}
-      onSettings={() => openSettings("reading")} onOverview={() => { setSidebar(false); if (overviewExpanded) { restoreOverviewScroll.current = true; setOverviewExpanded(false); if (window.innerWidth <= 760) setOverview(false); } else { setOverview(!overview); } }} />
+      sidebar={sidebar} overview={overview} onSidebar={() => { closePriceDetails(false); if (window.innerWidth <= 760 && !overviewExpanded) setOverview(false); setSidebar(!sidebar); }} onNew={() => { closePriceDetails(false); void store.create().then(focusInput); }}
+      onSettings={() => openSettings("reading")} onOverview={() => { closePriceDetails(false); setSidebar(false); if (overviewExpanded) { restoreOverviewScroll.current = true; setOverviewExpanded(false); if (window.innerWidth <= 760) setOverview(false); } else { setOverview(!overview); } }} />
     <div className="workspace">
       {sidebar && <Sessions sessions={view.sessions} active={selected} onSelect={id => void store.select(id).then(() => { if (window.innerWidth <= 760) setSidebar(false); focusInput(); })} onNew={() => void store.create().then(() => { if (window.innerWidth <= 760) setSidebar(false); focusInput(); })} onClose={closeSidebar} />}
       <main className="session-panel" aria-hidden={reportOpen || undefined}>
@@ -107,14 +154,27 @@ const reportOpen = !!report && report.sessionId === selected;
         </div>}
         {snapshot && ["cancelled", "failed", "interrupted"].includes(snapshot.state) && snapshot.identity.runId && client.continue && !snapshot.recovery?.acknowledgementRequired && <div className="recovery-notice"><p>{t("这次研究尚未完成。服务会检查能否安全继续；若不能，请核对后提交新问题。")}</p><button className="action" onClick={() => { setOperationError(""); void store.continueRun().catch(error => setOperationError(error instanceof Error ? error.message : t("继续研究失败。"))); }}>{t("继续未完成的研究")}</button></div>}
         {view.phase === "loading" && <p role="status" className="empty-state">{t("正在读取会话…")}</p>}
-        {snapshot && <Transcript key={selected} snapshot={snapshot} positions={positions} onEvidence={() => openResearch("evidence")} onReport={() => openResearch("report")} onSuggestion={text => { store.setDraft(text); focusInput(); }} />}
+        {snapshot && <Transcript key={selected} snapshot={snapshot} positions={positions} onEvidence={() => openResearch("evidence")} onReport={() => openResearch("report")} onSuggestion={text => { store.setDraft(text); focusInput(); }}
+          renderMarketCards={turn => <>
+            {turn.activity?.map(activity => renderMarketCard(turn, activity, "session"))}
+            {SessionChartGallery && turn.activity?.map(activity => {
+              const card = activity.marketCard;
+              return isResearchMarketCard(card) && card.kind === "history"
+                ? <Suspense key={activity.id} fallback={null}><SessionChartGallery rows={card.rows} /></Suspense>
+                : null;
+            })}
+            {turn.activity?.some(item => item.marketCard?.kind === "history") && <Suspense fallback={null}><ResearchObservations activity={turn.activity} /></Suspense>}
+          </>} />}
         {!snapshot && view.phase !== "loading" && <div className="empty-state research-welcome"><span className="eyebrow">{t("研究工作台")}</span><h2>{view.sessions.length ? t("这条会话暂时无法打开") : t("连接工作区后开始研究")}</h2><p>{view.sessions.length ? t("请切换其他会话或新建研究，原记录会保留。") : t("当前没有可打开的会话。请检查连接或新建研究。")}</p><div className="welcome-actions"><button className="action" onClick={() => client.mode !== "disconnected" ? void store.create().then(focusInput) : openSettings("reading", false, true)}>{client.mode !== "disconnected" ? t("新建研究") : t("了解当前连接方式")}</button><button className="text-action" onClick={() => void store.load()}>{t("重试连接")}</button></div></div>}
       </main>
-      <Overview elementRef={overviewElement} hidden={!overview} snapshot={view.market ?? snapshot?.market ?? null} error={view.marketError} onRefresh={client.refreshMarket ? failedOnly => void store.refreshMarket(failedOnly) : undefined} portfolio={view.preferences.portfolio} expanded={overviewExpanded} onExpand={() => { setSidebar(false); if (overviewExpanded) restoreOverviewScroll.current = true; else collapsedOverviewScroll.current = overviewElement.current?.scrollTop ?? 0; if (overviewExpanded && window.innerWidth <= 760) setOverview(false); setOverviewExpanded(!overviewExpanded); if (overviewExpanded && window.innerWidth <= 760) focusInput(); }} onClose={() => { if (overviewExpanded) restoreOverviewScroll.current = true; setOverviewExpanded(false); setOverview(false); focusInput(); }}>
+      <Overview elementRef={overviewElement} hidden={!overview} snapshot={view.market ?? snapshot?.market ?? null} error={view.marketError} onRefresh={client.refreshMarket ? failedOnly => void store.refreshMarket(failedOnly) : undefined} portfolio={view.preferences.portfolio} research={canvasTurn && canvasActivity ? renderMarketCard(canvasTurn, canvasActivity, "canvas") : undefined} expanded={overviewExpanded} onExpand={() => { setSidebar(false); if (overviewExpanded) restoreOverviewScroll.current = true; else collapsedOverviewScroll.current = overviewElement.current?.scrollTop ?? 0; if (overviewExpanded && window.innerWidth <= 760) setOverview(false); setOverviewExpanded(!overviewExpanded); if (overviewExpanded && window.innerWidth <= 760) focusInput(); }} onClose={() => { if (overviewExpanded) restoreOverviewScroll.current = true; setOverviewExpanded(false); setOverview(false); focusInput(); }}>
         {snapshot && client.readThesis && client.establishThesis && client.saveThesisReview && <ThesisDashboard key={selected} client={client} snapshot={snapshot} portfolio={view.preferences.portfolio} refresh={() => store.select(selected)} onReport={artifact => { setReport({ sessionId: selected, artifact }); setResearch(null); }} />}
       </Overview>
       {reportOpen && snapshot && <Suspense fallback={<p role="status">{t("正在打开报告视图…")}</p>}><ReportView key={report.artifact.id + report.artifact.sha256} client={client}
         request={{ workspaceId: snapshot.identity.workspaceId, sessionId: selected, artifactId: report.artifact.id, sha256: report.artifact.sha256 }} artifact={report.artifact} onClose={closeReport} /></Suspense>}
+      {!reportOpen && expandedPrice && isResearchMarketCard(expandedCard) && "rows" in expandedCard && <Suspense fallback={null}>
+        <ExpandedPriceView card={expandedCard} view={chartViews[JSON.stringify([selected, expandedPrice.turnId, expandedPrice.activityId])]} onClose={closePriceDetails} />
+      </Suspense>}
     </div>
     <Composer key={selected} client={client} sessionId={selected} text={view.draft}
       onText={text => store.setDraft(text)}
