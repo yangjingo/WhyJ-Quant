@@ -8,9 +8,9 @@ Two product forms share the research foundation: **Desktop for Windows/macOS use
 
 [Website](https://oh-my-quant.vercel.app/en/) / [中文](https://oh-my-quant.vercel.app) / [Documentation](#documentation) / [Blog](https://oh-my-quant.vercel.app/en/blog/)
 
-[![WhyJ Quant website demo: research tools, sample analysis, and a market overview](./site/public/workspace-preview.png)](https://oh-my-quant.vercel.app/en/)
+[![Session preview showing market cards arriving during a reply, with candlesticks, volume, and a trade profile](./docs/assets/session-genui-demo.gif)](./docs/assets/session-genui-demo.mp4)
 
-*Interactive website demo with synthetic data. The CLI runs in your own terminal.*
+*Local Session preview with synthetic data. Open the animation to watch the full recording.*
 
 ## Quick start
 
