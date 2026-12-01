@@ -1,0 +1,243 @@
+
+import assert from "node:assert/strict";
+import { join } from "node:path";
+
+export async function captureSessionLanguages(browser, origin, output) {
+  const context = await browser.newContext({ locale: "zh-CN", viewport: { width: 1440, height: 900 } });
+  try {
+    const page = await context.newPage();
+    const exact = name => ({ name, exact: true });
+    const screenshot = name => page.screenshot({ path: join(output, name + ".png"), animations: "disabled" });
+    const accentLine = async plot => {
+      const canvas = plot.locator("canvas").first();
+      await canvas.waitFor();
+      await page.waitForFunction(node => {
+        const pixels = node.getContext("2d").getImageData(0, 0, node.width, node.height).data;
+        for (let index = 0; index < pixels.length; index += 4) {
+          if (pixels[index + 3] > 192 && Math.abs(pixels[index] - 255) <= 6
+            && Math.abs(pixels[index + 1] - 243) <= 7 && Math.abs(pixels[index + 2] - 196) <= 8) return true;
+        }
+        return false;
+      }, await canvas.elementHandle(), { timeout: 5000 });
+    };
+    const workspaceDetails = async (chart, labels, file, { pointer = false, checkOutsideControls = false } = {}) => {
+      const open = chart.getByRole("button", exact(labels.expand));
+      await open.waitFor();
+      const markup = await open.evaluate(button => {
+        const icon = button.querySelector("svg");
+        return [icon.querySelector("use")?.getAttribute("href")?.split("#").at(-1), getComputedStyle(icon).strokeWidth];
+      });
+      assert.deepEqual(markup, ["maximize-2", "1px"]);
+      if (pointer) {
+        await open.hover();
+        await page.mouse.down();
+      } else {
+        await page.keyboard.press("Tab");
+        await open.focus();
+      }
+      const emphasis = await open.evaluate(button => ({
+        outlined: getComputedStyle(button).outlineStyle !== "none",
+        border: getComputedStyle(button).borderTopWidth,
+        color: getComputedStyle(button.querySelector("svg")).color,
+      }));
+      const before = await page.locator("#stream").evaluate(node => node.scrollTop);
+      if (pointer) await page.mouse.up();
+      assert.deepEqual(emphasis, { outlined: false, border: "0px", color: "rgb(255, 243, 196)" });
+      if (!pointer) await open.press("Enter");
+      const detail = page.getByRole("region", exact(labels.title));
+      await detail.waitFor();
+      const collapse = detail.getByRole("button", exact(labels.collapse));
+      assert.equal(await collapse.locator("use").getAttribute("href"), "assets/lucide.svg#minimize-2");
+      const table = detail.getByRole("table");
+      const plot = detail.getByRole("img", exact(labels.plot));
+      await plot.waitFor();
+      assert.equal(await table.count(), 0);
+      if (labels.plot === "Daily close trend") {
+        await accentLine(plot);
+        await screenshot(pointer ? "session-workspace-line-narrow" : "session-workspace-line-en");
+      }
+      const geometry = await detail.evaluate(node => {
+        const area = node.parentElement.getBoundingClientRect(), box = node.getBoundingClientRect();
+        return { width: box.width, height: box.height, exactFit: ["top", "left", "right", "bottom"].every(edge => Math.abs(area[edge] - box[edge]) <= 1) };
+      });
+      assert.equal(geometry.exactFit, true);
+      assert.ok(geometry.width > 0 && geometry.height < await page.evaluate(() => innerHeight));
+      if (checkOutsideControls) {
+        await page.getByRole("button", exact("Interface settings")).click();
+        await page.getByLabel("Language", { exact: true }).waitFor();
+        await page.keyboard.press("Escape");
+        await detail.waitFor();
+        const composer = page.locator("#input");
+        const draft = await composer.inputValue();
+        await composer.fill("Draft while the workspace view is open");
+        assert.equal(await detail.isVisible(), true);
+        await composer.fill(draft);
+      }
+      await detail.getByRole("button", exact(labels.table)).click();
+      assert.equal(await table.locator("tbody tr").count(), 12);
+      assert.equal(await table.locator("tbody tr").first().locator("time").innerText(), "2026-06-01");
+      if (pointer) {
+        const scrolls = await detail.getByRole("region").evaluate(region => {
+          region.scrollLeft = region.scrollWidth;
+          const scrolled = region.scrollLeft > 0;
+          region.scrollLeft = 0;
+          return scrolled;
+        });
+        assert.equal(scrolls, true);
+      }
+      await screenshot(file);
+      if (checkOutsideControls) {
+        const line = detail.getByRole("button", exact("Line"));
+        await line.click();
+        assert.equal(await line.getAttribute("aria-pressed"), "true");
+        await accentLine(detail.getByRole("img", exact("Daily close trend")));
+        assert.equal(await table.count(), 0);
+      }
+      if (pointer) await collapse.click();
+      else await page.keyboard.press("Escape");
+      await detail.waitFor({ state: "hidden" });
+      await page.waitForFunction(button => document.activeElement === button, await open.elementHandle());
+      assert.ok(Math.abs(await page.locator("#stream").evaluate(node => node.scrollTop) - before) <= 2);
+    };
+    const input = page.locator("#input");
+    const stream = page.locator("#stream");
+    const badge = page.locator(".run-badge");
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await page.goto(origin);
+    await page.locator("#input:enabled").waitFor();
+    const empty = page.getByRole("heading", exact("Start your research"));
+    if (!await empty.isVisible()) await page.getByRole("button", exact("New session")).click();
+    await empty.waitFor();
+    assert.equal(await page.locator("html").getAttribute("lang"), "en");
+    const brand = await page.locator("#app > header > .brand > span").evaluate(node => getComputedStyle(node).color);
+    const settingsButton = page.getByRole("button", exact("Interface settings"));
+    const settingsStroke = () => settingsButton.locator("svg").evaluate(node => getComputedStyle(node).stroke);
+    assert.equal(brand, "rgb(255, 243, 196)");
+    await settingsButton.hover();
+    assert.equal(await settingsStroke(), brand);
+    await page.mouse.down();
+    const pressedStroke = await settingsStroke();
+    await page.mouse.up();
+    assert.equal(pressedStroke, brand);
+    await page.getByLabel("Language", { exact: true }).waitFor();
+    await page.keyboard.press("Escape");
+    await screenshot("session-en-empty");
+    const question = "验收长回复 · Keep this question as written";
+    await input.fill(question);
+    await page.getByRole("button", exact("Send question")).click();
+    const panel = page.locator(".session-observations").last();
+    const chart = page.locator('.research-market-card[data-pane="session"][data-card="history"]').first();
+    await panel.getByRole("heading", { name: /Daily observations/ }).waitFor();
+    assert.equal(await badge.getAttribute("title"), "Research in progress");
+    await chart.getByRole("button", exact("Open in Canvas")).click();
+    const canvas = page.getByRole("complementary", exact("Research Canvas"));
+    await canvas.getByRole("region", exact("Historical prices")).waitFor();
+    await canvas.getByRole("button", exact("Candlestick")).click();
+    assert.equal(await chart.getByRole("button", exact("Candlestick")).getAttribute("aria-pressed"), "true");
+    await canvas.getByRole("img", exact("Daily candlestick chart")).waitFor();
+    assert.equal(await badge.getAttribute("data-state"), "running");
+    await screenshot("session-canvas-shared-chart");
+    await canvas.getByRole("button", exact("Line")).click();
+    assert.equal(await chart.getByRole("button", exact("Line")).getAttribute("aria-pressed"), "true");
+    await canvas.getByRole("button", exact("Back to Market Overview")).click();
+    await page.locator(".run-badge[data-state=settled]").waitFor();
+    const turn = page.locator(".turn-assistant").last();
+    const content = await turn.locator(".answer").innerText();
+    assert.match(content, /本地合成档案/);
+    await page.getByRole("button", exact("Copy answer")).waitFor();
+    const history = turn.locator("details.tool-history");
+    const historyToggle = history.locator(":scope > summary");
+    assert.equal(await history.getAttribute("open"), null);
+    await historyToggle.click();
+    const record = history.locator(".tool-record").first();
+    const outcome = record.getByRole("region", exact("Tool result"));
+    await outcome.getByText("600519.SH", { exact: true }).waitFor();
+    assert.match(await outcome.innerText(), /Close\s+1,407\.19/);
+    assert.match(await outcome.innerText(), /Trading days\s+12/);
+    assert.match(await outcome.innerText(), /Data date\s+2026-06-16/);
+    assert.match(await outcome.innerText(), /Source\s+akshare/i);
+    const details = record.getByText("Call details", { exact: true });
+    const raw = record.locator(".tool-result pre");
+    assert.equal(await raw.isVisible(), false);
+    await historyToggle.evaluate(node => node.scrollIntoView({ block: "start" }));
+    await screenshot("session-tool-outcome");
+    await details.click();
+    await record.getByText("Input summary", { exact: true }).waitFor();
+    await raw.waitFor();
+    assert.match(await raw.innerText(), /Daily bars\s+600519\.SH/);
+    await screenshot("session-tool-details");
+    await details.click();
+    await historyToggle.click();
+    await accentLine(chart.getByRole("img", exact("Daily close trend")));
+    const englishDetails = { expand: "Expand price view", collapse: "Collapse price view", title: "Price details · 600519.SH", plot: "Daily close trend", table: "Table" };
+    await workspaceDetails(chart, englishDetails, "session-workspace-table-en", { checkOutsideControls: true });
+    await chart.getByRole("button", exact("Candlestick")).click();
+    await panel.getByText("Collection rules", { exact: true }).click();
+    await page.getByText("Match records by instrument, trading date, source, and price basis. Update each record with the latest result.", { exact: true }).waitFor();
+    const row = panel.locator("[data-observation-id]").first();
+    assert.match(await row.innerText(), /Unadjusted/);
+    await panel.locator("h3").evaluate(node => node.scrollIntoView({ block: "start" }));
+    await screenshot("session-en-observations");
+    await input.fill("未发送草稿 · Draft remains");
+    await stream.evaluate(node => { node.scrollTop = 120; });
+    await page.getByRole("button", exact("Jump to latest")).waitFor();
+    const before = await stream.evaluate(node => node.scrollTop);
+    assert.ok(before > 0);
+    const name = await page.locator("#sessionTitle").innerText();
+    await page.getByRole("button", exact("Interface settings")).click();
+    await page.getByLabel("Language", { exact: true }).selectOption("zh-CN");
+    await page.getByLabel("语言", { exact: true }).waitFor();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", exact("复制回答")).waitFor();
+    assert.equal(await page.locator("html").getAttribute("lang"), "zh-CN");
+    assert.equal(await page.locator("#sessionTitle").innerText(), name);
+    assert.equal(await input.inputValue(), "未发送草稿 · Draft remains");
+    assert.equal(await turn.locator(".answer").innerText(), content);
+    assert.equal(await page.locator(".turn-user").last().locator(".question p").innerText(), question);
+    assert.ok(Math.abs(await stream.evaluate(node => node.scrollTop) - before) <= 6, "Changing language displaced reading position");
+    assert.equal(await chart.getByRole("button", exact("K 线")).getAttribute("aria-pressed"), "true");
+    await workspaceDetails(chart, { expand: "展开行情", collapse: "收起行情", title: "行情详情 · 600519.SH", plot: "日 K 线", table: "表格" }, "session-workspace-table-zh");
+    assert.match(await row.innerText(), /未复权/);
+    assert.equal(await panel.locator("details").getAttribute("open"), "");
+    await panel.getByText("按标的、交易日、来源和价格口径对齐。同一条观察以最近返回的数据更新。", { exact: true }).waitFor();
+    await panel.locator("h3").evaluate(node => node.scrollIntoView({ block: "start" }));
+    await screenshot("session-zh-observations");
+    await historyToggle.click();
+    await record.getByRole("region", exact("工具结果")).getByText("收盘价", { exact: true }).waitFor();
+    await record.getByText("调用详情", { exact: true }).waitFor();
+    await historyToggle.click();
+    await page.reload();
+    await page.getByRole("button", exact("复制回答")).waitFor();
+    assert.equal(await page.locator("html").getAttribute("lang"), "zh-CN");
+    assert.equal(await input.inputValue(), "未发送草稿 · Draft remains");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole("button", exact("界面设置")).click();
+    await page.getByLabel("语言", { exact: true }).selectOption("en");
+    await page.keyboard.press("Escape");
+    await workspaceDetails(chart, englishDetails, "session-workspace-table-narrow", { pointer: true });
+    assert.equal(await page.locator("html").getAttribute("lang"), "en");
+    await chart.getByRole("button", exact("Open in Canvas")).press("Enter");
+    await canvas.getByRole("img", exact("Daily close trend")).waitFor();
+    await screenshot("session-canvas-narrow");
+    await canvas.getByRole("button", exact("Back to Market Overview")).click();
+    await page.getByRole("button", exact("Back to conversation")).click();
+    await panel.locator("h3").evaluate(node => node.scrollIntoView({ block: "start" }));
+    await screenshot("session-en-narrow");
+    await historyToggle.click();
+    await outcome.waitFor();
+    assert.equal(await stream.evaluate(node => node.scrollWidth <= node.clientWidth), true);
+    await historyToggle.click();
+    const leak = await stream.evaluate(node => {
+      const labels = [...node.querySelectorAll(".turn-meta, .tool-record-title, .tool-record-state, .research-market-card [aria-label], .research-market-card summary, .research-market-card th")]
+        .map(element => [element.textContent, element.title, element.getAttribute("aria-label")].filter(Boolean).join(" "));
+      return labels.filter(label => /\p{Script=Han}/u.test(label));
+    });
+    assert.deepEqual(leak, []);
+    assert.equal(await stream.evaluate(node => node.scrollWidth <= node.clientWidth), true);
+    assert.deepEqual(errors, []);
+    return { defaultLanguage: "en", switched: ["zh-CN", "en"], sessionAndDraftPreserved: true, readingPositionPreserved: true, chartModePreserved: true, savedLanguagePersisted: true, workspaceOnly: true, singleClickExpand: true, externalControlsUsable: true, creamAccent: true, glyphFocus: true, englishLabelLeak: false };
+  } finally {
+    await context.close();
+  }
+}

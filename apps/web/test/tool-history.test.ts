@@ -4,6 +4,7 @@ import { createElement } from "react";
 import type { ToolActivity } from "../src/client/contract";
 import { activitySummary, ToolHistory } from "../src/components/ToolHistory";
 import { runStatusLabel } from "../src/components/RunStatus";
+import { ToolOutcomeCard } from "../src/features/research-market/Cards";
 
 test("empty histories disappear and live tools keep input in folded details", () => {
   const turn = { id: "a", role: "assistant" as const, state: "running" as const, text: "", at: "2026-10-27" };
@@ -58,4 +59,17 @@ test("result details escape HTML, expose truncation and keep historical gaps hon
   expect(html).toContain("仅保留前段"); expect(html).toContain("1 个非文本块"); expect(html).toContain("查看本会话研究证据");
   const old = renderToStaticMarkup(createElement(ToolHistory, { turn: { ...turn, activity: [{ id: "old", name: "fetch_bars", state: "completed" }] } }));
   expect(old).toContain("未保存工具原始结果");
+});
+
+test("the outcome card treats an untyped result as a bounded plain-text excerpt", () => {
+  const item: ToolActivity = {
+    id: "call", name: "registered_tool", context: "private inputs", state: "completed",
+    result: { text: `<script>${"x".repeat(250)}\nsecond line`, capturedAt: "2026-10-28T01:00:00Z", truncated: false, omittedBlocks: 0 },
+  };
+  const html = renderToStaticMarkup(createElement(ToolOutcomeCard, { item }));
+  expect(html).toContain("输出节选");
+  expect(html).toContain(`&lt;script&gt;${"x".repeat(192)}…`);
+  expect(html).not.toContain("<script>");
+  expect(html).not.toContain("second line");
+  expect(html).not.toContain("private inputs");
 });

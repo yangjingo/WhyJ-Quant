@@ -67,6 +67,7 @@ export interface Turn {
 }
 
 export interface ToolActivity {
+  readonly marketCard?: import("./research-market-card.ts").ResearchMarketCard;
   /** Redacted model-visible tool text, not independently verified evidence. */
   readonly result?: { readonly text: string; readonly truncated: boolean; readonly omittedBlocks: number; readonly capturedAt: string };
   readonly id: string;

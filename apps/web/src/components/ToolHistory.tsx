@@ -1,9 +1,11 @@
+import { lazy, Suspense } from "react";
 import { chineseText, toolContext, useText, type Translate } from "../i18n";
 import type { ToolActivity, Turn } from "../client/contract";
 
 import { ToolResult } from "./ToolResult";
 import { Icon } from "./UI";
 
+const ToolOutcomeCard = lazy(() => import("../features/research-market/Cards").then(module => ({ default: module.ToolOutcomeCard })));
 
 export const toolStateLabels: Record<ToolActivity["state"], string> = {
   preparing: "准备中", running: "执行中", completed: "已完成", failed: "未成功", cancelled: "已停止", "not-run": "未执行", unconfirmed: "待核对",
@@ -41,6 +43,7 @@ export function ToolHistory({ turn, onEvidence }: { turn: Turn; onEvidence?(): v
               {item.elapsedMs !== undefined && <span>{t("{0} 秒", [(item.elapsedMs / 1000).toFixed(2)])}</span>}
             </span>
           </div>
+          {(item.result || item.marketCard) && <Suspense fallback={null}><ToolOutcomeCard item={item} /></Suspense>}
           <details className="tool-record-details">
             <summary><span className="session-chevron"><Icon name="chevron-down" /></span>{t("调用详情")}</summary>
             <dl>

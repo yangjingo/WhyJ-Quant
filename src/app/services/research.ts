@@ -10,6 +10,7 @@ import { localSettings, publicPreferences, secretValues, updateModel, type Setti
 import { completeRunActivity, recoverSnapshot } from "../workbench/session-recovery.ts";
 import { thinkingText } from "../workbench/thinking.ts";
 import { reportPathSecrets, toolResult } from "../workbench/tool-result.ts";
+import { projectResearchMarketCard } from "../workbench/research-market-card.ts";
 import { createMarketOverview } from "../workbench/market.ts";
 import type { OverviewRefreshOptions } from "../../runtime/workspace/overview-refresh.ts";
 import { toolPresentation } from "../workbench/tool-presentation.ts";
@@ -285,9 +286,12 @@ export function createResearchService(options: { cwd?: string; workspaceId?: str
     if (event.type === "tool_execution_end") {
       for (const path of reportPathSecrets(event.result)) if (!run.secrets.includes(path)) run.secrets.push(path);
       const old = run.activity.get(event.toolCallId);
+      const blocked = run.blockedTools.has(event.toolCallId);
+      const failed = event.isError || toolReturnedError(event.result);
+      const marketCard = blocked ? undefined : projectResearchMarketCard(event.toolName, event.result, run.secrets, failed);
       run.activity.set(event.toolCallId, { id: event.toolCallId, name: event.toolName, ...presentTool(event.toolName), ...old,
-        ...(run.blockedTools.has(event.toolCallId) ? {} : { result: toolResult(event.result, run.secrets) }),
-        state: run.blockedTools.has(event.toolCallId) ? "not-run" : event.isError || toolReturnedError(event.result) ? "failed" : "completed", started: old?.started ?? performance.now(), elapsedMs: Math.max(0, Math.round(performance.now() - (old?.started ?? performance.now()))) });
+        ...(blocked ? {} : { result: toolResult(event.result, run.secrets) }), ...(marketCard ? { marketCard } : {}),
+        state: blocked ? "not-run" : failed ? "failed" : "completed", started: old?.started ?? performance.now(), elapsedMs: Math.max(0, Math.round(performance.now() - (old?.started ?? performance.now()))) });
       run.phase = [...run.activity.values()].some(item => item.state === "running") ? "tool" : "waiting";
       assistant(session, run);
     }
