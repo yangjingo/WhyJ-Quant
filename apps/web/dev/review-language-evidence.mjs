@@ -21,6 +21,12 @@ export async function captureLanguages(browser, origin, output, disconnected) {
     await page.locator('#input:enabled').waitFor();
     await page.getByRole('button', { name: 'Market Overview', exact: true }).waitFor();
     assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+    const commandDescriptions = page.locator('#cmdMenu [role="option"] small');
+    await input.fill('/');
+    await commandDescriptions.nth(5).waitFor();
+    assert.equal(await commandDescriptions.count(), 6);
+    assert.ok((await commandDescriptions.allTextContents()).every(text => !/\p{Script=Han}/u.test(text)));
+    await screenshot('language-commands-en');
     await input.fill('Existing draft');
     await page.getByRole('button', { name: 'Interface settings', exact: true }).click();
     const language = page.getByLabel('Language', { exact: true });
@@ -32,6 +38,14 @@ export async function captureLanguages(browser, origin, output, disconnected) {
     assert.equal(await page.locator('html').getAttribute('lang'), 'zh-CN');
     await page.keyboard.press('Escape');
     assert.equal(await input.inputValue(), 'Existing draft');
+    await input.fill('/config');
+    await commandDescriptions.filter({ hasText: /^界面与连接设置$/ }).waitFor();
+    await screenshot('language-commands-zh');
+    await input.press('Tab');
+    assert.equal(await input.inputValue(), '/config ');
+    await input.press('Enter');
+    await page.getByLabel('语言', { exact: true }).waitFor();
+    await page.keyboard.press('Escape');
     await page.reload();
     await page.getByRole('button', { name: '行情概览', exact: true }).waitFor();
     assert.equal(await page.locator('html').getAttribute('lang'), 'zh-CN');

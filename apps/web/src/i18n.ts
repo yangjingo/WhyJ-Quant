@@ -1,5 +1,5 @@
 import { createContext, useContext } from "react";
-import type { WorkspaceSummary } from "./client/contract";
+import type { ToolActivity, WorkspaceSummary } from "./client/contract";
 import english from "./messages.en.json";
 
 export type Language = "en" | "zh-CN";
@@ -26,4 +26,11 @@ export function useText(): Translate { return useContext(TextContext); }
 
 export function displaySessionName(session: WorkspaceSummary, t: Translate): string {
   return session.runCount === 0 && session.name === "新研究" ? t("新研究") : session.name;
+}
+
+/** Translate the Host's built-in scenario summary while preserving market symbols and other context. */
+export function toolContext(item: ToolActivity, t: Translate): string | undefined {
+  if (item.name !== "calculate_position_scenarios" || !item.context) return item.context;
+  const scenario = /^(\S+) 股 · (\d+) 个情景$/.exec(item.context);
+  return scenario ? t("{0} 股 · {1} 个情景", [scenario[1], scenario[2]]) : item.context;
 }
