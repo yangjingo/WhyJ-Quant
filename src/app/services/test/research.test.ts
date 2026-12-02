@@ -164,6 +164,52 @@ async function setup() {
   service = createWorkbenchService({ cwd: root }); const identity = await service.client.identity();
   return { client: service.client, identity, submit: async (text: string) => service!.client.submit(await requestFor(service!.client, identity, text)) };
 }
+test("generates one redacted contextual session title and preserves it across restart", async () => {
+  const title = "Position scenario costs";
+  let calls = 0;
+  service = createWorkbenchService({ cwd: root, sessionTitle: async (_settings, question, answer) => {
+    expect(question).toContain("scenarios");
+    expect(answer).not.toContain(KEY);
+    calls++;
+    return title;
+  } });
+  const identity = await service.client.identity();
+  const published = new Promise<void>(resolve => service!.client.subscribe(event => {
+    if (event.type === "snapshot" && event.snapshot.summary?.name === title) resolve();
+  }));
+  await service.client.submit(await requestFor(service.client, identity, "Compare the scenarios."));
+  await terminal(service.client, identity.sessionId);
+  await published;
+  expect(calls).toBe(1);
+  await service.close();
+  service = createWorkbenchService({ cwd: root, sessionTitle: async () => { calls++; return "Unexpected"; } });
+  expect((await service.client.workspaces()).find(item => item.sessionId === identity.sessionId)?.name).toBe(title);
+  await service.client.session(identity.sessionId);
+  expect(calls).toBe(1);
+});
+test("keeps fallback and manual session titles when optional naming fails or arrives late", async () => {
+  let releaseTitle!: (title: string) => void;
+  let markRequested!: () => void;
+  const requested = new Promise<void>(resolve => { markRequested = resolve; });
+  let calls = 0;
+  service = createWorkbenchService({ cwd: root, sessionTitle: async () => {
+    if (++calls === 1) throw new Error("Naming provider unavailable");
+    return new Promise(resolve => { releaseTitle = resolve; markRequested(); });
+  } });
+  const first = await service.client.identity();
+  await service.client.submit(await requestFor(service.client, first, "Use this fallback."));
+  await terminal(service.client, first.sessionId);
+  expect((await service.client.workspaces()).find(item => item.sessionId === first.sessionId)?.name).toBe("Use this fallback.");
+  const second = await service.client.createSession();
+  await service.client.submit(await requestFor(service.client, second, "Wait before naming."));
+  await requested;
+  const beforeRename = await service.client.session(second.sessionId);
+  await service.client.renameSession({ workspaceId: second.workspaceId, sessionId: second.sessionId, expectedRevision: beforeRename.revision!, title: "My manual title" });
+  releaseTitle("Generated too late");
+  await Bun.sleep(0);
+  expect((await service.client.workspaces()).find(item => item.sessionId === second.sessionId)?.name).toBe("My manual title");
+  expect(calls).toBe(2);
+});
 function skillDependencies() {
   const dependencies = createDefaultSessionDependencies({ cwd: root });
   return { ...dependencies,

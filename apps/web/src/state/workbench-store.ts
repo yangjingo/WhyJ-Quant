@@ -1,5 +1,6 @@
 import { browserViewStorage, draftKey, selectionKey, type ViewStorage } from "./view-persistence";
 import type { ArtifactSummary, MarketSnapshot, Preferences, SessionSnapshot, WorkbenchClient, WorkspaceSummary } from "../client/contract";
+import { isWorkspaceSummary } from "../client/contract";
 
 export interface ViewState {
   phase: "loading" | "ready" | "error";
@@ -107,6 +108,12 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
         if (event.type === "market") {
           if (event.identity.workspaceId === workspace) { marketRequest++; publish({ market: event.snapshot, marketError: null }); }
           return;
+        }
+        if (event.type === "snapshot" && event.identity.workspaceId === workspace && isWorkspaceSummary(event.snapshot.summary)) {
+          const next = event.snapshot.summary;
+          if (next.workspaceId === workspace && next.sessionId === event.identity.sessionId) {
+            publish({ sessions: view.sessions.map(session => session.sessionId === next.sessionId && (session.revision ?? -1) <= next.revision! ? next : session) });
+          }
         }
         if (event.identity.sessionId !== view.selected) return;
         eventRevision++;

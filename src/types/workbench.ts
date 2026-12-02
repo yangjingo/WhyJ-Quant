@@ -37,6 +37,8 @@ export interface WorkspaceIdentity {
 
 export interface RunIdentity extends WorkspaceIdentity { readonly runId: string }
 
+export interface SessionInstrument { readonly code: string; readonly name?: string; readonly kind: "fund" | "security" }
+
 export interface WorkspaceSummary {
   readonly sessionId: string;
   readonly workspaceId: string;
@@ -44,6 +46,25 @@ export interface WorkspaceSummary {
   readonly name: string;
   readonly runCount: number;
   readonly state: RunState;
+  readonly instruments?: readonly SessionInstrument[];
+  readonly revision?: number;
+}
+
+const summaryObject = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+
+export function isSessionInstrument(value: unknown): value is SessionInstrument {
+  return summaryObject(value) && typeof value.code === "string" && value.code.length > 0 && value.code.length <= 24
+    && (value.name === undefined || typeof value.name === "string" && value.name.length <= 80)
+    && (value.kind === "fund" || value.kind === "security");
+}
+
+export function isWorkspaceSummary(value: unknown): value is WorkspaceSummary {
+  return summaryObject(value) && typeof value.workspaceId === "string" && typeof value.sessionId === "string"
+    && typeof value.code === "string" && typeof value.name === "string" && value.name.length <= 100
+    && typeof value.runCount === "number" && Number.isSafeInteger(value.runCount) && value.runCount >= 0
+    && ["idle", "running", "needs_input", "settled", "failed", "cancelled", "interrupted"].includes(String(value.state))
+    && Number.isSafeInteger(value.revision) && Number(value.revision) >= 0
+    && (value.instruments === undefined || Array.isArray(value.instruments) && value.instruments.length <= 12 && value.instruments.every(isSessionInstrument));
 }
 
 export type TurnRole = "user" | "assistant";
@@ -213,6 +234,7 @@ export interface SessionSnapshot {
   /** Monotonic within one stored conversation; full snapshots resynchronize missed events. */
   readonly revision?: number;
   readonly identity: WorkspaceIdentity;
+  readonly summary?: WorkspaceSummary;
   readonly state: RunState;
   readonly turns: readonly Turn[];
   readonly market: MarketSnapshot;

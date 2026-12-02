@@ -149,7 +149,7 @@ export function Workbench({ client }: { client: WorkbenchClient }) {
     return false;
   };
   return <TextContext.Provider value={t}><div id="app" className={"app " + (sidebar ? "sidebar-open " : "") + (overview ? "" : "no-panel ") + (overviewExpanded ? "overview-expanded " : "") + (reportOpen ? "report-open" : "")} style={{ "--answer-font-size": clientSettings.fontSize + "px" } as React.CSSProperties}>
-    <Header title={sessionName ?? t("研究工作台")} code={session?.code ?? ""} desktop={window.location.protocol === "app:" && window.location.hostname === "desktop"}
+    <Header title={sessionName ?? t("研究工作台")} code={session?.code ?? ""} instruments={session?.instruments} desktop={window.location.protocol === "app:" && window.location.hostname === "desktop"}
       sidebar={sidebar} overview={overview} onSidebar={() => { closePriceDetails(false); if (window.innerWidth <= 760 && !overviewExpanded) setOverview(false); setSidebar(!sidebar); }} onNew={() => { closePriceDetails(false); void store.create().then(focusInput); }}
       onSettings={() => openSettings("reading")} onOverview={() => { closePriceDetails(false); setSidebar(false); if (overviewExpanded) { restoreOverviewScroll.current = true; setOverviewExpanded(false); if (window.innerWidth <= 760) setOverview(false); } else { setOverview(!overview); } }} />
     <div className="workspace">

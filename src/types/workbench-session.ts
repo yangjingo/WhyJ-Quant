@@ -1,4 +1,4 @@
-import type { SessionSnapshot } from "./workbench.ts";
+import type { SessionInstrument, SessionSnapshot } from "./workbench.ts";
 
 /** Versioned private presentation checkpoint; the Quant journal owns model context. */
 export interface WorkbenchSessionRecord {
@@ -6,6 +6,9 @@ export interface WorkbenchSessionRecord {
   workspaceId: string;
   sessionId: string;
   name: string;
+  manualTitle?: boolean;
+  titleAttempted?: boolean;
+  instruments?: readonly SessionInstrument[];
   cwd: string;
   coreSessionId: string | null;
   /** Private journal leaf committed by the terminal run; absent on older checkpoints. */

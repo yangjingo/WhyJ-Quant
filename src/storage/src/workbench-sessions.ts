@@ -4,7 +4,7 @@ import { isAbsolute, join } from "node:path";
 import { atomicWriteTextAsync, withFileLockAsync } from "./atomic-file.ts";
 import { resolveWorkbenchSessionsDir } from "./dirs.ts";
 import { emitFileEvent } from "./fs-events.ts";
-import { isWorkbenchSnapshot } from "../../types/workbench.ts";
+import { isSessionInstrument, isWorkbenchSnapshot } from "../../types/workbench.ts";
 import type { WorkbenchSessionHeader, WorkbenchSessionListing, WorkbenchSessionRecord } from "../../types/workbench-session.ts";
 
 const idPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -18,6 +18,9 @@ function envelope(text: string, workspaceId: string, sessionId: string): Envelop
   try { value = JSON.parse(text); } catch { throw formatError(); }
   if (!value || ![1, 2].includes(value.version) || value.workspaceId !== workspaceId || value.sessionId !== sessionId || !idPattern.test(sessionId)
     || typeof value.name !== "string" || value.name.length > 100 || typeof value.cwd !== "string" || !isAbsolute(value.cwd)
+    || value.manualTitle !== undefined && typeof value.manualTitle !== "boolean"
+    || value.titleAttempted !== undefined && typeof value.titleAttempted !== "boolean"
+    || value.instruments !== undefined && (!Array.isArray(value.instruments) || value.instruments.length > 12 || !value.instruments.every(isSessionInstrument))
     || !(value.coreSessionId === null || typeof value.coreSessionId === "string" && value.coreSessionId.length > 0 && value.coreSessionId.length <= 160)
     || !(value.coreLeafId === undefined || value.coreLeafId === null || typeof value.coreLeafId === "string" && value.coreLeafId.length > 0 && value.coreLeafId.length <= 160)
     || !Number.isSafeInteger(value.runCount) || value.runCount < 0 || !Number.isSafeInteger(value.revision) || value.revision < 0
