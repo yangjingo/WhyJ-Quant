@@ -114,10 +114,10 @@ async (page, fixture, disconnected) => {
     await capture('05-narrow-overview');
     await button('行情概览').click();
     await input.press('Enter');
-    await button('停止生成').waitFor();
+    const stop = button('停止生成').and(page.locator('#send:enabled'));
+    await stop.waitFor();
     await input.fill('Keep this draft while running');
     await input.press('Enter');
-    const stop = button('停止生成');
     check(await stop.isVisible(), 'Enter cancelled the active run');
     await stop.hover();
     const stopStyle = await stop.evaluate(element => {
