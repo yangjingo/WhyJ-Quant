@@ -194,6 +194,7 @@ export function createHostClient(options: { baseUrl: string; fetch?: HostFetch; 
     },
     review: value => rpc("review", [value]),
     deleteSession: value => rpc("deleteSession", [value]),
+    archiveSession: value => rpc("archiveSession", [value]),
     acknowledgeInterruption: id => rpc("acknowledgeInterruption", [id]),
     subscribe(listener) {
       listeners.add(listener);

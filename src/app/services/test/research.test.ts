@@ -37,6 +37,7 @@ function structuredTask(): ResearchTaskSpec {
 }
 
 const KEY = "fixture-workbench-secret-101";
+
 const fixtureLifetime = createFixtureLifetime();
 let fixtureName = "", fixturePhase = "body";
 const phase = (value: string) => { fixturePhase = value; };
@@ -4016,3 +4017,21 @@ for (const failure of ["throw", "error-result"] as const) test(`a terminal effec
     expect(effects).toBe(1); expect(requests).toHaveLength(count);
   } finally { await view.detach(); await observer.detach(); }
 }, 30000);
+
+test("archives and restores one revisioned row across Host restarts", async () => {
+  service = createWorkbenchService({ cwd: root });
+  const active = await service.client.identity();
+  const target = await service.client.createSession();
+  const request = { workspaceId: target.workspaceId, sessionId: target.sessionId, expectedRevision: target.revision!, archived: true };
+  const archived = await service.client.archiveSession!(request);
+  expect(archived.archivedAt).toBeDefined();
+  expect(archived.revision).toBeGreaterThan(target.revision!);
+  await expect(service.client.archiveSession!(request)).rejects.toMatchObject({ code: "REVISION_CONFLICT" });
+  await service.close();
+  service = createWorkbenchService({ cwd: root });
+  expect((await service.client.workspaces()).find(item => item.sessionId === target.sessionId)?.archivedAt).toBe(archived.archivedAt);
+  expect((await service.client.session(target.sessionId)).identity.sessionId).toBe(target.sessionId);
+  expect((await service.client.archiveSession!({ ...request, archived: false, expectedRevision: archived.revision! })).archivedAt).toBeUndefined();
+  await service.client.deleteSession!({ workspaceId: active.workspaceId, sessionId: active.sessionId, expectedRevision: (await service.client.session(active.sessionId)).revision! });
+  expect((await service.client.workspaces()).map(item => item.sessionId)).toEqual([target.sessionId]);
+});

@@ -48,6 +48,7 @@ export interface WorkspaceSummary {
   readonly state: RunState;
   readonly instruments?: readonly SessionInstrument[];
   readonly revision?: number;
+  readonly archivedAt?: string;
 }
 
 const summaryObject = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -64,6 +65,7 @@ export function isWorkspaceSummary(value: unknown): value is WorkspaceSummary {
     && typeof value.runCount === "number" && Number.isSafeInteger(value.runCount) && value.runCount >= 0
     && ["idle", "running", "needs_input", "settled", "failed", "cancelled", "interrupted"].includes(String(value.state))
     && Number.isSafeInteger(value.revision) && Number(value.revision) >= 0
+    && (value.archivedAt === undefined || typeof value.archivedAt === "string" && Number.isFinite(Date.parse(value.archivedAt)))
     && (value.instruments === undefined || Array.isArray(value.instruments) && value.instruments.length <= 12 && value.instruments.every(isSessionInstrument));
 }
 
@@ -209,6 +211,7 @@ export interface DeleteSessionRequest {
   readonly expectedRevision: number;
 }
 export interface RenameSessionRequest extends DeleteSessionRequest { readonly title: string }
+export interface ArchiveSessionRequest extends DeleteSessionRequest { readonly archived: boolean }
 export interface RunRevisionRequest extends RunIdentity { readonly expectedRevision: number }
 /** Read-only saved research; opening it does not start or resume a run. */
 export interface SavedResearch {
@@ -359,6 +362,7 @@ establishThesis?(request: ThesisBaselineRequest): Promise<ArtifactSummary>;
   readThesisSources?(request: ThesisSourcesReadRequest): Promise<ThesisSourcesView>;
   review?(request: ReviewRequest): Promise<SubmitResult>;
   deleteSession?(request: DeleteSessionRequest): Promise<void>;
+  archiveSession?(request: ArchiveSessionRequest): Promise<WorkspaceSummary>;
   /** Explicit user intent. Releasing a subscription must never do this. */
   cancel(identity: RunIdentity): Promise<void>;
   /** Acknowledges uncertain prior effects only; never resumes or replays work. */

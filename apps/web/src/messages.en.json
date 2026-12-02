@@ -1297,5 +1297,18 @@
   "生成年度研究报告": "Generate annual research report",
   "查看年度报告": "View annual reports",
   "记录研究决策": "Record research decisions",
-  "获取基金数据": "Fetch fund data"
+  "获取基金数据": "Fetch fund data",
+  "归档参数无效。": "Invalid archive request.",
+  "当前服务不支持会话归档。": "The current service does not support archiving sessions.",
+  "会话仍在执行或保存，不能归档。": "Wait for the session to finish before archiving it.",
+  "会话已变化，请重新读取后再操作。": "The session changed. Reload and try again.",
+  "会话已变化，请重新读取后删除。": "The session changed. Reload and try again.",
+  "会话仍在执行或保存，不能删除。": "Wait for the session to finish before deleting it.",
+  "会话操作": "Session actions",
+  "会话列表范围": "Session list view",
+  "归档会话": "Archive session",
+  "恢复会话": "Restore session",
+  "已归档会话": "Archived",
+  "未归档会话": "Sessions",
+  "暂无归档会话。": "No archived sessions."
 }

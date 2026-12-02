@@ -1,4 +1,4 @@
-import type { ArtifactRequest, ContinueRequest, DeleteSessionRequest, FollowupRequest, Preferences, RenameSessionRequest, ReviewRequest, RunIdentity, RunRevisionRequest, SaveRequest, SubmitRequest } from "../../types/workbench.ts";
+import type { ArchiveSessionRequest, ArtifactRequest, ContinueRequest, DeleteSessionRequest, FollowupRequest, Preferences, RenameSessionRequest, ReviewRequest, RunIdentity, RunRevisionRequest, SaveRequest, SubmitRequest } from "../../types/workbench.ts";
 import { WorkbenchError } from "../workbench/errors.ts";
 import type { TerminalCommandIdentity, TerminalContextRequest, TerminalQueueRequest, TerminalReferenceRequest, TerminalRestoreRequest, TerminalResearchRequest } from "../../types/terminal.ts";
 import { validateResearchTask } from "../../research/tasks.ts";
@@ -135,6 +135,13 @@ export function renameSessionRequest(value: unknown): RenameSessionRequest {
   const input = deleteSessionRequest(target);
   if (typeof title !== "string" || !title.trim() || title.length > 100) throw new WorkbenchError("NAME_INVALID", "请输入不超过 100 字的会话名称。");
   return { ...input, title: title.trim() };
+}
+
+export function archiveSessionRequest(value: unknown): ArchiveSessionRequest {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new WorkbenchError("INPUT_INVALID", "归档参数无效。");
+  const { archived, ...target } = value as Record<string, unknown>;
+  if (typeof archived !== "boolean") throw new WorkbenchError("INPUT_INVALID", "归档参数无效。");
+  return { ...deleteSessionRequest(target), archived };
 }
 
 export function runRevisionRequest(value: unknown): RunRevisionRequest {

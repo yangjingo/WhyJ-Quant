@@ -38,7 +38,7 @@ test("delete sends the observed revision and leaves another session and its draf
     await new Promise<void>(resolve => { finish = resolve; });
   } };
   const store = createWorkbenchStore(client); await store.load();
-  const deletion = store.deleteSelected(); await store.select("empty"); store.setDraft("其他会话的草稿"); finish(); await deletion;
+  const deletion = store.deleteSession(); await store.select("empty"); store.setDraft("其他会话的草稿"); finish(); await deletion;
   expect(store.getSnapshot()).toMatchObject({ selected: "empty", draft: "其他会话的草稿" });
   expect(store.getSnapshot().sessions.some(session => session.sessionId === "sample")).toBe(false);
 });

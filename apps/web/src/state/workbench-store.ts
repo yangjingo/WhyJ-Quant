@@ -79,7 +79,11 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
       workspace = identity.workspaceId;
       const saved = view.selected ?? persistence(() => storage?.getItem(selectionKey(workspace)));
       publish({ sessions, preferences });
-      await select(sessions.some(session => session.workspaceId === workspace && session.sessionId === saved) ? saved! : identity.sessionId);
+      const matching = sessions.filter(session => session.workspaceId === workspace);
+      const retained = matching.find(session => session.sessionId === saved);
+      const initial = matching.find(session => session.sessionId === identity.sessionId);
+      const target = retained ?? (!initial?.archivedAt ? initial : matching.find(session => !session.archivedAt));
+      await select(target?.sessionId ?? identity.sessionId);
       if (workspace === identity.workspaceId) void refreshMarket(false);
     } catch (error) {
       if (ticket === generation) { report(error); publish({ phase: "error" }); }
@@ -133,7 +137,7 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
           if (newRun && retiredRuns.has(key(newRun))) return;
           if (oldRun === newRun && oldRun && ["cancelled", "failed", "settled", "needs_input", "interrupted"].includes(snapshot.state) && next.state !== snapshot.state) return;
           if (oldRun && oldRun !== newRun) retiredRuns.add(key(oldRun));
-          publish({ snapshot: next, sessions: view.sessions.map(session => session.sessionId === view.selected ? { ...session, state: next.state } : session) });
+          publish({ snapshot: next, sessions: view.sessions.map(session => session.sessionId === view.selected ? { ...session, state: next.state, revision: next.revision } : session) });
           return;
         }
         const previousRun = snapshot.identity.runId;
@@ -208,10 +212,20 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
         expectedRevision: snapshot.revision ?? 0, requestId: crypto.randomUUID() });
       if (view.selected === id && generation === ticket) await select(id!);
     },
-    async deleteSelected() {
-      const snapshot = view.snapshot, id = view.selected, ticket = generation, scope = workspace;
-      if (!snapshot || !id || !client.deleteSession) throw new Error("当前连接无法删除会话。");
-      await client.deleteSession({ workspaceId: snapshot.identity.workspaceId, sessionId: id, expectedRevision: snapshot.revision ?? 0 });
+    async archiveSession(target: WorkspaceSummary, archived: boolean) {
+      if (!client.archiveSession || target.workspaceId !== workspace || target.revision === undefined) throw new Error("当前服务不支持会话归档。");
+      const result = await client.archiveSession({ workspaceId: target.workspaceId, sessionId: target.sessionId, expectedRevision: target.revision, archived });
+      if (result.workspaceId === workspace && result.sessionId === target.sessionId) {
+        publish({ sessions: view.sessions.map(session => session.sessionId === result.sessionId
+          && (session.revision ?? -1) <= (result.revision ?? -1) ? result : session) });
+      }
+    },
+    async deleteSession(target?: WorkspaceSummary) {
+      const snapshot = view.snapshot, id = target?.sessionId ?? view.selected, ticket = generation, scope = workspace;
+      const expectedRevision = target ? target.revision : snapshot?.revision ?? 0;
+      if (!id || !client.deleteSession || expectedRevision === undefined ||
+          (target ? target.workspaceId !== scope : !snapshot)) throw new Error("当前连接无法删除会话。");
+      await client.deleteSession({ workspaceId: scope, sessionId: id, expectedRevision });
       // A different tab may have written a newer draft. Keep local drafts after deletion.
       if (workspace === scope) publish({ sessions: view.sessions.filter(session => session.sessionId !== id) });
       let sessions: readonly WorkspaceSummary[];
@@ -219,7 +233,7 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
       if (workspace !== scope || generation !== ticket) return;
       publish({ sessions });
       if (view.selected !== id) return;
-      const next = sessions.find(s => s.workspaceId === scope);
+      const next = sessions.find(s => s.workspaceId === scope && !s.archivedAt);
       if (next) await select(next.sessionId);
       else { ++generation; publish({ selected: null, snapshot: null, draft: "", phase: "ready" }); }
     },

@@ -9,6 +9,7 @@ export interface WorkbenchSessionRecord {
   manualTitle?: boolean;
   titleAttempted?: boolean;
   instruments?: readonly SessionInstrument[];
+  archivedAt?: string;
   cwd: string;
   coreSessionId: string | null;
   /** Private journal leaf committed by the terminal run; absent on older checkpoints. */

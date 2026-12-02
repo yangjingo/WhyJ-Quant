@@ -4,6 +4,7 @@ import type { Preferences, SessionInstrument, WorkspaceSummary } from "../client
 import type { DialogPage } from "./Settings";
 import { Icon, IconButton } from "./UI";
 import { runLabels } from "../presentation";
+import { SessionActions } from "./SessionActions";
 
 const instrumentLabel = (value: SessionInstrument) => value.name ? value.name + " · " + value.code : value.code;
 
@@ -26,7 +27,10 @@ export function Header(props: { title: string; code: string; instruments?: reado
     </div>
   </header>;
 }
-export function Sessions(props: { sessions: readonly WorkspaceSummary[]; active: string; onSelect(id: string): void; onNew(): void; onClose(): void }) {
+export function Sessions(props: {
+  sessions: readonly WorkspaceSummary[]; active: string; onSelect(id: string): void; onNew(): void; onClose(): void;
+  onArchive?(session: WorkspaceSummary, archived: boolean): Promise<void>; onDelete?(session: WorkspaceSummary): Promise<void>;
+}) {
   const t = useText();
   const [searchOpen, setSearchOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -37,13 +41,16 @@ export function Sessions(props: { sessions: readonly WorkspaceSummary[]; active:
     setSearch("");
     searchButton.current?.focus();
   };
+  const [archived, setArchived] = useState(false);
+  const [openMenu, setOpenMenu] = useState<string | null>(null);
   const [pinned, setPinned] = useState<string[]>([]);
   const query = search.trim().toLowerCase();
-  const sessions = props.sessions.filter(s => displaySessionName(s, t).toLowerCase().includes(query) || s.name.toLowerCase().includes(query)
+  const scope = props.sessions.filter(session => Boolean(session.archivedAt) === archived);
+  const sessions = scope.filter(s => displaySessionName(s, t).toLowerCase().includes(query) || s.name.toLowerCase().includes(query)
     || s.code.toLowerCase().includes(query) || s.instruments?.some(instrument => instrumentLabel(instrument).toLowerCase().includes(query)))
     .sort((a, b) => Number(pinned.includes(b.sessionId)) - Number(pinned.includes(a.sessionId)));
   return <aside id="projects" className="projects" aria-label={t("研究会话列表")} onKeyDown={event => {
-    if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+    if (event.key === "Escape" && !event.nativeEvent.isComposing && !(event.target as Element).closest("dialog")) {
       event.preventDefault();
       if (searchOpen) closeSearch();
       else props.onClose();
@@ -64,24 +71,26 @@ export function Sessions(props: { sessions: readonly WorkspaceSummary[]; active:
           </>}
         </div>
       </div>
+      {props.onArchive && <div className="session-tabs" role="group" aria-label={t("会话列表范围")}>
+        <button type="button" aria-pressed={!archived} onClick={() => { setArchived(false); setOpenMenu(null); }}>{t("未归档会话")}</button>
+        <button type="button" aria-pressed={archived} onClick={() => { setArchived(true); setOpenMenu(null); }}>{t("已归档会话")}</button>
+      </div>}
     </div>
     {sessions.map(session => {
       const isActive = session.sessionId === props.active;
       const isPinned = pinned.includes(session.sessionId);
       const name = displaySessionName(session, t);
       const instruments = session.instruments?.map(instrumentLabel).join(", ") || session.code;
-      const pinLabel = (isPinned ? t("取消置顶 ") : t("置顶 ")) + name;
       return <div className={"session-row " + (isActive ? "active" : "")} key={session.sessionId}>
-        <button className="session-select" type="button" onClick={() => props.onSelect(session.sessionId)} aria-current={isActive ? "true" : undefined}>
-          <strong title={name}>{name}</strong><small title={instruments || undefined}>{instruments && instruments + " · "}{t(runLabels[session.state])}</small>
+        <button className="session-select" type="button" onClick={() => { setOpenMenu(null); props.onSelect(session.sessionId); }} aria-current={isActive ? "true" : undefined}>
+          <strong title={name}>{name}</strong><small title={instruments || undefined}>{isPinned && <Icon name="pin" />}{instruments && instruments + " · "}{t(runLabels[session.state])}</small>
         </button>
-        <button className="icon-button pin" type="button" aria-label={pinLabel} title={pinLabel} aria-pressed={isPinned}
-          onClick={() => setPinned(previous => isPinned ? previous.filter(id => id !== session.sessionId) : [...previous, session.sessionId])}>
-          <Icon name="pin" />
-        </button>
+        <SessionActions session={session} name={name} pinned={isPinned} open={openMenu === session.sessionId}
+          onOpen={open => setOpenMenu(open ? session.sessionId : null)} onArchive={props.onArchive} onDelete={props.onDelete}
+          onPin={() => setPinned(previous => isPinned ? previous.filter(id => id !== session.sessionId) : [...previous, session.sessionId])} />
       </div>;
     })}
-    {!sessions.length && <p className="empty-state" role="status">{props.sessions.length ? t("没有匹配的会话。试试名称或证券代码。") : t("还没有会话。新建研究以开始。")}</p>}
+    {!sessions.length && <p className="empty-state" role="status">{scope.length ? t("没有匹配的会话。试试名称或证券代码。") : archived ? t("暂无归档会话。") : t("还没有会话。新建研究以开始。")}</p>}
   </aside>;
 }
 export function Footer({ preferences, mode, onOpen }: { preferences: Preferences; mode: string; onOpen(page: DialogPage, focusPortfolio?: boolean): void }) {
