@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createDemoClient } from "./fixtures/demo-client";
 import { createWorkbenchStore } from "../src/state/workbench-store";
-import type { ArtifactSummary, SessionSnapshot, WorkbenchClient } from "../src/client/contract";
+import type { ArtifactSummary, SessionSnapshot, WorkbenchClient, WorkbenchEvent } from "../src/client/contract";
 
 const artifact: ArtifactSummary = { id: "workbench-sample", title: "固定记录", version: 2, sha256: "abc", createdAt: "2026-10-29", runId: "run" };
 async function settled(base: WorkbenchClient): Promise<SessionSnapshot> {
@@ -41,6 +41,39 @@ test("delete sends the observed revision and leaves another session and its draf
   const deletion = store.deleteSession(); await store.select("empty"); store.setDraft("其他会话的草稿"); finish(); await deletion;
   expect(store.getSnapshot()).toMatchObject({ selected: "empty", draft: "其他会话的草稿" });
   expect(store.getSnapshot().sessions.some(session => session.sessionId === "sample")).toBe(false);
+});
+
+test("a background completion updates the action revision without switching sessions", async () => {
+  const base = createDemoClient(), completed = await settled(base);
+  let emit!: (event: WorkbenchEvent) => void;
+  const client: WorkbenchClient = { ...base, session: async id => id === "sample" ? { ...completed, revision: 7, state: "running" } : base.session(id),
+    subscribe(listener) { emit = listener; return () => {}; } };
+  const store = createWorkbenchStore(client), disconnect = store.connect();
+  try {
+    await store.load();
+    await store.select("empty");
+    store.setDraft("Keep this draft");
+    const row = () => store.getSnapshot().sessions.find(session => session.sessionId === "sample");
+    expect(row()).toMatchObject({ state: "running", revision: 7 });
+    emit({ type: "snapshot", identity: completed.identity, snapshot: completed });
+    expect(row()).toMatchObject({ state: "settled", revision: 8 });
+    emit({ type: "snapshot", identity: completed.identity, snapshot: { ...completed, state: "running", revision: 7 } });
+    expect(row()).toMatchObject({ state: "settled", revision: 8 });
+    expect(store.getSnapshot()).toMatchObject({ selected: "empty", draft: "Keep this draft" });
+  } finally { disconnect(); }
+});
+
+test("reopening a session refreshes its row from the observed snapshot", async () => {
+  const base = createDemoClient(), completed = await settled(base);
+  let observed: SessionSnapshot = { ...completed, revision: 7, state: "running" };
+  const client: WorkbenchClient = { ...base, session: async id => id === "sample" ? observed : base.session(id),
+    workspaces: async () => (await base.workspaces()).map(session => session.sessionId === "sample" ? { ...session, revision: 7, state: "running" } : session) };
+  const store = createWorkbenchStore(client);
+  await store.load();
+  await store.select("empty");
+  observed = completed;
+  await store.select("sample");
+  expect(store.getSnapshot().sessions.find(session => session.sessionId === "sample")).toMatchObject({ state: "settled", revision: 8 });
 });
 
 test("continue identifies the prior interrupted run without consuming the draft", async () => {

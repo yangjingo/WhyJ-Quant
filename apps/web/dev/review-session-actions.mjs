@@ -84,12 +84,28 @@ export async function exerciseSessionActions(page, { control, output, prefix = "
   await clickAction(target, "Restore session");
   await row(target).waitFor({ state: "hidden" });
   await sidebar.getByRole("button", exact("Sessions")).click();
+  await chooseRow(target);
+  await hasTitle(target);
+  await input.fill("Run this follow-up in the background");
+  await input.press("Enter");
+  const stop = button("Stop response").and(page.locator("#send:enabled"));
+  await stop.waitFor();
+  await openSidebar();
   await chooseRow(current);
   await hasTitle(current);
+  await openSidebar();
+  await actions(target).click();
+  const backgroundArchive = row(target).getByRole("button", exact("Archive session"));
+  assert.equal(await backgroundArchive.isDisabled(), true);
+  for (let step = 0; step < 5; step++) await advanceFixture(control);
+  await backgroundArchive.and(page.locator("button:enabled")).waitFor();
+  assert.equal(await row(target).getByRole("button", exact("Delete session…")).isEnabled(), true);
+  await shot("background-settled-narrow");
+  await backgroundArchive.press("Escape");
 
   await input.fill("Start a controlled run");
   await input.press("Enter");
-  await page.getByRole("button", exact("Stop response")).and(page.locator("#send:enabled")).waitFor();
+  await stop.waitFor();
   await openSidebar();
   await actions(current).click();
   assert.equal(await row(current).getByRole("button", exact("Archive session")).isDisabled(), true);
@@ -128,12 +144,12 @@ export async function exerciseSessionActions(page, { control, output, prefix = "
   await confirm.waitFor({ state: "hidden" });
   await row(target).waitFor({ state: "hidden" });
   await hasTitle(current);
-  await page.getByRole("button", exact("Stop response")).and(page.locator("#send:enabled")).waitFor();
+  await stop.waitFor();
   await shot("after-delete-narrow");
   await toggle.click();
   await button("Stop response").click();
   await button("Send question").waitFor();
-  return { pin: true, archiveAndRestore: true, archivedSearch: true, drafts: true, staleDelete: isWeb, activeRunGuard: true, targetedDelete: true };
+  return { pin: true, archiveAndRestore: true, archivedSearch: true, drafts: true, staleDelete: isWeb, activeRunGuard: true, backgroundCompletion: true, targetedDelete: true };
 }
 
 export async function captureSessionActions(browser, fixture, output) {
