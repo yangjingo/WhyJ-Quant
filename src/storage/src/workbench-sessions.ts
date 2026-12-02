@@ -21,6 +21,7 @@ function envelope(text: string, workspaceId: string, sessionId: string): Envelop
     || value.manualTitle !== undefined && typeof value.manualTitle !== "boolean"
     || value.titleAttempted !== undefined && typeof value.titleAttempted !== "boolean"
     || value.instruments !== undefined && (!Array.isArray(value.instruments) || value.instruments.length > 12 || !value.instruments.every(isSessionInstrument))
+    || value.archivedAt !== undefined && (typeof value.archivedAt !== "string" || !Number.isFinite(Date.parse(value.archivedAt)))
     || !(value.coreSessionId === null || typeof value.coreSessionId === "string" && value.coreSessionId.length > 0 && value.coreSessionId.length <= 160)
     || !(value.coreLeafId === undefined || value.coreLeafId === null || typeof value.coreLeafId === "string" && value.coreLeafId.length > 0 && value.coreLeafId.length <= 160)
     || !Number.isSafeInteger(value.runCount) || value.runCount < 0 || !Number.isSafeInteger(value.revision) || value.revision < 0

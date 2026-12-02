@@ -90,6 +90,8 @@ try {
   receipt.actions = await (await import('./review-actions-evidence.mjs')).captureActions({ browser, output, root });
   const metadataHost = await startHost(join(web, 'dist'), ['--session-metadata']);
   receipt.sessionMetadata = await (await import('./review-session-metadata.mjs')).captureSessionMetadata(browser, metadataHost, output);
+  const actionsHost = await startHost(join(web, 'dist'));
+  receipt.sessionActions = await (await import('./review-session-actions.mjs')).captureSessionActions(browser, actionsHost, output);
   receipt.recovery = await (await import(pathToFileURL(join(web, 'dev/review-recovery-evidence.mjs')).href)).captureRecovery({ browser, output });
   receipt.thesis = await (await import('./review-thesis-evidence.mjs')).captureThesis({ browser, output, root });
   receipt.dataSource = await (await import('./review-data-source-evidence.mjs')).captureDataSource({ browser, output, root });

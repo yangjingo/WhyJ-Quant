@@ -16,7 +16,7 @@ import type { OverviewRefreshOptions } from "../../runtime/workspace/overview-re
 import { toolPresentation } from "../workbench/tool-presentation.ts";
 import { redactModelText } from "../workbench/redaction.ts";
 import { hasExplicitReference } from "../workbench/references.ts";
-import { artifactRequest, deleteSessionRequest, nextRunRequest, preferencesRequest, renameSessionRequest, requestString, reviewRequest, runIdentity, runRevisionRequest, saveRequest, submitRequest } from "./requests.ts";
+import { archiveSessionRequest, artifactRequest, deleteSessionRequest, nextRunRequest, preferencesRequest, renameSessionRequest, requestString, reviewRequest, runIdentity, runRevisionRequest, saveRequest, submitRequest } from "./requests.ts";
 import { researchWorkspaceId } from "./workspace.ts";
 import { forkResearchReport, readOriginalReport, reloadResearchReport, saveResearchReport } from "./artifacts.ts";
 import { prepareThesisRecord, readThesisRecord, thesisRequest } from "./thesis-review.ts";
@@ -78,6 +78,7 @@ interface Session {
   manualTitle?: boolean;
   titleAttempted?: boolean;
   instruments?: readonly SessionInstrument[];
+  archivedAt?: string;
   cwd: string; coreSessionId: string | null; updatedAt: string; fileRevision: string | null; writes: Promise<void>; pending: number; timer?: ReturnType<typeof setTimeout>; problem?: string; recovery?: SessionSnapshot["recovery"];
   runId: string | null; turns?: Turn[]; output?: WorkspaceOutput; agent?: QuantAgentSession; active?: Running;
   source?: SessionSnapshot["source"];
@@ -149,7 +150,7 @@ export function createResearchService(options: { cwd?: string; workspaceId?: str
   for (const item of storage.list(workspaceId)) {
     const h = item.header;
     sessions.set(item.sessionId, h ? { version: h.version, id: h.sessionId, name: h.name, state: h.state === "running" ? "interrupted" : h.state,
-      revision: h.revision, runCount: h.runCount, runId: h.runId, cwd: h.cwd, coreSessionId: h.coreSessionId,
+      revision: h.revision, runCount: h.runCount, runId: h.runId, cwd: h.cwd, coreSessionId: h.coreSessionId, archivedAt: h.archivedAt,
       updatedAt: h.updatedAt, manualTitle: h.manualTitle, titleAttempted: h.titleAttempted, instruments: h.instruments, fileRevision: null, writes: Promise.resolve(), pending: 0 }
       : { ...blank(), id: item.sessionId, name: "无法读取的会话", problem: item.problem });
   }
@@ -186,7 +187,7 @@ export function createResearchService(options: { cwd?: string; workspaceId?: str
         const loaded = storage.load(workspaceId, id), saved = recoverSnapshot(loaded.record.snapshot, hasEffects);
         const record = loaded.record;
         Object.assign(session, { version: record.version, name: record.name, cwd: record.cwd, coreSessionId: record.coreSessionId, coreLeafId: record.coreLeafId, runCount: record.runCount,
-          revision: saved.revision!, runId: saved.identity.runId, updatedAt: record.updatedAt, manualTitle: record.manualTitle,
+          revision: saved.revision!, runId: saved.identity.runId, updatedAt: record.updatedAt, archivedAt: record.archivedAt, manualTitle: record.manualTitle,
           titleAttempted: record.titleAttempted, instruments: record.instruments, problem: undefined });
         session.turns = publicTurns(saved.turns); session.output = saved.output; session.source = saved.source; session.state = saved.state; session.recovery = saved.recovery; session.fileRevision = loaded.revision;
       } catch { session.problem = "storage"; throw storageError(); }
@@ -195,6 +196,7 @@ export function createResearchService(options: { cwd?: string; workspaceId?: str
   };
   const summary = (session: Session): WorkspaceSummary => ({ workspaceId, sessionId: session.id, code: session.instruments?.length === 1 ? session.instruments[0]!.code : "",
     name: clean(session.name), state: session.state, runCount: session.runCount, revision: session.revision,
+    ...(session.archivedAt ? { archivedAt: session.archivedAt } : {}),
     ...(session.instruments?.length ? { instruments: session.instruments } : {}) });
   const snapshot = (session: Session): SessionSnapshot => structuredClone({ identity: { workspaceId, sessionId: session.id, runId: session.runId }, revision: session.revision,
     state: session.state, turns: session.turns!, ...(session.recovery ? { recovery: session.recovery } : {}), ...(session.source ? { source: session.source } : {}), market: market.snapshot(), output: session.output ?? emptyOutput() });
@@ -204,6 +206,7 @@ export function createResearchService(options: { cwd?: string; workspaceId?: str
     const record = { version: session.version, workspaceId, sessionId: session.id, name: session.name, cwd: session.cwd,
       ...(session.manualTitle ? { manualTitle: true } : {}), ...(session.titleAttempted ? { titleAttempted: true } : {}),
       ...(session.instruments?.length ? { instruments: session.instruments } : {}),
+      ...(session.archivedAt ? { archivedAt: session.archivedAt } : {}),
       coreSessionId: session.coreSessionId, ...(session.coreLeafId === undefined ? {} : { coreLeafId: session.coreLeafId }), runCount: session.runCount, updatedAt, snapshot: saved };
     session.pending++;
     const write = session.writes.then(async () => {
@@ -1079,6 +1082,28 @@ export function createResearchService(options: { cwd?: string; workspaceId?: str
       if (operations.has(session.id)) throw new WorkbenchError("SESSION_BUSY", "会话正在保存或复核，请稍后重新读取。", 409);
       if (session.revision !== input.expectedRevision) throw new WorkbenchError("REVISION_CONFLICT", "会话已变化，请重新读取后重命名。", 409);
       session.name = clean(input.title); session.manualTitle = true; emit(session); await flush(session); publish(session, true); unload(session);
+    },
+    async archiveSession(value) {
+      assertOpen(); const input = archiveSessionRequest(value);
+      if (input.workspaceId !== workspaceId) throw new WorkbenchError("WORKSPACE_MISMATCH", "工作区不匹配。", 409);
+      await ready; assertOpen(); const session = get(input.sessionId);
+      if (session.active || operations.has(session.id)) throw new WorkbenchError("SESSION_BUSY", "会话仍在执行或保存，不能归档。", 409);
+      if (session.revision !== input.expectedRevision) throw new WorkbenchError("REVISION_CONFLICT", "会话已变化，请重新读取后再操作。", 409);
+      if (Boolean(session.archivedAt) === input.archived) { unload(session); return summary(session); }
+      const operation = (async () => {
+        await session.writes;
+        assertOpen();
+        const updatedAt = new Date().toISOString();
+        const staged = { ...session, archivedAt: input.archived ? updatedAt : undefined, updatedAt, revision: session.revision + 1, timer: undefined };
+        await flush(staged);
+        Object.assign(session, { archivedAt: staged.archivedAt, updatedAt, version: staged.version, revision: staged.revision, fileRevision: staged.fileRevision });
+        publish(session, true);
+      })();
+      operations.set(session.id, operation);
+      try {
+        await operation;
+        return summary(session);
+      } finally { operations.delete(session.id); unload(session); }
     },
     async references(id, query) { requestString(id); requestString(query, 1000, true); throw new WorkbenchError("UNAVAILABLE", "此本地连接暂未开放文件引用，请直接描述研究问题。"); },
     async preferences() { return publicPreferences(settings.read()); },

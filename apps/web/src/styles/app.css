@@ -184,12 +184,23 @@ details:not([open]) > .watch-heading > .ui-icon { transform: rotate(-90deg); }
 }
 .projects-header { position: sticky; top: 0; z-index: 1; background: var(--bg); }
 .projects-actions { display: flex; align-items: center; flex: none; }
+.session-tabs { display: flex; gap: 6px; padding: 4px 8px; border-bottom: 1px solid var(--line); }
+.session-tabs button { min-height: 32px; padding-inline: 6px; color: var(--muted); font-size: 12px; }
+.session-tabs button[aria-pressed="true"] { color: var(--cream); background: var(--panel); }
+.projects .session-row { flex-wrap: wrap; }
+.session-menu { flex: 0 0 100%; display: grid; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; }
+.session-menu button { text-align: left; min-height: 36px; padding: 6px; }
+.session-menu button:hover, .session-menu button:focus-visible { background: var(--bg); }
+.session-menu button:last-of-type { border-top: 1px solid var(--line); }
+.session-menu p { padding: 6px; margin: 0; font-size: 12px; }
+.session-confirm-actions { display: flex; justify-content: end; gap: 8px; }
 .session-row { display: flex; border-left: 2px solid transparent; margin: 4px 0; }
 .session-row.active { border-color: var(--interaction-accent); background: var(--panel); }
 .session-select { flex: 1; min-width: 0; text-align: left; padding: 13px; }
 .session-select strong, .session-select small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .session-select strong { font-size: 14px; font-weight: 500; margin-bottom: 4px; }
-.pin { align-self: center; color: var(--muted); }
+.session-menu-toggle { align-self: center; color: var(--muted); }
+.session-select small .ui-icon { display: inline-block; vertical-align: middle; color: var(--interaction-accent); margin-right: 4px; }
 .composer { position: relative; border: 1px solid var(--outline); border-radius: 4px 4px 0 0; padding: 10px 14px 8px; border-bottom: 0; }
 .composer:has(textarea:focus):not(:has(.send-button:hover)) { border-color: var(--interaction-accent); }
 .input-box { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; }

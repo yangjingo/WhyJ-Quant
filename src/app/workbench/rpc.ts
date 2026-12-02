@@ -3,7 +3,7 @@ import { WorkbenchError } from "./errors.ts";
 import { thesisRequest } from "../services/thesis-review.ts";
 import { thesisSourcesRequest, thesisSourcesReadRequest } from "../services/thesis-sources.ts";
 import { thesisTspRequest } from "../services/thesis-tsp.ts";
-import { artifactRequest, deleteSessionRequest, nextRunRequest, preferencesRequest, renameSessionRequest, requestString, reviewRequest, runIdentity, runRevisionRequest, saveRequest, submitRequest } from "../services/requests.ts";
+import { archiveSessionRequest, artifactRequest, deleteSessionRequest, nextRunRequest, preferencesRequest, renameSessionRequest, requestString, reviewRequest, runIdentity, runRevisionRequest, saveRequest, submitRequest } from "../services/requests.ts";
 
 function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new WorkbenchError("INPUT_INVALID", "请求参数无效。");
@@ -151,6 +151,11 @@ export async function dispatchWorkbench(client: WorkbenchClient, payload: unknow
       return client.acknowledgeInterruption(runRevisionRequest(args[0]));
     }
     case "renameSession": count(1); return client.renameSession(renameSessionRequest(args[0]));
+    case "archiveSession": {
+      count(1);
+      if (!client.archiveSession) throw new WorkbenchError("UNAVAILABLE", "当前服务不支持会话归档。");
+      return client.archiveSession(archiveSessionRequest(args[0]));
+    }
     case "references": count(2); return client.references(requestString(args[0]), requestString(args[1], 1000, true));
     case "submit": {
       count(1); return client.submit(submitRequest(args[0]));
