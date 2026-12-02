@@ -57,7 +57,7 @@ const provider = Bun.serve({ hostname: "127.0.0.1", port: 0, idleTimeout: 255, a
     const end = (reason: string) => { clearInterval(heartbeat); controller.enqueue(chunk({}, reason)); controller.enqueue(encoder.encode("data: [DONE]\n\n")); controller.close(); };
     heartbeat = setInterval(() => { try { controller.enqueue(encoder.encode(": fixture keepalive\n\n")); } catch { clearInterval(heartbeat); } }, 5000);
     if (sessionMetadata) {
-      const stock = question.includes("600519.SH");
+      const stock = question.includes("600519");
       const fund = question.includes("022364");
       if (naming || returning || (!stock && !fund)) {
         const title = stock && fund ? "Compare stock and fund" : stock ? "Moutai valuation and ranges" : fund ? "Fund allocation and risk" : "Unconfirmed research topic";

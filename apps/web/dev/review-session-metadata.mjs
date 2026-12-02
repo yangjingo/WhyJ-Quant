@@ -39,7 +39,7 @@ export async function exerciseSessionMetadata(page, { control, output, prefix = 
   await button("New session").waitFor();
   const stockTitle = "Moutai valuation and ranges";
   const fundTitle = "Fund allocation and risk";
-  await send("Could you check 600519.SH?");
+  await send("Could you check 600519?");
   await checkHeader(stockTitle, ["贵州茅台", "600519.SH"]);
   const stock = await searchFor("600519.sh", stockTitle);
   assert.match(await stock.innerText(), /贵州茅台.*600519\.SH/);

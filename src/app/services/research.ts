@@ -70,6 +70,7 @@ interface Running {
   acceptingInput?: boolean; composerQueue: string[];
   question: string;
   instruments: Map<string, SessionInstrument>;
+  instrumentsChanged?: boolean;
 }
 interface Session {
   version: 1 | 2;
@@ -329,7 +330,10 @@ export function createResearchService(options: { cwd?: string; workspaceId?: str
         for (const found of sessionInstruments(event.toolName, event.result, run.question)) {
           if (!run.instruments.has(found.code) && run.instruments.size >= 12) continue;
           const last = run.instruments.get(found.code);
-          run.instruments.set(found.code, { ...found, name: found.name ? clean(found.name) : last?.name });
+          const name = (found.name && clean(found.name)) || last?.name;
+          if (last?.name === name && last?.kind === found.kind) continue;
+          run.instruments.set(found.code, { ...found, name });
+          run.instrumentsChanged = true;
         }
       }
       run.phase = [...run.activity.values()].some(item => item.state === "running") ? "tool" : "waiting";
@@ -535,7 +539,7 @@ export function createResearchService(options: { cwd?: string; workspaceId?: str
       catch { if (session.active === run) { session.state = "failed"; assistant(session, run, "资源租约无法释放，请停止后端并检查共享资源后再重试。"); } }
       if (session.active === run) {
         const completed = session.state === "settled" && !run.terminal;
-        const newInstruments = completed && run.instruments.size > 0;
+        const newInstruments = completed && run.instrumentsChanged;
         if (newInstruments) session.instruments = [...run.instruments.values()];
         const answer = run.finished.join("\n\n").trim();
         const fallback = session.turns!.find(turn => turn.role === "user")?.text.slice(0, 32);
@@ -560,7 +564,7 @@ export function createResearchService(options: { cwd?: string; workspaceId?: str
     else { session.terminalHud = undefined; session.terminalUsage = undefined; }
     const id = randomUUID(), at = new Date().toISOString();
     const run: Running = { id, controller: new AbortController(), promise: Promise.resolve(), finished: [], activity: new Map(), effects: Promise.resolve(), effectFailed: false, blockedTools: new Set(), secrets: secretValues(settings.read()), phase: "waiting", thinking: "", finishedThinking: [], terminal, composerQueue: [],
-      question: clean(text), instruments: new Map(),
+      question: clean(text), instruments: new Map(session.instruments?.map(item => [item.code, item])),
       ...(command ? { command: { parsed: command } } : {}), ...(research ? { research } : {}),
       ...(selection ? { portfolio: { selection, key: researchSelectionKey(selection) } } : {}), ...(hudSettingsKey ? { hudSettingsKey } : {}) };
     session.recovery = undefined; session.coreLeafId = null; session.runId = id; session.state = "running"; session.active = run; session.runCount++;

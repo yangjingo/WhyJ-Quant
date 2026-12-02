@@ -20,11 +20,15 @@ export function sessionInstruments(tool: string, value: unknown, question: strin
     return [{ code, ...(name && name !== code && name !== symbol ? { name } : {}), kind }];
   };
   if (tool === "search_symbols" && Array.isArray(details.rows)) {
+    const tokens = new Set(query.match(/[A-Z0-9]+(?:[.-][A-Z0-9]+)*/g));
     return details.rows.flatMap(value => {
       const row = record(value);
       if (!row || typeof row.code !== "string" || typeof row.name !== "string") return [];
+      const code = row.code.trim().toUpperCase();
+      const bare = /^(\d{6})\.(?:SH|SZ|BJ)$/.exec(code)?.[1];
       const name = row.name.trim().toUpperCase();
-      return query.includes(row.code.toUpperCase()) || (name.length > 1 && query.includes(name)) ? instrument(row.code, row.name, "security") : [];
+      return tokens.has(code) || (bare && tokens.has(bare)) || (name.length > 1 && query.includes(name))
+        ? instrument(row.code, row.name, "security") : [];
     });
   }
   if (tool === "akshare_fund_profile") {

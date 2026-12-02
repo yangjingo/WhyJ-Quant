@@ -210,6 +210,36 @@ test("keeps fallback and manual session titles when optional naming fails or arr
   expect((await service.client.workspaces()).find(item => item.sessionId === second.sessionId)?.name).toBe("My manual title");
   expect(calls).toBe(2);
 });
+test("retains both confirmed comparison instruments and names after a code-only follow-up and restart", async () => {
+  const rows = [{ code: "600519.SH", name: "贵州茅台" }, { code: "000001.SZ", name: "平安银行" }];
+  service = createWorkbenchService({ cwd: root, dependencies: () => {
+    const deps = createDefaultSessionDependencies({ cwd: root });
+    return { ...deps, tools: deps.tools.map(tool => {
+      if (tool.name === "search_symbols") return { ...tool, async execute() {
+        return { content: [{ type: "text", text: "Synthetic comparison results" }], details: { rows } };
+      } };
+      if (tool.name === "fetch_bars") return { ...tool, async execute() {
+        return { content: [{ type: "text", text: "Synthetic daily bars" }], details: { symbol: "600519.SH", barCount: 1 } };
+      } };
+      return tool;
+    }) };
+  } });
+  const identity = await service.client.identity();
+  const summary = async () => (await service!.client.workspaces()).find(item => item.sessionId === identity.sessionId);
+  const expected = rows.map(row => ({ ...row, kind: "security" as const }));
+  scriptedCalls = [() => [{ name: "search_symbols", args: { keyword: "贵州茅台和平安银行" } }]];
+  await service.client.submit(await requestFor(service.client, identity, "比较贵州茅台和平安银行"));
+  expect((await terminal(service.client, identity.sessionId)).state).toBe("settled");
+  expect((await summary())?.instruments).toEqual(expected);
+  scriptedCalls = [() => [{ name: "fetch_bars", args: { symbol: "600519.SH" } }]];
+  await service.client.submit(await requestFor(service.client, identity, "再看看贵州茅台的行情"));
+  const followUp = await terminal(service.client, identity.sessionId);
+  expect(followUp.turns.at(-1)?.activity).toEqual([expect.objectContaining({ name: "fetch_bars", state: "completed" })]);
+  expect((await summary())?.instruments).toEqual(expected);
+  await service.close();
+  service = createWorkbenchService({ cwd: root });
+  expect((await summary())?.instruments).toEqual(expected);
+});
 function skillDependencies() {
   const dependencies = createDefaultSessionDependencies({ cwd: root });
   return { ...dependencies,
