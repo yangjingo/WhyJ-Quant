@@ -147,6 +147,13 @@ export function Overview({ snapshot, portfolio, error, onRefresh, onClose, expan
   const busy = snapshot?.status === "fetching";
   const title = t(research ? "研究画布" : "行情概览");
   const states = { idle: "尚未刷新", fetching: "正在刷新", success: "刷新完成", partial: "部分可用，请核对日期", unavailable: "暂无可用数据，请重试或检查数据源", timeout: "刷新超时，已有数据保留", error: "刷新失败，已有数据保留" };
+  const provider = snapshot?.source.provider ?? t("等待数据源返回");
+  const updated = t(displayMarketTime(snapshot?.refreshedAt ?? ""));
+  const interval = snapshot?.pollIntervalMs;
+  const cadence = interval === undefined ? undefined : interval > 0 ? t("约 {0} 秒", [interval / 1000]) : t("已暂停");
+  const cadenceLabel = interval === undefined ? undefined : interval > 0 ? t("自动刷新 · 约 {0} 秒", [interval / 1000]) : t("自动刷新已暂停");
+  const count = snapshot ? t("{0}/{1} 可用", [snapshot.source.available, snapshot.source.total]) : "";
+  const stateLabel = error ? t(error) : t(states[status]);
   return <aside id="overview" ref={elementRef} hidden={hidden} className="overview" data-market-colors={snapshot?.colorScheme ?? "red-up"} aria-label={title}>
     <div className="section-label overview-heading">
       <div className="overview-heading-title">
@@ -164,11 +171,24 @@ export function Overview({ snapshot, portfolio, error, onRefresh, onClose, expan
       {research ?? <div className="overview-grid">
         <div className="overview-market">
           <div className="refresh" data-state={status}>
-            <span>{t("最近拉取：")}{t(displayMarketTime(snapshot?.refreshedAt ?? ""))}</span>
-            <small>{snapshot?.source.provider ?? t("等待数据源返回")}</small>
-            {snapshot?.pollIntervalMs !== undefined && <small className="auto-refresh">{snapshot.pollIntervalMs > 0 ? t("自动刷新 · 约 {0} 秒", [snapshot.pollIntervalMs / 1000]) : t("自动刷新已暂停")}</small>}
-            <span role="status">{error ? t(error) : t(states[status])}{snapshot ? t(" · {0}/{1} 可用", [snapshot.source.available, snapshot.source.total]) : ""}</span>
-            {onRefresh && snapshot?.retryable && <button type="button" className="text-action overview-retry" disabled={busy} onClick={() => onRefresh(true)}>{t("重试失败项")}</button>}
+            <div className="market-facts">
+              <span className="market-fact" title={t("行情来源：{0}", [provider])}>
+                <Icon name="database" /><span className="sr-only">{t("行情来源：{0}", [provider])}</span><span aria-hidden="true">{provider}</span>
+              </span>
+              <span className="market-fact market-updated" title={t("最近拉取：") + updated}>
+                <Icon name="clock" /><span className="sr-only">{t("最近拉取：")}</span>{updated}
+              </span>
+              {cadenceLabel && <span className="market-fact auto-refresh" title={cadenceLabel}>
+                <Icon name="refresh-cw" /><span className="sr-only">{cadenceLabel}</span><span aria-hidden="true">{cadence}</span>
+              </span>}
+            </div>
+            <div className="market-status">
+              <span role="status">
+                <Icon name={status === "success" ? "check" : status === "idle" ? "clock" : status === "fetching" ? "activity" : "circle-alert"} />
+                <span>{status === "success" && count ? count : [stateLabel, count].filter(Boolean).join(" · ")}</span>
+              </span>
+              {onRefresh && snapshot?.retryable && <button type="button" className="text-action overview-retry" disabled={busy} onClick={() => onRefresh(true)}>{t("重试失败项")}</button>}
+            </div>
           </div>
           {!rows.length ? <p className="overview-empty">{busy ? t("正在获取行情…") : status === "error" || status === "timeout" || status === "unavailable" ? t("行情暂不可用，请重试") : t("尚无行情数据")}</p>
             : <Suspense fallback={<p className="overview-empty" role="status">{t("行情卡片加载中…")}</p>}><MarketOverviewCards rows={rows} portfolio={portfolio} /></Suspense>}

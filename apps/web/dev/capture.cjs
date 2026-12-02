@@ -46,6 +46,10 @@ async (page, fixture, disconnected) => {
     check(split.width >= 400 && split.width <= 420 && split.right === split.workspaceRight && split.aligned && !split.sideBySide && split.overflow === 0, 'Canvas split sizing and alignment');
     check(await canvasIcons(), 'Canvas icon size, stroke and accessible tooltips');
     await capture('01-desktop');
+    await page.keyboard.press('Tab');
+    await button('查看复核记录 ↗').focus();
+    check(await button('查看复核记录 ↗').evaluate(el => getComputedStyle(el, '::after').content.includes(el.getAttribute('aria-label'))), 'Canvas review keyboard tooltip');
+    await capture('canvas-review-keyboard-zh');
 
     await button('界面设置').click();
     await settings.waitFor();
@@ -101,7 +105,7 @@ async (page, fixture, disconnected) => {
     const narrow = await canvasLayout();
     check(narrow.width === narrow.workspaceWidth && narrow.aligned && !narrow.sideBySide && narrow.overflow === 0, 'Canvas narrow sizing and alignment');
     await capture('04-expanded-overview-narrow');
-    await button('返回对话').click();
+    await button('返回对话').press('Enter');
     check(await input.inputValue() === drafts[1], 'Returning from Overview lost the draft');
     await overview.waitFor({ state: 'hidden' });
     await button('行情概览').click();

@@ -264,10 +264,9 @@ summary { cursor: pointer; min-height: 36px; display: list-item; align-content: 
 @keyframes session-status-pulse { 50% { opacity: .45; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation: none !important; transition: none !important; } }
 .markdown-body pre.legacy-answer { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; font-family: Mono, Consolas, "Microsoft YaHei", sans-serif; line-height: 1.75; background: transparent; border: 0; padding: 0; font-size: inherit; }
-.quote-meta { margin: 0 0 8px; font-size: 12px; line-height: 1.55; color: var(--muted); overflow-wrap: anywhere; }
 .quote-item[data-quote-tooltip] { position: relative; }
 .quote-item[data-quote-tooltip] .quote-row { min-height: 32px; outline-offset: -2px; }
-.quote-item[data-quote-tooltip] .quote-meta { position: absolute; inset: auto 0 100%; z-index: 1; visibility: hidden; margin: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); color: var(--text); }
+.quote-item[data-quote-tooltip] .quote-meta { position: absolute; inset: 100% 0 auto; z-index: 1; visibility: hidden; pointer-events: none; margin: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); color: var(--text); font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; }
 .quote-item[data-quote-tooltip]:has(.quote-row:focus-visible) .quote-meta { visibility: visible; }
 @media (hover: hover) {
   .quote-item[data-quote-tooltip]:hover .quote-meta { visibility: visible; }
@@ -297,15 +296,20 @@ summary { cursor: pointer; min-height: 36px; display: list-item; align-content: 
 .overview-heading-title h2 { margin: 0; color: var(--cream); font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
 .overview-heading-actions { flex: none; margin-inline-end: -10px; }
 .overview-heading .overview-back-action { margin-inline-start: -10px; }
-.overview-heading .icon-button { position: relative; }
-.overview-heading .icon-button:focus-visible:not(:hover)::after { content: attr(aria-label); position: absolute; inset-block-start: 100%; inset-inline-end: 0; z-index: 2; width: max-content; max-width: 190px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); color: var(--cream); font-size: 12px; text-align: start; pointer-events: none; }
+:is(.overview-heading, .thesis-heading) .icon-button { position: relative; }
+:is(.overview-heading, .thesis-heading) .icon-button:focus-visible:not(:hover)::after { content: attr(aria-label); position: absolute; inset-block-start: 100%; inset-inline-end: 0; z-index: 2; width: max-content; max-width: 190px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); color: var(--cream); font-size: 12px; text-align: start; pointer-events: none; }
 .overview-heading .overview-back-action:focus-visible:not(:hover)::after { inset-inline: 0 auto; }
 .overview-content { min-width: 0; padding: 14px var(--overview-inset) 18px; }
 .overview-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .overview-market, .overview-evidence { min-width: 0; }
 .overview-evidence .thesis-dashboard { margin: 0; padding: 14px 0 0; border-block-start: 1px solid var(--line); border-block-end: 0; }
-.refresh { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
-.refresh [role="status"] { flex-basis: 100%; color: var(--text); }
+.refresh { display: grid; gap: 6px; padding-bottom: 12px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.market-facts, .market-status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.market-fact, .market-status [role="status"] { display: inline-flex; min-width: 0; align-items: baseline; gap: 5px; }
+.market-fact > .ui-icon, .market-status .ui-icon { align-self: center; }
+.market-updated, .auto-refresh { font-variant-numeric: tabular-nums; }
+.market-status [role="status"] { color: var(--text); }
+.refresh[data-state=success] .market-status .ui-icon { color: var(--cream); }
 .refresh:is([data-state=error], [data-state=timeout], [data-state=unavailable]) [role="status"] { color: var(--red); }
 .overview-retry.text-action { padding-inline: 0; min-height: 32px; text-align: start; }
 .overview-empty { margin: 0; padding: 18px 0; color: var(--muted); font-size: 13px; }
@@ -403,7 +407,9 @@ summary { cursor: pointer; min-height: 36px; display: list-item; align-content: 
 
 .thesis-dashboard { border-bottom: 1px solid var(--line); padding: 14px 0; margin-bottom: 16px; }
 .thesis-heading, .thesis-actions, .thesis-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-.thesis-heading { justify-content: space-between; }
+.thesis-heading { justify-content: space-between; flex-wrap: nowrap; }
+.thesis-heading h3 { margin: 0; color: var(--cream); font-size: 13px; font-weight: 500; }
+.thesis-dashboard .thesis-summary { margin: 0; color: var(--muted); }
 .thesis-dashboard p { font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
 .thesis-dialog { width: min(820px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 0; }
 .thesis-dialog .modal-header { padding: 18px 24px; }
