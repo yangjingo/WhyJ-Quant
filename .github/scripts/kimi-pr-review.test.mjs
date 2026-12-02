@@ -70,7 +70,9 @@ test('reviews only complete file diffs that fit and identifies omitted files', a
     ...credentials,
     fetchResponse: async (_url, request) => {
       requests++;
-      const text = JSON.parse(request.body).messages[0].content.split('\nBEGIN DIFF\n')[1].split('\nEND DIFF')[0];
+      const message = JSON.parse(request.body).messages[0].content;
+      assert.match(message, /partial diff.*do not assume omitted files are unchanged/);
+      const text = message.split('\nBEGIN DIFF\n')[1].split('\nEND DIFF')[0];
       assert.equal(text, first + last);
       assert.ok(Buffer.byteLength(text) <= 48 * 1024);
       return stream(frame('kimi-k3.1-pro', { content: 'No actionable findings in the supplied diff.' }, 'stop'));

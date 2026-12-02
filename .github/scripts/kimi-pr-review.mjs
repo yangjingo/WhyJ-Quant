@@ -62,6 +62,9 @@ export async function reviewDiff(diff, { baseUrl, apiKey, fetchResponse = fetch 
   if (coverage.kind === 'skipped') return { coverage };
   if (!baseUrl || !apiKey) throw new Error('The Kimi review Secrets are missing.');
 
+  const scope = coverage.kind === 'partial'
+    ? ' This is a partial diff. Base findings on the supplied file sections and do not assume omitted files are unchanged.'
+    : '';
   const url = completionUrl(baseUrl);
   const started = Date.now();
   let response;
@@ -77,7 +80,7 @@ export async function reviewDiff(diff, { baseUrl, apiKey, fetchResponse = fetch 
         max_tokens: 768,
         thinking: { type: 'disabled' },
         stop: ['\nEND_KIMI_REVIEW'],
-        messages: [{ role: 'user', content: prompt + '\n\nBEGIN DIFF\n' + text + '\nEND DIFF\n\nReturn only the brief review now.' }]
+        messages: [{ role: 'user', content: prompt + scope + '\n\nBEGIN DIFF\n' + text + '\nEND DIFF\n\nReturn only the brief review now.' }]
       })
     });
   } catch {
