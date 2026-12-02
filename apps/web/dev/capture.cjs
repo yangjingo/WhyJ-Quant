@@ -17,13 +17,39 @@ async (page, fixture, disconnected) => {
   const sessions = page.locator('#projectSwitch');
   const settings = page.locator('dialog.settings-dialog');
   const overview = page.locator('#overview');
+  const canvasLayout = () => overview.evaluate(panel => {
+    const box = node => node.getBoundingClientRect();
+    const title = box(panel.querySelector('.overview-heading-title h2'));
+    const market = box(panel.querySelector('.overview-market'));
+    const evidence = box(panel.querySelector('.overview-evidence'));
+    const workspace = box(panel.parentElement);
+    return {
+      width: box(panel).width, workspaceWidth: workspace.width, right: box(panel).right, workspaceRight: workspace.right,
+      aligned: Math.abs(title.left - market.left) < 1, sideBySide: evidence.left > market.right,
+      overflow: panel.scrollWidth - panel.clientWidth,
+    };
+  });
+  const canvasIcons = () => overview.locator('.overview-heading-actions .icon-button').evaluateAll(buttons => buttons.length === 3 && buttons.every(button => {
+    const icon = button.querySelector('.ui-icon');
+    return button.title === button.getAttribute('aria-label')
+      && button.offsetWidth === 44 && button.offsetHeight === 44
+      && icon.clientWidth === 14 && icon.clientHeight === 14
+      && getComputedStyle(icon).strokeWidth === '1px';
+  }));
   const drafts = ['Draft in first session', 'Draft in second session'];
   try {
     await page.setViewportSize({ width: 1440, height: 960 });
     await page.goto(fixture.origin);
     await page.locator('#input:enabled').waitFor();
     await page.locator('#overview .quote-row').first().waitFor();
+    const split = await canvasLayout();
+    check(split.width >= 400 && split.width <= 420 && split.right === split.workspaceRight && split.aligned && !split.sideBySide && split.overflow === 0, 'Canvas split sizing and alignment');
+    check(await canvasIcons(), 'Canvas icon size, stroke and accessible tooltips');
     await capture('01-desktop');
+    await page.keyboard.press('Tab');
+    await button('查看复核记录 ↗').focus();
+    check(await button('查看复核记录 ↗').evaluate(el => getComputedStyle(el, '::after').content.includes(el.getAttribute('aria-label'))), 'Canvas review keyboard tooltip');
+    await capture('canvas-review-keyboard-zh');
 
     await button('界面设置').click();
     await settings.waitFor();
@@ -63,13 +89,23 @@ async (page, fixture, disconnected) => {
     await page.waitForFunction(draft => document.querySelector('#input')?.value === draft, drafts[1]);
     await button('收起会话').click();
 
+    await page.keyboard.press('Tab');
     await button('展开概览').focus();
+    const canvasFocus = await button('展开概览').evaluate(element => ({
+      glyph: getComputedStyle(element.querySelector('.ui-icon')).color,
+      tooltip: getComputedStyle(element, '::after').content,
+    }));
+    check(canvasFocus.glyph === 'rgb(255, 243, 196)' && canvasFocus.tooltip.includes('展开概览'), 'Canvas keyboard focus and tooltip');
     await page.keyboard.press('Enter');
     check(await button('返回对话').evaluate(el => el === document.activeElement), 'Overview expansion lost focus');
+    const expanded = await canvasLayout();
+    check(expanded.width === expanded.workspaceWidth && expanded.aligned && expanded.sideBySide && expanded.overflow === 0, 'Canvas expanded sizing and columns');
     await capture('03-expanded-overview');
     await page.setViewportSize({ width: 390, height: 480 });
+    const narrow = await canvasLayout();
+    check(narrow.width === narrow.workspaceWidth && narrow.aligned && !narrow.sideBySide && narrow.overflow === 0, 'Canvas narrow sizing and alignment');
     await capture('04-expanded-overview-narrow');
-    await button('返回对话').click();
+    await button('返回对话').press('Enter');
     check(await input.inputValue() === drafts[1], 'Returning from Overview lost the draft');
     await overview.waitFor({ state: 'hidden' });
     await button('行情概览').click();
@@ -78,10 +114,10 @@ async (page, fixture, disconnected) => {
     await capture('05-narrow-overview');
     await button('行情概览').click();
     await input.press('Enter');
-    await button('停止生成').waitFor();
+    const stop = button('停止生成').and(page.locator('#send:enabled'));
+    await stop.waitFor();
     await input.fill('Keep this draft while running');
     await input.press('Enter');
-    const stop = button('停止生成');
     check(await stop.isVisible(), 'Enter cancelled the active run');
     await stop.hover();
     const stopStyle = await stop.evaluate(element => {

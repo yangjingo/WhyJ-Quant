@@ -62,9 +62,10 @@ export function Workbench({ client }: { client: WorkbenchClient }) {
 
   const openSettings = (page: DialogPage, portfolio = false, version = false) => { setResearch(null); setFocusPortfolio(portfolio); setFocusVersion(version); setDialog(page); };
   const openResearch = (page: ResearchPage) => { setDialog(null); setResearch(page); };
+  const focusOverviewAction = (selector: string) => overviewElement.current?.querySelector<HTMLButtonElement>(selector)?.focus({ preventScroll: true });
   const focusInput = () => requestAnimationFrame(() => {
-    const expandedControl = document.querySelector<HTMLElement>(".overview-expanded #overview .overview-heading-actions .text-action");
-    (expandedControl ?? document.getElementById("input"))?.focus();
+    const expandedControl = document.querySelector<HTMLElement>(".overview-expanded #overview .overview-size-action");
+    (expandedControl ?? document.getElementById("input"))?.focus({ preventScroll: true });
   });
   const closeSidebar = () => { setSidebar(false); document.getElementById("projectSwitch")?.focus(); };
   const closePriceDetails = (restoreFocus = true) => {
@@ -85,7 +86,23 @@ export function Workbench({ client }: { client: WorkbenchClient }) {
     setSidebar(false);
     setOverview(true);
     if (window.innerWidth <= 760) setOverviewExpanded(true);
-    requestAnimationFrame(() => { if (overviewElement.current) overviewElement.current.scrollTop = 0; overviewElement.current?.focus(); });
+    requestAnimationFrame(() => {
+      if (overviewElement.current) overviewElement.current.scrollTop = 0;
+      focusOverviewAction(".overview-back-action");
+    });
+  };
+  const returnToMarket = () => {
+    setCanvasSelection(null);
+    requestAnimationFrame(() => {
+      if (overviewElement.current) overviewElement.current.scrollTop = 0;
+      focusOverviewAction(".overview-size-action");
+    });
+  };
+  const closeOverview = () => {
+    if (overviewExpanded) restoreOverviewScroll.current = true;
+    setOverviewExpanded(false);
+    setOverview(false);
+    requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(".topbar [aria-controls=overview]")?.focus({ preventScroll: true }));
   };
   const renderMarketCard = (turn: Turn, activity: ToolActivity, pane: "session" | "canvas") => {
     const card = activity.marketCard;
@@ -99,7 +116,7 @@ export function Workbench({ client }: { client: WorkbenchClient }) {
           {"rows" in card && <IconButton className="research-expand-action" name="maximize-2" label={t("展开行情")} onClick={event => setExpandedPrice({ sessionId: selected, turnId: turn.id, activityId: activity.id, trigger: event.currentTarget })} />}
           <IconButton name="panel-right-open" label={t("在 Canvas 打开")} controls="overview" onClick={() => openCard(turn.id, activity.id)} />
         </div>
-        : <button type="button" className="text-action" onClick={() => { setCanvasSelection(null); requestAnimationFrame(() => overviewElement.current?.focus()); }}>{t("返回行情概览")}</button>} />
+        : undefined} />
     </Suspense>;
   };
   useLayoutEffect(() => {
@@ -167,7 +184,7 @@ export function Workbench({ client }: { client: WorkbenchClient }) {
           </>} />}
         {!snapshot && view.phase !== "loading" && <div className="empty-state research-welcome"><span className="eyebrow">{t("研究工作台")}</span><h2>{view.sessions.length ? t("这条会话暂时无法打开") : t("连接工作区后开始研究")}</h2><p>{view.sessions.length ? t("请切换其他会话或新建研究，原记录会保留。") : t("当前没有可打开的会话。请检查连接或新建研究。")}</p><div className="welcome-actions"><button className="action" onClick={() => client.mode !== "disconnected" ? void store.create().then(focusInput) : openSettings("reading", false, true)}>{client.mode !== "disconnected" ? t("新建研究") : t("了解当前连接方式")}</button><button className="text-action" onClick={() => void store.load()}>{t("重试连接")}</button></div></div>}
       </main>
-      <Overview elementRef={overviewElement} hidden={!overview} snapshot={view.market ?? snapshot?.market ?? null} error={view.marketError} onRefresh={client.refreshMarket ? failedOnly => void store.refreshMarket(failedOnly) : undefined} portfolio={view.preferences.portfolio} research={canvasTurn && canvasActivity ? renderMarketCard(canvasTurn, canvasActivity, "canvas") : undefined} expanded={overviewExpanded} onExpand={() => { setSidebar(false); if (overviewExpanded) restoreOverviewScroll.current = true; else collapsedOverviewScroll.current = overviewElement.current?.scrollTop ?? 0; if (overviewExpanded && window.innerWidth <= 760) setOverview(false); setOverviewExpanded(!overviewExpanded); if (overviewExpanded && window.innerWidth <= 760) focusInput(); }} onClose={() => { if (overviewExpanded) restoreOverviewScroll.current = true; setOverviewExpanded(false); setOverview(false); focusInput(); }}>
+      <Overview elementRef={overviewElement} hidden={!overview} snapshot={view.market ?? snapshot?.market ?? null} error={view.marketError} onRefresh={client.refreshMarket ? failedOnly => void store.refreshMarket(failedOnly) : undefined} portfolio={view.preferences.portfolio} research={canvasTurn && canvasActivity ? renderMarketCard(canvasTurn, canvasActivity, "canvas") : undefined} onBackToMarket={returnToMarket} expanded={overviewExpanded} onExpand={() => { setSidebar(false); if (overviewExpanded) restoreOverviewScroll.current = true; else collapsedOverviewScroll.current = overviewElement.current?.scrollTop ?? 0; if (overviewExpanded && window.innerWidth <= 760) setOverview(false); setOverviewExpanded(!overviewExpanded); if (overviewExpanded && window.innerWidth <= 760) focusInput(); }} onClose={closeOverview}>
         {snapshot && client.readThesis && client.establishThesis && client.saveThesisReview && <ThesisDashboard key={selected} client={client} snapshot={snapshot} portfolio={view.preferences.portfolio} refresh={() => store.select(selected)} onReport={artifact => { setReport({ sessionId: selected, artifact }); setResearch(null); }} />}
       </Overview>
       {reportOpen && snapshot && <Suspense fallback={<p role="status">{t("正在打开报告视图…")}</p>}><ReportView key={report.artifact.id + report.artifact.sha256} client={client}

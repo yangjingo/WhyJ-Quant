@@ -5,7 +5,7 @@ import type { ArtifactSummary, SessionSnapshot, WorkbenchClient } from "../clien
 import type { ThesisBaselineRequest, ThesisReviewRequest, ThesisView } from "../../../../src/types/thesis-workbench";
 import type { ThesisReviewInput } from "../../../../src/types/thesis-review";
 import { HOST_MAX_REQUEST_BYTES } from "../../../../src/types/workbench-host";
-import { Dialog } from "./UI";
+import { Dialog, IconButton } from "./UI";
 import { ThesisTsp, type SelectedTsp } from "./ThesisTsp";
 import { ThesisSources, type SelectedSources } from "./ThesisSources";
 
@@ -139,14 +139,18 @@ export function ThesisDashboard({ client, snapshot, portfolio, refresh, onReport
     <label>{t("复权口径")}<select name="adjustment" defaultValue={baseline?.assumption.metric.adjustment ?? "none"}><option value="none">{t("不复权 / 不适用")}</option><option value="forward">{t("前复权")}</option><option value="backward">{t("后复权")}</option></select></label>
   </>;
   const status = <>{loading && <p role="status">{t("正在核验固定记录…")}</p>}{loadError && <p role="alert">{loadError} <button className="text-action" onClick={() => setRetry(value => value + 1)}>{t("重新读取记录")}</button></p>}</>;
+  const summary = [
+    reviews.length ? t("{0} 条复核", [reviews.length]) : "",
+    bases.length ? t("{0} 条基线", [bases.length]) : "",
+    pending ? t("{0} 条待处理", [pending]) : "",
+  ].filter(Boolean).join(" · ");
   return <section className="thesis-dashboard" aria-label={t("事件与假设复核")}>
-    <div className="thesis-heading"><strong>{t("事件与假设")}</strong><button className="text-action" onClick={() => open("list")}>{t("查看复核记录 ↗")}</button></div>
-    <p>{pending ? t("{0} 条待处理", [pending]) : reviews.length ? t("已核验记录暂无待处理项") : t("尚无事件复核")} · {bases.length}{t(" 条基线")}</p>{status}
-    <p className="supporting">{t("人工登记并保留固定版本；价格变化与假设变化分开判断。")}</p>
+    <div className="thesis-heading"><h3>{t("复核记录")}</h3><IconButton name="file-text" label={t("查看复核记录 ↗")} onClick={() => open("list")} /></div>
+    {(summary || (!loading && !loadError)) && <p className="thesis-summary">{summary || t("暂无记录")}</p>}{status}
     {page && createPortal(<Dialog title={t("事件与假设复核")} className="thesis-dialog" onClose={() => { if (!working) setPage(null); }}>
       <nav className="thesis-tabs" aria-label={t("复核操作")}><button className="action" disabled={working} aria-pressed={page === "list"} onClick={() => open("list")}>{t("固定记录")}</button><button className="action" disabled={working || !artifacts.length} aria-pressed={page === "baseline"} onClick={() => open("baseline")}>{t("设立假设基线")}</button><button className="action" disabled={working || !bases.length} aria-pressed={page === "review"} onClick={() => open("review")}>{t("登记事件复核")}</button></nav>
       <div className="thesis-content">{status}
-        {page === "list" ? <>{!views.length && !loading && <p className="empty-state">{t("尚无可核验的基线或复核。先保存一份研究报告，再明确设立假设基线。")}</p>}
+        {page === "list" ? <><p className="supporting">{t("人工登记并保留固定版本；价格变化与假设变化分开判断。")}</p>{!views.length && !loading && <p className="empty-state">{t("尚无可核验的基线或复核。先保存一份研究报告，再明确设立假设基线。")}</p>}
           {[...views].reverse().map(item => <article className="thesis-record" key={item.artifact.id}>
             <p className="eyebrow">{item.kind === "baseline" ? t("人工基线") : t(outcomes[item.result.outcome])}</p><h3>{item.artifact.title}</h3>
             <p>{item.kind === "baseline" ? item.assumption.statement : item.result.input.event.summary}</p>

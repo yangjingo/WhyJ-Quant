@@ -42,14 +42,17 @@ test("overview distinguishes refresh time, trading date, stale values and retry"
 });
 test("expanded overview keeps empty, loading and error states distinct", () => {
   const render = (snapshot: MarketSnapshot | null, error?: string) => renderToStaticMarkup(
-    <Overview snapshot={snapshot} error={error} portfolio="" onClose={() => {}} expanded onExpand={() => {}} />,
+    <Overview snapshot={snapshot} error={error} portfolio="" onRefresh={() => {}} onClose={() => {}} expanded onExpand={() => {}} />,
   );
   expect(render(null)).toContain("尚无行情数据");
-  expect(render({ ...market, quotes: [], status: "fetching" })).toContain("正在获取行情");
+  const loading = render({ ...market, quotes: [], status: "fetching" });
+  expect(loading).toContain("正在获取行情");
+  expect(loading).toMatch(/aria-label="刷新行情"[^>]*disabled=""[^>]*><svg[^>]*><use href="assets\/lucide\.svg#refresh-cw"/);
   const failed = render({ ...market, quotes: [], status: "error" }, "行情连接失败");
   expect(failed).toContain("行情连接失败");
   expect(failed).toContain("行情暂不可用，请重试");
   expect(failed).toContain("返回对话");
+  expect(failed).toContain('aria-label="返回对话" title="返回对话"');
 });
 test("workspace market events update ended sessions and reject foreign workspaces and late RPC", async () => {
   const base = createDemoClient(); let emit!: (event: WorkbenchEvent) => void; let resolve!: (m: MarketSnapshot) => void;
