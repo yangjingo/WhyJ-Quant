@@ -158,7 +158,7 @@ export function Overview({ snapshot, portfolio, error, onRefresh, onClose, expan
     <div className="section-label overview-heading">
       <div className="overview-heading-title">
         {research && onBackToMarket && <IconButton name="arrow-left" className="overview-back-action" label={t("返回行情概览")} onClick={onBackToMarket} />}
-        <h2>{title}</h2>
+        <h2 title={research ? undefined : title}>{research ? title : <><Icon name="chart-no-axes-combined" /><span className="sr-only">{title}</span></>}</h2>
       </div>
       <div className="overview-heading-actions">
         {!research && onRefresh && <IconButton name="refresh-cw" label={t("刷新行情")} disabled={busy} onClick={() => onRefresh(false)} />}
