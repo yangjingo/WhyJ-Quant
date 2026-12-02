@@ -123,6 +123,25 @@ export async function captureSessionLanguages(browser, origin, output) {
     await page.getByLabel("Language", { exact: true }).waitFor();
     await page.keyboard.press("Escape");
     await screenshot("session-en-empty");
+    const watchItem = page.locator("#overview [data-quote-tooltip]").first();
+    const watchRow = watchItem.locator(".quote-row");
+    const watchDetail = watchItem.locator(".quote-meta");
+    await watchRow.waitFor();
+    assert.equal(await watchDetail.isVisible(), false);
+    assert.equal(await watchRow.getAttribute("aria-describedby"), await watchDetail.getAttribute("id"));
+    const watchHeight = await watchItem.evaluate(item => item.offsetHeight);
+    await watchRow.hover();
+    await watchDetail.waitFor({ state: "visible" });
+    assert.match(await watchDetail.innerText(), /Data date/);
+    assert.equal(await watchItem.evaluate(item => item.offsetHeight), watchHeight);
+    await screenshot("canvas-watchlist-hover");
+    await page.mouse.move(24, 16);
+    await watchDetail.waitFor({ state: "hidden" });
+    await page.keyboard.press("Tab");
+    await watchRow.focus();
+    await watchDetail.waitFor({ state: "visible" });
+    await page.keyboard.press("Tab");
+    await watchDetail.waitFor({ state: "hidden" });
     const question = "验收长回复 · Keep this question as written";
     await input.fill(question);
     await page.getByRole("button", exact("Send question")).click();
@@ -258,7 +277,7 @@ export async function captureSessionLanguages(browser, origin, output) {
       await detail.getByRole("button", exact(englishDetails.collapse)).click();
     }
     assert.deepEqual(errors, []);
-    return { defaultLanguage: "en", switched: ["zh-CN", "en"], sessionAndDraftPreserved: true, readingPositionPreserved: true, chartModePreserved: true, savedLanguagePersisted: true, workspaceOnly: true, singleClickExpand: true, expandedDateRanges: [20, 60], externalControlsUsable: true, creamAccent: true, glyphFocus: true, englishLabelLeak: false };
+    return { defaultLanguage: "en", switched: ["zh-CN", "en"], sessionAndDraftPreserved: true, readingPositionPreserved: true, chartModePreserved: true, savedLanguagePersisted: true, workspaceOnly: true, singleClickExpand: true, expandedDateRanges: [20, 60], externalControlsUsable: true, creamAccent: true, glyphFocus: true, quoteDetailsOnDemand: true, englishLabelLeak: false };
   } finally {
     await context.close();
   }

@@ -40,9 +40,11 @@ async (page, output = 'output/playwright/thesis-tsp') => {
   await page.locator('.thesis-success').waitFor(); await page.getByRole('button',{name:'打开已保存报告',exact:true}).click();
   await page.getByRole('status').filter({hasText:'隔离交互预览'}).waitFor();
   const inner=page.frameLocator('iframe[title="隔离交互报告"]').frameLocator('iframe[title="报告正文"]');
+  const chart=inner.getByRole('region',{name:'日K K线图'});
+  await chart.waitFor();
   const text=await inner.locator('body').innerText();
   if(!text.includes('价格观察') || !text.includes(capture.artifact.sha256) || !text.includes('成交量单位 手')) throw new Error('Missing fixed source semantics');
-  await inner.getByRole('region',{name:'日K K线图'}).scrollIntoViewIfNeeded();
+  await chart.scrollIntoViewIfNeeded();
   if (!await inner.locator('canvas').count()) throw new Error('Missing saved TSP chart');
   await page.screenshot({path:output+'/04-price-review.png'});
   await page.getByRole('button',{name:'返回研究工作区',exact:true}).click();

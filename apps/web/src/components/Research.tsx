@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MarketSnapshot, SessionSnapshot, Turn } from "../client/contract";
 import { useText } from "../i18n";
-import { IconButton } from "./UI";
+import { Icon, IconButton } from "./UI";
 import { confidenceLabels } from "../presentation";
 import { RunStatus, elapsedLabel } from "./RunStatus";
 import { ToolHistory } from "./ToolHistory";
@@ -136,25 +136,49 @@ export function Transcript({ snapshot, positions, onEvidence, onReport, onSugges
   </div>{copyStatus && <span className="copy-feedback" role="status">{t(copyStatus)}</span>}{away && <IconButton className="jump-latest" name="arrow-down" label={t("回到底部")} onClick={jumpToLatest} />}</>;
 }
 
-export function Overview({ snapshot, portfolio, error, onRefresh, onClose, expanded, onExpand, hidden, elementRef, children, research }: {
+export function Overview({ snapshot, portfolio, error, onRefresh, onClose, expanded, onExpand, hidden, elementRef, children, research, onBackToMarket }: {
   snapshot: MarketSnapshot | null; portfolio: string; error?: string | null; onRefresh?(failedOnly: boolean): void; onClose(): void;
   expanded: boolean; onExpand(): void; hidden?: boolean; elementRef?: React.Ref<HTMLElement>; children?: React.ReactNode; research?: React.ReactNode;
+  onBackToMarket?(): void;
 }) {
   const t = useText();
   const rows = snapshot?.quotes ?? [];
+  const status = error ? "error" : (snapshot?.status ?? "idle");
   const busy = snapshot?.status === "fetching";
+  const title = t(research ? "研究画布" : "行情概览");
   const states = { idle: "尚未刷新", fetching: "正在刷新", success: "刷新完成", partial: "部分可用，请核对日期", unavailable: "暂无可用数据，请重试或检查数据源", timeout: "刷新超时，已有数据保留", error: "刷新失败，已有数据保留" };
-  return <aside id="overview" ref={elementRef} hidden={hidden} className="overview" data-market-colors={snapshot?.colorScheme ?? "red-up"} aria-label={t(research ? "研究画布" : "行情概览")} tabIndex={0}><div className="section-label"><strong>{t(research ? "研究画布" : "行情概览")}</strong><div className="overview-heading-actions"><button className="text-action" onClick={onExpand}>{expanded ? t("返回对话") : t("展开概览")}</button><IconButton name="x" label={t("收起概览")} onClick={onClose} /></div></div>
-    {research ?? <>
-    {children}
-    <div className="refresh"><span>{t("最近拉取：")}{t(displayMarketTime(snapshot?.refreshedAt ?? ""))}</span><small>{snapshot?.source.provider ?? t("等待数据源返回")}</small>
-      {snapshot?.pollIntervalMs !== undefined && <small className="auto-refresh">{snapshot.pollIntervalMs > 0 ? t("自动刷新 · 约 {0} 秒", [snapshot.pollIntervalMs / 1000]) : t("自动刷新已暂停")}</small>}
-      <span role="status">{error ? t(error) : t(states[snapshot?.status ?? "idle"])}{snapshot ? t(" · {0}/{1} 可用", [snapshot.source.available, snapshot.source.total]) : ""}</span>
-      {onRefresh && <div className="overview-actions"><button className="text-action" disabled={busy} onClick={() => onRefresh(false)}>{t("刷新行情")}</button>{snapshot?.retryable && <button className="text-action" disabled={busy} onClick={() => onRefresh(true)}>{t("重试失败项")}</button>}</div>}
+  return <aside id="overview" ref={elementRef} hidden={hidden} className="overview" data-market-colors={snapshot?.colorScheme ?? "red-up"} aria-label={title}>
+    <div className="section-label overview-heading">
+      <div className="overview-heading-title">
+        {research && onBackToMarket && <IconButton name="arrow-left" className="overview-back-action" label={t("返回行情概览")} onClick={onBackToMarket} />}
+        <h2>{title}</h2>
+      </div>
+      <div className="overview-heading-actions">
+        {!research && onRefresh && <IconButton name="refresh-cw" label={t("刷新行情")} disabled={busy} onClick={() => onRefresh(false)} />}
+        <IconButton className="overview-size-action" name={expanded ? "minimize-2" : "maximize-2"}
+          label={t(expanded ? "返回对话" : research ? "展开画布" : "展开概览")} onClick={onExpand} />
+        <IconButton name="x" label={t(research ? "关闭画布" : "收起概览")} onClick={onClose} />
+      </div>
     </div>
-    <p className="quote-note">{t("报价按源时间展示，可能延迟；历史日线回退单独标记。拉取时间不等于行情时间。")}</p>
-    {!rows.length ? <p className="empty-state">{busy ? t("正在获取行情…") : error ? t("行情暂不可用，请重试") : t("尚无行情数据")}</p>
-      : <Suspense fallback={<p className="supporting" role="status">{t("行情卡片加载中…")}</p>}><MarketOverviewCards rows={rows} portfolio={portfolio} /></Suspense>}
-    </>}
+    <div className="overview-content">
+      {research ?? <div className="overview-grid">
+        <div className="overview-market">
+          <div className="refresh" data-state={status}>
+            <span>{t("最近拉取：")}{t(displayMarketTime(snapshot?.refreshedAt ?? ""))}</span>
+            <small>{snapshot?.source.provider ?? t("等待数据源返回")}</small>
+            {snapshot?.pollIntervalMs !== undefined && <small className="auto-refresh">{snapshot.pollIntervalMs > 0 ? t("自动刷新 · 约 {0} 秒", [snapshot.pollIntervalMs / 1000]) : t("自动刷新已暂停")}</small>}
+            <span role="status">{error ? t(error) : t(states[status])}{snapshot ? t(" · {0}/{1} 可用", [snapshot.source.available, snapshot.source.total]) : ""}</span>
+            {onRefresh && snapshot?.retryable && <button type="button" className="text-action overview-retry" disabled={busy} onClick={() => onRefresh(true)}>{t("重试失败项")}</button>}
+          </div>
+          {!rows.length ? <p className="overview-empty">{busy ? t("正在获取行情…") : status === "error" || status === "timeout" || status === "unavailable" ? t("行情暂不可用，请重试") : t("尚无行情数据")}</p>
+            : <Suspense fallback={<p className="overview-empty" role="status">{t("行情卡片加载中…")}</p>}><MarketOverviewCards rows={rows} portfolio={portfolio} /></Suspense>}
+          <details className="overview-source-note">
+            <summary><Icon name="chevron-down" />{t("行情时间说明")}</summary>
+            <p>{t("报价按源时间展示，可能延迟；历史日线回退单独标记。拉取时间不等于行情时间。")}</p>
+          </details>
+        </div>
+        {children && <div className="overview-evidence">{children}</div>}
+      </div>}
+    </div>
   </aside>;
 }

@@ -1,4 +1,4 @@
-import { createContext, lazy, Suspense, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, lazy, Suspense, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { defineCatalog, type Spec } from "@json-render/core";
 import { defineRegistry, JSONUIProvider, Renderer } from "@json-render/react";
 import { schema } from "@json-render/react/schema";
@@ -170,11 +170,19 @@ function QuoteGroup({ title, portfolio, dataRef: group }: { title: string; portf
   const t = useText();
   const { groups } = useContext(Context);
   const rows = groups?.[group] ?? [];
+  const detailsId = useId();
+  const hoverDetails = group === "watchlist";
   const freshness = { available: "", "outside-window": "最近可用，超出请求窗口", unavailable: "无数据", refreshing: "刷新中 · 旧值", stale: "刷新失败 · 旧值" };
-  const body = <section className="quote-group"><h3>{title} <small>{rows.length}</small></h3>{rows.map(q => <div className="quote-item" key={q.code}>
-    <div className="quote-row"><small>{q.code}</small><span>{q.name}</span><strong className={q.change === null ? "" : q.change > 0 ? "up" : q.change < 0 ? "down" : ""}>{q.change === null ? "—" : (q.change > 0 ? "+" : "") + q.change.toFixed(2) + "%"}</strong></div>
-    <p className="quote-meta">{t(q.basis === "snapshot" ? "指数快照" : "历史日线")} {q.value === null ? "—" : q.value.toFixed(2)} · {t(q.basis === "snapshot" ? "相对前收涨跌" : "相邻日线涨跌，非当日快照")}<br />{t("数据日期 ")}{q.asOfDate ?? t("未提供")}{q.asOfTime ? " " + q.asOfTime : ""} · {q.provider ?? t("暂无来源")}{q.freshness && freshness[q.freshness] ? " · " + t(freshness[q.freshness]) : ""}</p>
-  </div>)}</section>;
+  const body = <section className="quote-group"><h3>{title} <small>{rows.length}</small></h3>{rows.map((q, index) => {
+    const description = hoverDetails ? `${detailsId}-${index}` : undefined;
+    return <div className="quote-item" key={q.code} data-quote-tooltip={hoverDetails || undefined}>
+      <div className="quote-row" tabIndex={hoverDetails ? 0 : undefined} aria-describedby={description}
+        onClick={hoverDetails ? event => event.currentTarget.focus({ preventScroll: true }) : undefined}>
+        <small>{q.code}</small><span>{q.name}</span><strong className={q.change === null ? "" : q.change > 0 ? "up" : q.change < 0 ? "down" : ""}>{q.change === null ? "—" : (q.change > 0 ? "+" : "") + q.change.toFixed(2) + "%"}</strong>
+      </div>
+      <p className="quote-meta" id={description} role={hoverDetails ? "tooltip" : undefined}>{t(q.basis === "snapshot" ? "指数快照" : "历史日线")} {q.value === null ? "—" : q.value.toFixed(2)} · {t(q.basis === "snapshot" ? "相对前收涨跌" : "相邻日线涨跌，非当日快照")}<br />{t("数据日期 ")}{q.asOfDate ?? t("未提供")}{q.asOfTime ? " " + q.asOfTime : ""} · {q.provider ?? t("暂无来源")}{q.freshness && freshness[q.freshness] ? " · " + t(freshness[q.freshness]) : ""}</p>
+    </div>;
+  })}</section>;
   return portfolio ? <details open><summary className="watch-heading">{portfolio}</summary>{body}</details> : body;
 }
 
