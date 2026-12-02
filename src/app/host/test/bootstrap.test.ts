@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { attachWorkspaceHost, connectWorkspaceHost, stopWorkspaceHost, type HostConnection } from "../../bootstrap.ts";
 import { createHostRuntimeStore, hostProcessState } from "../../../storage/index.ts";
 import { DEFAULT_SETTINGS } from "../../../types/config.ts";
-import type { SessionSnapshot, WorkspaceIdentity } from "../../../types/workbench.ts";
+import type { SessionSnapshot, WorkspaceIdentity, WorkspaceSummary } from "../../../types/workbench.ts";
 
 let root: string, previousHang: string | undefined, previousLeaseRoot: string | undefined;
 const connections: HostConnection[] = [];
@@ -107,16 +107,24 @@ test("registered entries prevent idle shutdown and detach never stops a shared H
 }, 15_000);
 
 test("a detached client leaves a real Quant run alive; explicit shutdown stops the next run without replay", async () => {
-  let requests = 0, finish: (() => void) | undefined;
+  let researchRequests = 0, titleRequests = 0, finish: (() => void) | undefined;
+  const title = "Synthetic shared Host example";
   const encoder = new TextEncoder();
   model = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
-    const payload = await request.json() as { model: string }; requests++;
+    const payload = await request.json() as { model: string; messages: { role: string; content: unknown }[] };
+    const chunk = (content: string, done: boolean) => "data: " + JSON.stringify({ id: "host-fixture", object: "chat.completion.chunk", created: 0, model: payload.model,
+      choices: [{ index: 0, delta: { role: "assistant", content }, finish_reason: done ? "stop" : null }] }) + "\n\n";
+    const finishStream = (content: string) => chunk(content, true) + "data: [DONE]\n\n";
+    const headers = { "content-type": "text/event-stream" };
+    if (payload.messages.some(({ role, content }) => role === "system" && typeof content === "string" && content.startsWith("Write a short, specific research session title"))) {
+      titleRequests++;
+      return new Response(finishStream(title), { headers });
+    }
+    researchRequests++;
     return new Response(new ReadableStream<Uint8Array>({ start(controller) {
-      const chunk = (content: string, done: boolean) => "data: " + JSON.stringify({ id: "host-fixture", object: "chat.completion.chunk", created: 0, model: payload.model,
-        choices: [{ index: 0, delta: { role: "assistant", content }, finish_reason: done ? "stop" : null }] }) + "\n\n";
       controller.enqueue(encoder.encode(chunk("Shared run ", false)));
-      finish = () => { controller.enqueue(encoder.encode(chunk("completed.", true) + "data: [DONE]\n\n")); controller.close(); };
-    } }), { headers: { "content-type": "text/event-stream" } });
+      finish = () => { controller.enqueue(encoder.encode(finishStream("completed."))); controller.close(); };
+    } }), { headers });
   } });
   const settings = structuredClone(DEFAULT_SETTINGS);
   settings.provider = "custom"; settings.model = "host-fixture"; settings.thinkingLevel = "off";
@@ -125,7 +133,7 @@ test("a detached client leaves a real Quant run alive; explicit shutdown stops t
   const first = await connect(), viewer = await attachWorkspaceHost(first, "web");
   const identity = await rpc<WorkspaceIdentity>(first, "identity"), initial = await rpc<SessionSnapshot>(first, "session", identity.sessionId);
   const accepted = await rpc<{ runId: string }>(first, "submit", { ...identity, runId: undefined, requestId: randomUUID(), expectedRevision: initial.revision, text: "Explain this synthetic example without tools." });
-  await eventually(() => requests === 1);
+  await eventually(() => researchRequests === 1);
   await viewer.detach();
   await expect(stopWorkspaceHost(first, "if-idle")).rejects.toThrow("did not accept shutdown");
   const second = await connect();
@@ -135,13 +143,18 @@ test("a detached client leaves a real Quant run alive; explicit shutdown stops t
   let settled = running;
   for (let attempt = 0; attempt < 100 && settled.state === "running"; attempt++) { await delay(20); settled = await rpc<SessionSnapshot>(second, "session", identity.sessionId); }
   expect(settled.state).toBe("settled"); expect(settled.turns.at(-1)?.text).toContain("Shared run completed.");
-  expect(requests).toBe(1);
-  await rpc(second, "submit", { workspaceId: identity.workspaceId, sessionId: identity.sessionId, requestId: randomUUID(), expectedRevision: settled.revision, text: "A second held run." });
-  await eventually(() => requests === 2);
+  const readSummary = async (connection: HostConnection) =>
+    (await rpc<WorkspaceSummary[]>(connection, "workspaces")).find(item => item.sessionId === identity.sessionId);
+  let named = await readSummary(second);
+  for (let attempt = 0; attempt < 100 && named?.name !== title; attempt++) { await delay(20); named = await readSummary(second); }
+  expect(named?.name).toBe(title); expect(titleRequests).toBe(1); expect(researchRequests).toBe(1);
+  await rpc(second, "submit", { workspaceId: identity.workspaceId, sessionId: identity.sessionId, requestId: randomUUID(), expectedRevision: named!.revision, text: "A second held run." });
+  await eventually(() => researchRequests === 2);
   const entry = createHostRuntimeStore(root).read()!; await stopWorkspaceHost(first);
   await eventually(() => hostProcessState(entry.pid) === "dead");
   const reopened = await connect(), restored = await rpc<SessionSnapshot>(reopened, "session", identity.sessionId);
-  expect(restored.state).toBe("cancelled"); expect(requests).toBe(2);
+  expect(restored.state).toBe("cancelled"); expect(researchRequests).toBe(2);
+  expect((await readSummary(reopened))?.name).toBe(title); expect(titleRequests).toBe(1);
 }, 20_000);
 
 test("authentication, origin, public capability and instance-scoped shutdown", async () => {

@@ -4,7 +4,7 @@ import { createDefaultSessionDependencies } from "../../runtime/session-dependen
 import { BUILTIN_TOOL_REGISTRY } from "../../tools/registry.ts";
 import { acquireResourceLeaseSet, acquireResourceLeases, artifactReference, createWorkbenchSessionStore, loadArtifactSnapshot } from "../../storage/index.ts";
 import type { QuantAgentDependencies, QuantAgentEvent, QuantAgentSession } from "../../agent/src/session-contracts.ts";
-import type { AgentPhase, ArtifactSummary, Preferences, RunState, SessionSnapshot, SubmitRequest, SubmitResult, ToolActivity, Turn, WorkbenchClient, WorkbenchEvent, WorkspaceOutput, WorkspaceSummary } from "../../types/workbench.ts";
+import type { AgentPhase, ArtifactSummary, Preferences, RunState, SessionInstrument, SessionSnapshot, SubmitRequest, SubmitResult, ToolActivity, Turn, WorkbenchClient, WorkbenchEvent, WorkspaceOutput, WorkspaceSummary } from "../../types/workbench.ts";
 import { WorkbenchError, modelError } from "../workbench/errors.ts";
 import { localSettings, publicPreferences, secretValues, updateModel, type SettingsPort } from "../workbench/model.ts";
 import { completeRunActivity, recoverSnapshot } from "../workbench/session-recovery.ts";
@@ -55,6 +55,8 @@ import { createObservationJobs, readObservationAnalytics, readObservationExchang
 import { createModelDrafts } from "./model-drafts.ts";
 import { removeDataCredential } from "./data-credentials.ts";
 import type { DataSettingsOptions } from "../../runtime/data/data-settings.ts";
+import { requestSessionTitle } from "../../runtime/models/session-title.ts";
+import { sessionInstruments } from "./session-instruments.ts";
 
 interface Running {
   id: string; controller: AbortController; promise: Promise<void>; finished: string[];
@@ -66,10 +68,16 @@ interface Running {
   portfolio?: { selection: ResearchPortfolioSelection; key: string; timer?: ReturnType<typeof setInterval> };
   hudSettingsKey?: string;
   acceptingInput?: boolean; composerQueue: string[];
+  question: string;
+  instruments: Map<string, SessionInstrument>;
+  instrumentsChanged?: boolean;
 }
 interface Session {
   version: 1 | 2;
   id: string; name: string; state: RunState; revision: number; runCount: number;
+  manualTitle?: boolean;
+  titleAttempted?: boolean;
+  instruments?: readonly SessionInstrument[];
   cwd: string; coreSessionId: string | null; updatedAt: string; fileRevision: string | null; writes: Promise<void>; pending: number; timer?: ReturnType<typeof setTimeout>; problem?: string; recovery?: SessionSnapshot["recovery"];
   runId: string | null; turns?: Turn[]; output?: WorkspaceOutput; agent?: QuantAgentSession; active?: Running;
   source?: SessionSnapshot["source"];
@@ -110,11 +118,13 @@ function publicTurns(turns: readonly Turn[]): Turn[] {
 }
 
 /** Owns live runs/observers; the existing Quant/Pi session still owns tools, context and its journal. */
-export function createResearchService(options: { cwd?: string; workspaceId?: string; settings?: SettingsPort; dependencies?: () => QuantAgentDependencies; store?: ReturnType<typeof createWorkbenchSessionStore>; overview?: OverviewRefreshOptions; dataDraftOptions?: DataSettingsOptions; sourceChecks?: { prices?: typeof collectThesisPriceCheck; disclosure?: typeof readDisclosurePdf } } = {}) {
+export function createResearchService(options: { cwd?: string; workspaceId?: string; settings?: SettingsPort; dependencies?: () => QuantAgentDependencies; store?: ReturnType<typeof createWorkbenchSessionStore>; overview?: OverviewRefreshOptions; dataDraftOptions?: DataSettingsOptions; sessionTitle?: typeof requestSessionTitle; sourceChecks?: { prices?: typeof collectThesisPriceCheck; disclosure?: typeof readDisclosurePdf } } = {}) {
   const cwd = options.cwd ?? process.cwd(), settings = options.settings ?? localSettings;
   const clean = (text: string) => redactModelText(text, secretValues(settings.read()));
   const workspaceId = options.workspaceId ?? researchWorkspaceId();
   const sessions = new Map<string, Session>();
+  const nameSession = options.sessionTitle;
+  const titleRequests = new AbortController();
   const operations = new Map<string, Promise<unknown>>();
   const acceptedRequests = new Map<string, { fingerprint: string; receipt: Promise<SubmitResult> }>();
   const terminalCommands = new Map<string, { identity: TerminalCommandIdentity; fingerprint: string; cancel(): void; receipt: Promise<TerminalCommandReceipt> }>();
@@ -140,7 +150,7 @@ export function createResearchService(options: { cwd?: string; workspaceId?: str
     const h = item.header;
     sessions.set(item.sessionId, h ? { version: h.version, id: h.sessionId, name: h.name, state: h.state === "running" ? "interrupted" : h.state,
       revision: h.revision, runCount: h.runCount, runId: h.runId, cwd: h.cwd, coreSessionId: h.coreSessionId,
-      updatedAt: h.updatedAt, fileRevision: null, writes: Promise.resolve(), pending: 0 }
+      updatedAt: h.updatedAt, manualTitle: h.manualTitle, titleAttempted: h.titleAttempted, instruments: h.instruments, fileRevision: null, writes: Promise.resolve(), pending: 0 }
       : { ...blank(), id: item.sessionId, name: "无法读取的会话", problem: item.problem });
   }
   let initial = [...sessions.values()].filter(item => !item.problem).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
@@ -176,19 +186,24 @@ export function createResearchService(options: { cwd?: string; workspaceId?: str
         const loaded = storage.load(workspaceId, id), saved = recoverSnapshot(loaded.record.snapshot, hasEffects);
         const record = loaded.record;
         Object.assign(session, { version: record.version, name: record.name, cwd: record.cwd, coreSessionId: record.coreSessionId, coreLeafId: record.coreLeafId, runCount: record.runCount,
-          revision: saved.revision!, runId: saved.identity.runId, updatedAt: record.updatedAt, problem: undefined });
+          revision: saved.revision!, runId: saved.identity.runId, updatedAt: record.updatedAt, manualTitle: record.manualTitle,
+          titleAttempted: record.titleAttempted, instruments: record.instruments, problem: undefined });
         session.turns = publicTurns(saved.turns); session.output = saved.output; session.source = saved.source; session.state = saved.state; session.recovery = saved.recovery; session.fileRevision = loaded.revision;
       } catch { session.problem = "storage"; throw storageError(); }
     }
     return session;
   };
-  const summary = (session: Session): WorkspaceSummary => ({ workspaceId, sessionId: session.id, code: "", name: clean(session.name), state: session.state, runCount: session.runCount });
+  const summary = (session: Session): WorkspaceSummary => ({ workspaceId, sessionId: session.id, code: session.instruments?.length === 1 ? session.instruments[0]!.code : "",
+    name: clean(session.name), state: session.state, runCount: session.runCount, revision: session.revision,
+    ...(session.instruments?.length ? { instruments: session.instruments } : {}) });
   const snapshot = (session: Session): SessionSnapshot => structuredClone({ identity: { workspaceId, sessionId: session.id, runId: session.runId }, revision: session.revision,
     state: session.state, turns: session.turns!, ...(session.recovery ? { recovery: session.recovery } : {}), ...(session.source ? { source: session.source } : {}), market: market.snapshot(), output: session.output ?? emptyOutput() });
   const flush = (session: Session, saved = snapshot(session), updatedAt = session.updatedAt) => {
     clearTimeout(session.timer); session.timer = undefined;
     if (saved.state !== "interrupted" && saved.recovery) session.version = 2;
     const record = { version: session.version, workspaceId, sessionId: session.id, name: session.name, cwd: session.cwd,
+      ...(session.manualTitle ? { manualTitle: true } : {}), ...(session.titleAttempted ? { titleAttempted: true } : {}),
+      ...(session.instruments?.length ? { instruments: session.instruments } : {}),
       coreSessionId: session.coreSessionId, ...(session.coreLeafId === undefined ? {} : { coreLeafId: session.coreLeafId }), runCount: session.runCount, updatedAt, snapshot: saved };
     session.pending++;
     const write = session.writes.then(async () => {
@@ -214,9 +229,28 @@ export function createResearchService(options: { cwd?: string; workspaceId?: str
     if (session.state !== "running" && session.active) await session.active.promise;
     const value = snapshot(get(id)); unload(session); return value;
   };
-  const publish = (session: Session) => {
-    const current = snapshot(session);
+  const publish = (session: Session, includeSummary = false) => {
+    const current = includeSummary ? { ...snapshot(session), summary: summary(session) } : snapshot(session);
     for (const listener of listeners) { try { listener({ type: "snapshot", identity: current.identity, snapshot: current }); } catch { listeners.delete(listener); } }
+  };
+  const finishSessionTitle = (session: Session, question: string, answer: string) => {
+    if (!nameSession) return;
+    const expectedRevision = session.revision;
+    const signal = AbortSignal.any([titleRequests.signal, AbortSignal.timeout(12_000)]);
+    void nameSession(settings.read(), clean(question).slice(0, 800), clean(answer).slice(0, 2_400), signal).then(async result => {
+      const title = clean(result).replace(/[\x00-\x1f\x7f]+/g, " ").trim().slice(0, 60);
+      if (!title || signal.aborted || sessions.get(session.id) !== session || session.manualTitle ||
+          session.active || session.revision !== expectedRevision || operations.has(session.id)) return;
+      const current = get(session.id);
+      const staged = { ...current, name: title, revision: current.revision + 1, timer: undefined };
+      const write = flush(staged);
+      operations.set(session.id, write);
+      try {
+        await write;
+        Object.assign(current, { name: title, revision: staged.revision, fileRevision: staged.fileRevision, version: staged.version });
+        publish(current, true);
+      } finally { operations.delete(session.id); unload(session); }
+    }).catch(() => {}); // Naming is optional. Keep the accepted research and fallback title.
   };
   const emit = (session: Session) => {
     session.revision++; session.updatedAt = new Date().toISOString();
@@ -292,6 +326,16 @@ export function createResearchService(options: { cwd?: string; workspaceId?: str
       run.activity.set(event.toolCallId, { id: event.toolCallId, name: event.toolName, ...presentTool(event.toolName), ...old,
         ...(blocked ? {} : { result: toolResult(event.result, run.secrets) }), ...(marketCard ? { marketCard } : {}),
         state: blocked ? "not-run" : failed ? "failed" : "completed", started: old?.started ?? performance.now(), elapsedMs: Math.max(0, Math.round(performance.now() - (old?.started ?? performance.now()))) });
+      if (!run.terminal && !blocked && !failed) {
+        for (const found of sessionInstruments(event.toolName, event.result, run.question)) {
+          if (!run.instruments.has(found.code) && run.instruments.size >= 12) continue;
+          const last = run.instruments.get(found.code);
+          const name = (found.name && clean(found.name)) || last?.name;
+          if (last?.name === name && last?.kind === found.kind) continue;
+          run.instruments.set(found.code, { ...found, name });
+          run.instrumentsChanged = true;
+        }
+      }
       run.phase = [...run.activity.values()].some(item => item.state === "running") ? "tool" : "waiting";
       assistant(session, run);
     }
@@ -494,9 +538,21 @@ export function createResearchService(options: { cwd?: string; workspaceId?: str
       try { await releaseResources?.(); }
       catch { if (session.active === run) { session.state = "failed"; assistant(session, run, "资源租约无法释放，请停止后端并检查共享资源后再重试。"); } }
       if (session.active === run) {
+        const completed = session.state === "settled" && !run.terminal;
+        const newInstruments = completed && run.instrumentsChanged;
+        if (newInstruments) session.instruments = [...run.instruments.values()];
+        const answer = run.finished.join("\n\n").trim();
+        const fallback = session.turns!.find(turn => turn.role === "user")?.text.slice(0, 32);
+        const naming = completed && Boolean(nameSession && answer && fallback === session.name && !session.manualTitle && !session.titleAttempted &&
+          !session.turns!.some(turn => turn.role === "assistant" && turn.state === "settled" && turn.id !== run.id + "-assistant"));
+        if (naming) session.titleAttempted = true;
         emit(session);
-        try { await flush(session); session.terminalUsage = usage; } catch { session.terminalUsage = undefined; }
-        session.active = undefined; unload(session);
+        let saved = false;
+        try { await flush(session); saved = true; session.terminalUsage = usage; } catch { session.terminalUsage = undefined; }
+        session.active = undefined;
+        if (saved && newInstruments) publish(session, true);
+        unload(session);
+        if (saved && naming) finishSessionTitle(session, redact(run, run.question), redact(run, answer));
       }
     }
   };
@@ -508,10 +564,11 @@ export function createResearchService(options: { cwd?: string; workspaceId?: str
     else { session.terminalHud = undefined; session.terminalUsage = undefined; }
     const id = randomUUID(), at = new Date().toISOString();
     const run: Running = { id, controller: new AbortController(), promise: Promise.resolve(), finished: [], activity: new Map(), effects: Promise.resolve(), effectFailed: false, blockedTools: new Set(), secrets: secretValues(settings.read()), phase: "waiting", thinking: "", finishedThinking: [], terminal, composerQueue: [],
+      question: clean(text), instruments: new Map(session.instruments?.map(item => [item.code, item])),
       ...(command ? { command: { parsed: command } } : {}), ...(research ? { research } : {}),
       ...(selection ? { portfolio: { selection, key: researchSelectionKey(selection) } } : {}), ...(hudSettingsKey ? { hudSettingsKey } : {}) };
     session.recovery = undefined; session.coreLeafId = null; session.runId = id; session.state = "running"; session.active = run; session.runCount++;
-    if (!session.turns!.length && session.name === "新研究") session.name = redact(run, text.trim()).slice(0, 32);
+    if (!session.turns!.length && !session.manualTitle && session.name === "新研究") session.name = redact(run, text.trim()).slice(0, 32);
     session.turns!.push({ id: id + "-user", role: "user", operation, ...(previousRunId ? { previousRunId: previousRunId } : {}), text: redact(run, text.trim()), state: "settled", at }, { id: id + "-assistant", role: "assistant", text: "", state: "running", at, activity: [], phase: "waiting" });
     if (run.portfolio) {
       run.portfolio.timer = setInterval(() => {
@@ -1021,7 +1078,7 @@ export function createResearchService(options: { cwd?: string; workspaceId?: str
       await ready; assertOpen(); const session = get(input.sessionId);
       if (operations.has(session.id)) throw new WorkbenchError("SESSION_BUSY", "会话正在保存或复核，请稍后重新读取。", 409);
       if (session.revision !== input.expectedRevision) throw new WorkbenchError("REVISION_CONFLICT", "会话已变化，请重新读取后重命名。", 409);
-      session.name = clean(input.title); emit(session); await flush(session); unload(session);
+      session.name = clean(input.title); session.manualTitle = true; emit(session); await flush(session); publish(session, true); unload(session);
     },
     async references(id, query) { requestString(id); requestString(query, 1000, true); throw new WorkbenchError("UNAVAILABLE", "此本地连接暂未开放文件引用，请直接描述研究问题。"); },
     async preferences() { return publicPreferences(settings.read()); },
@@ -1284,6 +1341,7 @@ export function createResearchService(options: { cwd?: string; workspaceId?: str
       closed = true;
       dataDrafts.dispose();
       modelDrafts.dispose();
+      titleRequests.abort();
       market.close();
       for (const controller of thesisControllers.values()) controller.abort();
       for (const command of terminalCommands.values()) command.cancel();

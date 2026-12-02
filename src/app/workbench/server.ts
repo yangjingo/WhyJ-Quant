@@ -13,6 +13,7 @@ import { dispatchWorkbench } from "./rpc.ts";
 import { publicError, WorkbenchError } from "./errors.ts";
 import { artifactRequest } from "../services/requests.ts";
 import { startLocalHttpServer, type LocalHttpServer } from "./http-server.ts";
+import { requestSessionTitle } from "../../runtime/models/session-title.ts";
 
 export const WORKBENCH_ASSETS_ROOT = resolve(fileURLToPath(new URL(".", import.meta.url)), "../../..", "apps/web/dist");
 
@@ -30,7 +31,7 @@ export function startWorkbenchServer(options: { port?: number; assetsRoot?: stri
     throw error;
   }
   let service: ReturnType<typeof createWorkbenchService>;
-  try { service = options.service ?? createWorkbenchService(); } catch (error) { lease.release(); throw error; }
+  try { service = options.service ?? createWorkbenchService({ sessionTitle: requestSessionTitle }); } catch (error) { lease.release(); throw error; }
   const token = randomBytes(32).toString("hex"), controlToken = randomBytes(32).toString("hex"), encoder = new TextEncoder();
   let closing: Promise<void> | undefined, stopping = false, operations = 0;
   const clients = createHostClients(lease.instanceId);

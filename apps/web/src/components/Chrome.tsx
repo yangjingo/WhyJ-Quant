@@ -1,18 +1,23 @@
 import { useRef, useState } from "react";
 import { displaySessionName, useText } from "../i18n";
-import type { Preferences, WorkspaceSummary } from "../client/contract";
+import type { Preferences, SessionInstrument, WorkspaceSummary } from "../client/contract";
 import type { DialogPage } from "./Settings";
 import { Icon, IconButton } from "./UI";
 import { runLabels } from "../presentation";
 
-export function Header(props: { title: string; code: string; desktop: boolean; sidebar: boolean; overview: boolean; onSidebar(): void; onNew(): void; onSettings(): void; onOverview(): void }) {
+const instrumentLabel = (value: SessionInstrument) => value.name ? value.name + " · " + value.code : value.code;
+
+export function Header(props: { title: string; code: string; instruments?: readonly SessionInstrument[]; desktop: boolean; sidebar: boolean; overview: boolean; onSidebar(): void; onNew(): void; onSettings(): void; onOverview(): void }) {
   const t = useText();
   const sidebarLabel = props.sidebar ? t("收起会话侧栏") : t("展开会话侧栏");
+  const instruments = props.instruments?.map(instrumentLabel).join(", ");
+  const label = sidebarLabel + " · " + props.title + (instruments ? " · " + instruments : "");
   return <header className="topbar">
     {!props.desktop && <div className="brand"><img alt="WhyJ Quant" src="assets/logo-mark.svg" /><span aria-hidden="true">WhyJ Quant</span></div>}
-    <button id="projectSwitch" className="switch" type="button" aria-label={sidebarLabel + " · " + props.title}
-      aria-expanded={props.sidebar} aria-controls={props.sidebar ? "projects" : undefined} onClick={props.onSidebar} title={sidebarLabel}>
-      <Icon name="notebook" /><span className="project-name" title={props.title}>{props.title}</span>{props.code && <span className="project-code">{props.code}</span>}
+    <button id="projectSwitch" className="switch" type="button" aria-label={label}
+      aria-expanded={props.sidebar} aria-controls={props.sidebar ? "projects" : undefined} onClick={props.onSidebar} title={instruments ? label : sidebarLabel}>
+      <Icon name="notebook" /><span className="project-name" title={props.title}>{props.title}</span>
+      {(instruments || props.code) && <span className="project-code" title={instruments}>{instruments || props.code}</span>}
     </button>
     <div className="top-actions">
       <IconButton name="square-pen" label={t("新建会话")} onClick={props.onNew} />
@@ -34,7 +39,8 @@ export function Sessions(props: { sessions: readonly WorkspaceSummary[]; active:
   };
   const [pinned, setPinned] = useState<string[]>([]);
   const query = search.trim().toLowerCase();
-  const sessions = props.sessions.filter(s => displaySessionName(s, t).toLowerCase().includes(query) || s.name.toLowerCase().includes(query) || s.code.toLowerCase().includes(query))
+  const sessions = props.sessions.filter(s => displaySessionName(s, t).toLowerCase().includes(query) || s.name.toLowerCase().includes(query)
+    || s.code.toLowerCase().includes(query) || s.instruments?.some(instrument => instrumentLabel(instrument).toLowerCase().includes(query)))
     .sort((a, b) => Number(pinned.includes(b.sessionId)) - Number(pinned.includes(a.sessionId)));
   return <aside id="projects" className="projects" aria-label={t("研究会话列表")} onKeyDown={event => {
     if (event.key === "Escape" && !event.nativeEvent.isComposing) {
@@ -63,10 +69,11 @@ export function Sessions(props: { sessions: readonly WorkspaceSummary[]; active:
       const isActive = session.sessionId === props.active;
       const isPinned = pinned.includes(session.sessionId);
       const name = displaySessionName(session, t);
+      const instruments = session.instruments?.map(instrumentLabel).join(", ") || session.code;
       const pinLabel = (isPinned ? t("取消置顶 ") : t("置顶 ")) + name;
       return <div className={"session-row " + (isActive ? "active" : "")} key={session.sessionId}>
         <button className="session-select" type="button" onClick={() => props.onSelect(session.sessionId)} aria-current={isActive ? "true" : undefined}>
-          <strong title={name}>{name}</strong><small>{session.code && session.code + " · "}{t(runLabels[session.state])}</small>
+          <strong title={name}>{name}</strong><small title={instruments || undefined}>{instruments && instruments + " · "}{t(runLabels[session.state])}</small>
         </button>
         <button className="icon-button pin" type="button" aria-label={pinLabel} title={pinLabel} aria-pressed={isPinned}
           onClick={() => setPinned(previous => isPinned ? previous.filter(id => id !== session.sessionId) : [...previous, session.sessionId])}>

@@ -38,7 +38,7 @@ code, kbd { font-family: Mono, monospace; }
 .brand img { width: 20px; height: 20px; }
 .switch { display: flex; align-items: center; gap: 8px; padding: 8px; min-height: 44px; min-width: 44px; max-width: 100%; border-radius: 4px; font-size: 13px; }
 .project-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.project-code { color: var(--muted); white-space: nowrap; }
+.project-code { color: var(--muted); max-width: 45%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .top-actions { margin-left: auto; display: flex; flex: none; align-items: center; gap: 4px; }
 .ui-icon { width: var(--ui-icon-size); height: var(--ui-icon-size); stroke-width: var(--ui-icon-stroke); flex: none; pointer-events: none; }
 .icon-button { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; flex: none; padding: 0; color: var(--text); border-radius: 4px; }
