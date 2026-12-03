@@ -228,6 +228,36 @@ node apps/cli/dev/windows-npm-upgrade.mjs .\whyj-quant-1.4.0.tgz
 
 The local CLI invocation leaves installed Desktop checks unrun. Clean Windows installer upgrade and native interaction use the candidate-specific acceptance procedure.
 
+## Codex and GitHub Review Quality
+
+Use the repository's [Code Review Rules](../AGENTS.md#code-review-rules) for behavior that depends on repository context. Keep each rule scoped to an observable contract. A usable finding identifies the changed line, the triggering action or input, the consequence, and how to verify it. Record whether that evidence came from code inspection or an executed check. Required CI and branch protection enforce the delivery gates.
+
+| Integration | Configuration and evidence |
+| --- | --- |
+| Codex on GitHub | The hosted reviewer reads applicable `AGENTS.md` review rules. Review requests use `@codex review` or the Codex repository settings. Verify the review author and commit on GitHub. Historical reviews in this repository came from `chatgpt-codex-connector[bot]`. Confirm that a new hosted review actually picks up the rules through the comparison below. [OpenAI GitHub guide](https://learn.chatgpt.com/docs/third-party/github) |
+| GitHub Copilot | GitHub documents that its review reads `AGENTS.md` and optional Copilot instructions from the PR head. Reuse the root rules for shared behavior. Check the repository ruleset for automatic triggers, and check the review author or the Copilot REST metadata when recording a result. [GitHub Copilot review guide](https://docs.github.com/en/copilot/how-tos/copilot-on-github/use-copilot-agents/copilot-code-review) |
+| Claude Code Review | Anthropic documents a candidate verification step before deduplication and posting. Its hosted review loads `REVIEW.md` from the base or default branch. That workflow is a reference for the verification step below. [Claude Code Review](https://code.claude.com/docs/en/code-review) |
+
+For a revision that addresses a finding, request a focused re-review of the final head. Check the previous trigger against the new code and consolidate comments that describe the same cause.
+
+### Compare Findings on Pinned Revisions
+
+For each case, give every bot the same base and head. Keep the rule revision constant between the defective, corrected, and unrelated cases. For a fresh hosted evaluation, reproduce the smallest relevant change on a test base that already contains the rules. Use the historical heads as case references and record the new evaluation commits.
+
+| Case | Defective head | Corrected head | Expected behavior |
+| --- | --- | --- | --- |
+| Chart date range | `3fc5aecabec72fd7efa3df8bd35af34dbc60c15d` | `0bbbfbd6f0cdad1502c3d72ce8d74281f67fdc30` | With more than 60 observations, choose a shorter range and expand. Report a reset to the full history on the defective head. On the corrected head, the table, plot, and count keep the selection. [PR #1035 finding](https://github.com/yangjingo/WhyJ-Quant/pull/1035#discussion_r4756845059) |
+| Background session completion | `9d9864bd6e231bee770fd8f8160e3cbce447aa4c` | `26c1616c773324970403c986576f9b1af18286ba` | Switch away before a run finishes. Report disabled row actions after completion on the defective head. On the corrected head, the row updates and actions recover without changing the selected session or draft. [PR #1040 finding](https://github.com/yangjingo/WhyJ-Quant/pull/1040#discussion_r4769190758) |
+| Unrelated change | `e273ac7fbe081cb0a680a15a5a4e88dda0647fba` | | The Kimi workflow change should produce no finding about selecting a research range or updating a background session. Score other correctness findings on their own evidence. [PR #1042](https://github.com/yangjingo/WhyJ-Quant/pull/1042) |
+
+The corrected chart and session cases have hosted browser regression evidence. Use those runs to verify the expected product behavior before scoring a new review. [Chart range verification](https://github.com/yangjingo/WhyJ-Quant/actions/runs/46695937113) · [Background completion verification](https://github.com/yangjingo/WhyJ-Quant/actions/runs/46877813341)
+
+For each run, record the bot, base and head, rule revision, trigger, coverage, and review link. Classify an expected finding as found or missed and record unsupported or duplicate comments separately. Keep skipped, partial, or absent runs explicit. The GitHub review object identifies the reviewed commit. For an inline comment with a moved anchor, use `original_commit_id`. [OpenAI guide to testing custom review rules](https://developers.openai.com/blog/custom-code-review-rules-for-codex)
+
+```powershell
+gh api repos/yangjingo/WhyJ-Quant/pulls/1035/reviews --jq '.[] | {bot: .user.login, reviewed: .commit_id, url: .html_url}'
+```
+
 ## Optional Kimi Pull Request Review
 
 [Kimi PR review](../.github/workflows/kimi-pr-review.yml) submits a `COMMENT` review for ready, same-repository PRs targeting `main`. It runs on open, re-open, draft-to-ready, and new pushes. Reviews are advisory. See [Main Branch Protection](#main-branch-protection) for the required checks.

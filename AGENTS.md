@@ -20,6 +20,13 @@ Identify the failing case for bugs, observable behavior for features, preserved 
 
 For substantial work, briefly communicate **Assumption**, **Changed**, **Verified**, and **Remaining risk**. Challenge unnecessary scope or inadequate verification and propose a smaller sufficient approach.
 
+## Code Review Rules
+
+- **Preserve research selection.** In Session and Canvas, follow the selected symbol, date range, or saved report version when a view expands or changes presentation. The chart, table, and row count should describe the same observations. A scope change should come from an explicit user action.
+- **Follow session events to their consumers.** Review both the selected view and background rows that depend on a Host event or read. Preserve the workspace, session, and run identity. Ignore stale revisions. A completed background run should update its row and restore eligible actions while keeping the active session and draft intact.
+
+Each finding should identify the changed location, the trigger, the observable consequence, and the evidence. Compare the behavior with the base revision and check relevant callers or safeguards before posting. Record unresolved hypotheses as verification gaps, and group repeated symptoms under one cause. Leave mechanical checks to CI.
+
 ## 2. Repository Writing Conventions
 
 ### Product Scope
