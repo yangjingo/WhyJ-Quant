@@ -71,6 +71,10 @@ jobs:
             const result = await reviewDiff(diff, credentials);
             const body = reviewBody(result, pr.head.sha, credentials);
             await core.summary.addRaw(body).write();
+            if (result.coverage?.kind === 'skipped') {
+              core.notice(result.coverage.reason);
+              return;
+            }
             if (event) {
               core.setOutput('body', body);
               core.setOutput('head', pr.head.sha);
