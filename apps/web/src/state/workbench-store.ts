@@ -46,6 +46,15 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
     persistence(() => { if (text) storage?.setItem(key, text); else storage?.removeItem(key); });
     if (scope === workspace && view.selected === id) publish({ draft: text });
   };
+  const sessionsWithSnapshot = ({ identity, revision, state }: SessionSnapshot) => {
+    if (identity.workspaceId !== workspace || revision === undefined || !Number.isSafeInteger(revision)) return view.sessions;
+    const index = view.sessions.findIndex(row => row.workspaceId === workspace && row.sessionId === identity.sessionId);
+    const row = view.sessions[index];
+    if (!row || revision <= (row.revision ?? -1)) return view.sessions;
+    const sessions = [...view.sessions];
+    sessions[index] = { ...row, state, revision };
+    return sessions;
+  };
   const select = async (id: string) => {
     const ticket = ++generation;
     publish({ phase: view.snapshot ? "ready" : "loading", error: null });
@@ -58,7 +67,7 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
         snapshot = await client.session(id);
         if (ticket !== generation) return;
       } while (revision !== eventRevision);
-      publish({ selected: id, snapshot, draft: draft(id), phase: "ready" });
+      publish({ selected: id, snapshot, sessions: sessionsWithSnapshot(snapshot), draft: draft(id), phase: "ready" });
       persistence(() => storage?.setItem(selectionKey(workspace), id));
     } catch (error) {
       if (ticket === generation) {
@@ -113,10 +122,21 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
           if (event.identity.workspaceId === workspace) { marketRequest++; publish({ market: event.snapshot, marketError: null }); }
           return;
         }
-        if (event.type === "snapshot" && event.identity.workspaceId === workspace && isWorkspaceSummary(event.snapshot.summary)) {
-          const next = event.snapshot.summary;
-          if (next.workspaceId === workspace && next.sessionId === event.identity.sessionId) {
-            publish({ sessions: view.sessions.map(session => session.sessionId === next.sessionId && (session.revision ?? -1) <= next.revision! ? next : session) });
+        if (event.type === "snapshot") {
+          const { snapshot: next, identity } = event;
+          if (identity.workspaceId !== workspace || next.identity.workspaceId !== identity.workspaceId ||
+              next.identity.sessionId !== identity.sessionId || next.identity.runId !== identity.runId ||
+              !Number.isSafeInteger(next.revision)) return;
+          const summary = next.summary;
+          if (isWorkspaceSummary(summary) && summary.workspaceId === workspace && summary.sessionId === identity.sessionId) {
+            publish({ sessions: view.sessions.map(row => row.workspaceId === workspace && row.sessionId === summary.sessionId
+              && (row.revision ?? -1) <= summary.revision! ? summary : row) });
+          }
+          const isBackgroundSession = identity.sessionId !== view.selected;
+          if (isBackgroundSession) {
+            const sessions = sessionsWithSnapshot(next);
+            if (sessions !== view.sessions) publish({ sessions });
+            return;
           }
         }
         if (event.identity.sessionId !== view.selected) return;
@@ -130,14 +150,13 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
         }
         if (event.type === "snapshot") {
           const next = event.snapshot;
-          if (next.identity.workspaceId !== event.identity.workspaceId || next.identity.sessionId !== event.identity.sessionId || next.identity.runId !== event.identity.runId
-            || !Number.isSafeInteger(next.revision) || next.revision! <= (snapshot.revision ?? -1)) return;
+          if (next.revision! <= (snapshot.revision ?? -1)) return;
           const oldRun = snapshot.identity.runId, newRun = next.identity.runId;
           const key = (run: string) => JSON.stringify([event.identity.workspaceId, event.identity.sessionId, run]);
           if (newRun && retiredRuns.has(key(newRun))) return;
           if (oldRun === newRun && oldRun && ["cancelled", "failed", "settled", "needs_input", "interrupted"].includes(snapshot.state) && next.state !== snapshot.state) return;
           if (oldRun && oldRun !== newRun) retiredRuns.add(key(oldRun));
-          publish({ snapshot: next, sessions: view.sessions.map(session => session.sessionId === view.selected ? { ...session, state: next.state, revision: next.revision } : session) });
+          publish({ snapshot: next, sessions: sessionsWithSnapshot(next) });
           return;
         }
         const previousRun = snapshot.identity.runId;
