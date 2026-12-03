@@ -8,7 +8,7 @@
 
 | 入口 | 阅读目的 |
 |---|---|
-| [模块架构](./architecture.md) | 先看多入口架构图、Host、共享服务与依赖边界 |
+| [模块架构](./architecture.md) · [RFC](./run-control-rfc.md) | 多入口、Host、共享服务与运行控制提案 |
 | [无界面服务](./services.md) | 运行身份、固定报告与独立复核 |
 | [工作区 Host](./host.md) | 实例发现、所有权与退出 |
 | 本页 | 会话生命周期 |
