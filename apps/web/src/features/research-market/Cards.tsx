@@ -296,7 +296,8 @@ export function ExpandedPriceView({ card, view = defaultChartView, onClose }: {
 }) {
   const t = useText();
   const [display, setDisplay] = useState<PriceDisplay>(card.kind === "history" ? view.mode : "table");
-  const rows = useMemo(() => rowsInRange(card.rows, view.range), [card.rows, view.range]);
+  const chartRange = defaultChartView.range;
+  const rows = useMemo(() => rowsInRange(card.rows, chartRange), [card.rows, chartRange]);
   const header = useRef<HTMLElement>(null);
   useLayoutEffect(() => { header.current?.querySelector("button")?.focus({ preventScroll: true }); }, []);
   return <section className="research-expanded-view" aria-labelledby="expanded-price-title" onKeyDown={event => {
