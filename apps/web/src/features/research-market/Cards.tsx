@@ -296,7 +296,7 @@ export function ExpandedPriceView({ card, view = defaultChartView, onClose }: {
 }) {
   const t = useText();
   const [display, setDisplay] = useState<PriceDisplay>(card.kind === "history" ? view.mode : "table");
-  const chartRange = defaultChartView.range;
+  const chartRange = view.range;
   const rows = useMemo(() => rowsInRange(card.rows, chartRange), [card.rows, chartRange]);
   const header = useRef<HTMLElement>(null);
   useLayoutEffect(() => { header.current?.querySelector("button")?.focus({ preventScroll: true }); }, []);
