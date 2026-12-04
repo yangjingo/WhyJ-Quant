@@ -14,8 +14,8 @@ export async function captureSessionLanguages(browser, origin, output) {
       await page.waitForFunction(node => {
         const pixels = node.getContext("2d").getImageData(0, 0, node.width, node.height).data;
         for (let index = 0; index < pixels.length; index += 4) {
-          if (pixels[index + 3] > 192 && Math.abs(pixels[index] - 255) <= 6
-            && Math.abs(pixels[index + 1] - 243) <= 7 && Math.abs(pixels[index + 2] - 196) <= 8) return true;
+          if (pixels[index + 3] > 192 && Math.abs(pixels[index] - 201) <= 6
+            && Math.abs(pixels[index + 1] - 154) <= 7 && Math.abs(pixels[index + 2] - 46) <= 8) return true;
         }
         return false;
       }, await canvas.elementHandle(), { timeout: 5000 });
@@ -42,7 +42,7 @@ export async function captureSessionLanguages(browser, origin, output) {
       }));
       const before = await page.locator("#stream").evaluate(node => node.scrollTop);
       if (pointer) await page.mouse.up();
-      assert.deepEqual(emphasis, { outlined: false, border: "0px", color: "rgb(255, 243, 196)" });
+      assert.deepEqual(emphasis, { outlined: false, border: "0px", color: "rgb(201, 154, 46)" });
       if (!pointer) await open.press("Enter");
       const detail = page.getByRole("region", exact(labels.title));
       await detail.waitFor();
@@ -113,9 +113,11 @@ export async function captureSessionLanguages(browser, origin, output) {
     const brand = await page.locator("#app > header > .brand > span").evaluate(node => getComputedStyle(node).color);
     const settingsButton = page.getByRole("button", exact("Interface settings"));
     const settingsStroke = () => settingsButton.locator("svg").evaluate(node => getComputedStyle(node).stroke);
-    assert.equal(brand, "rgb(255, 243, 196)");
+    assert.equal(brand, "rgb(201, 154, 46)");
+    const idleStroke = "rgb(143, 138, 123)";
+    assert.equal(await settingsStroke(), idleStroke);
     await settingsButton.hover();
-    assert.equal(await settingsStroke(), brand);
+    assert.equal(await settingsStroke(), idleStroke);
     await page.mouse.down();
     const pressedStroke = await settingsStroke();
     await page.mouse.up();
@@ -123,6 +125,14 @@ export async function captureSessionLanguages(browser, origin, output) {
     await page.getByLabel("Language", { exact: true }).waitFor();
     await page.keyboard.press("Escape");
     await screenshot("session-en-empty");
+    const sessionSwitch = page.locator("#projectSwitch");
+    await sessionSwitch.click();
+    const sessionName = page.locator("#projects .session-row.active .session-select strong");
+    const textColor = locator => locator.evaluate(node => getComputedStyle(node).color);
+    assert.equal(await textColor(sessionSwitch.locator(".project-name")), "rgb(213, 216, 222)");
+    assert.equal(await textColor(sessionName), "rgb(213, 216, 222)");
+    await screenshot("session-list-reading-color");
+    await sessionSwitch.click();
     const watchItem = page.locator("#overview [data-quote-tooltip]").first();
     const watchRow = watchItem.locator(".quote-row");
     const watchDetail = watchItem.locator(".quote-meta");
@@ -308,7 +318,7 @@ export async function captureSessionLanguages(browser, origin, output) {
       await detail.getByRole("button", exact(englishDetails.collapse)).click();
     }
     assert.deepEqual(errors, []);
-    return { defaultLanguage: "en", switched: ["zh-CN", "en"], sessionAndDraftPreserved: true, readingPositionPreserved: true, chartModePreserved: true, savedLanguagePersisted: true, workspaceOnly: true, singleClickExpand: true, expandedDateRanges: [20, 60], externalControlsUsable: true, creamAccent: true, glyphFocus: true, quoteDetailsOnDemand: true, englishLabelLeak: false };
+    return { defaultLanguage: "en", switched: ["zh-CN", "en"], sessionAndDraftPreserved: true, readingPositionPreserved: true, chartModePreserved: true, savedLanguagePersisted: true, workspaceOnly: true, singleClickExpand: true, expandedDateRanges: [20, 60], externalControlsUsable: true, goldAccent: true, glyphFocus: true, quoteDetailsOnDemand: true, englishLabelLeak: false };
   } finally {
     await context.close();
   }

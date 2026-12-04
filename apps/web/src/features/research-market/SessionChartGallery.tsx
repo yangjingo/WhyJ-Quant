@@ -7,6 +7,7 @@ import { TooltipComponent } from "echarts/components";
 import { init, use, type EChartsCoreOption } from "echarts/core";
 import { CanvasRenderer } from "echarts/renderers";
 import { z } from "zod";
+import { WHYJ_THEME } from "../../../../../src/types/theme-colors";
 import type { ResearchBar } from "../../../../../src/types/research-market-card";
 import { PriceChart } from "./PriceChart";
 import "./session-chart-gallery.css";
@@ -98,7 +99,7 @@ function Moves() {
 }
 
 const metrics = ["Higher close", "Close > open", "Range ≥ 1%", "Volume ≥ 50k", "Higher open"];
-const seriesColors = ["#FFF3C4", "#8BACAD"];
+const seriesColors = [WHYJ_THEME.gold, "#8BACAD"];
 const percent = (hits: number, total: number) => total > 0 ? Math.round(hits * 100 / total) : 0;
 
 function profile(rows: ResearchBar[]): number[] {

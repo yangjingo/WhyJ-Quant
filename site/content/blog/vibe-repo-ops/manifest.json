@@ -6,14 +6,14 @@
   "translationStatus": "Chinese original; English translation not published",
   "path": "/blog/vibe-repo-ops/",
   "files": {
-    "assets/article.css": "b40e0cfb8b383a6bb60510dc70020e28b29c6eaefbfdf0e1fa750d5b54ba68ce",
+    "assets/article.css": "aa316c387822693ac6f93c63dad956cd03034f6207b6d176788881510e04d5be",
     "assets/article.js": "58656400045ef48c3810c1aebf0af8bf0db6d6be8e0c5bec7ae1958acfe553b7",
-    "assets/charts.js": "b350f9ca777ed3c6507fe7403bd18663887bb0361b23cb0f09c5d3cd57662476",
+    "assets/charts.js": "b34e17dc895b9d96837766997bea1104588e358aed96b4e9877524c9a7d92c58",
     "assets/favicon.svg": "f8447b51f6ce90440629efa7876d7183a14b2973b32b6bcf909a5e5c62fa2cb4",
-    "assets/figures/repo-ops-actions.svg": "3b9c0b16e4ff0b98a28a0bdcb565f9a62ba79131f70b05ee4c724b32f4fc0f8c",
-    "assets/figures/repo-ops-governance-mobile.svg": "dd01f7dc8e2df497f0bdb757324facc1b830bb4fb5409b0c255720827c81e028",
-    "assets/figures/repo-ops-governance.svg": "ab5711be6f31fd301162b74aab3cb0a4b10d31d358e4014e6abf269883747d6e",
-    "assets/figures/repo-ops-rsi.svg": "3bcbb81f0f8680dc13ade26fd23caca1719566e348692e8dc4341fa690d863ff",
+    "assets/figures/repo-ops-actions.svg": "221373379c73841b6fc5aece5a44aa5a49e8ca5b6b5bc4a1342af92db17d0c51",
+    "assets/figures/repo-ops-governance-mobile.svg": "2a6b036a7301844d92487581b72f883131ceeef384e86e5622aa5c5b5dd86e12",
+    "assets/figures/repo-ops-governance.svg": "925ff7b6605a76083ce2df6acb8e6db2f79096120f88351d16ae193d6f19ad45",
+    "assets/figures/repo-ops-rsi.svg": "6d8a1c8ab344a86e04e7f1c892b4f49b533f4935362cf9ff2e78362d6b7ec7d6",
     "assets/fonts/geist-bold.ttf": "1a9874b3be0fc168692a3d2327bccb4d28835653d3b91537a755296a467a83e3",
     "assets/fonts/geist-mono.ttf": "7022da390e9b401ea35b722f8ed2376948e70add10954bc798839b4bfe17ef3f",
     "assets/fonts/geist-regular.ttf": "ccce59465ae5c61930ada5453834f60500fbd95084d85db63e0e65fad0125455",
@@ -26,11 +26,11 @@
     "assets/logo-mark.svg": "15160f69381971508bc6c34fd62cd5205289f93cb8c61cfb69e7666d1f2cfb2b",
     "assets/media/merge-flow-demo.mp4": "bccf027bc5c4d72fecc7cca2522dabaf39d77efb11cb96a15ceb3371f44baf4b",
     "assets/tables.js": "d2ac1f58136b3821a04c211a45ea2a2eb75d608f79b9cd407651a7a1248610f0",
-    "assets/theme.css": "123ecf5440d21e9419c827e4c25b9d0fd1d96f9c50292ce6195410717a10b86e",
-    "images/repo-ops-actions.svg": "3b9c0b16e4ff0b98a28a0bdcb565f9a62ba79131f70b05ee4c724b32f4fc0f8c",
-    "images/repo-ops-governance-mobile.svg": "dd01f7dc8e2df497f0bdb757324facc1b830bb4fb5409b0c255720827c81e028",
-    "images/repo-ops-governance.svg": "ab5711be6f31fd301162b74aab3cb0a4b10d31d358e4014e6abf269883747d6e",
-    "images/repo-ops-rsi.svg": "3bcbb81f0f8680dc13ade26fd23caca1719566e348692e8dc4341fa690d863ff",
-    "index.html": "ddfe2db80cffd0ec7e68c3b23ddce8fc66f5ffb4170decb91c890eab47aa47b7"
+    "assets/theme.css": "6f11c4c21e8ee60ce4144c6f367be04cad249f122d9368633cb0b8feadb16afc",
+    "images/repo-ops-actions.svg": "221373379c73841b6fc5aece5a44aa5a49e8ca5b6b5bc4a1342af92db17d0c51",
+    "images/repo-ops-governance-mobile.svg": "2a6b036a7301844d92487581b72f883131ceeef384e86e5622aa5c5b5dd86e12",
+    "images/repo-ops-governance.svg": "925ff7b6605a76083ce2df6acb8e6db2f79096120f88351d16ae193d6f19ad45",
+    "images/repo-ops-rsi.svg": "6d8a1c8ab344a86e04e7f1c892b4f49b533f4935362cf9ff2e78362d6b7ec7d6",
+    "index.html": "c698152ca21a8fa649954a49114c64a3f1d1bfe85db6d10bf52017864b35c41d"
   }
 }
