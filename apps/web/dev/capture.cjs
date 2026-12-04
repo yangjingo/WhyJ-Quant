@@ -95,7 +95,7 @@ async (page, fixture, disconnected) => {
       glyph: getComputedStyle(element.querySelector('.ui-icon')).color,
       tooltip: getComputedStyle(element, '::after').content,
     }));
-    check(canvasFocus.glyph === 'rgb(255, 243, 196)' && canvasFocus.tooltip.includes('展开概览'), 'Canvas keyboard focus and tooltip');
+    check(canvasFocus.glyph === 'rgb(201, 154, 46)' && canvasFocus.tooltip.includes('展开概览'), 'Canvas keyboard focus and tooltip');
     await page.keyboard.press('Enter');
     check(await button('返回对话').evaluate(el => el === document.activeElement), 'Overview expansion lost focus');
     const expanded = await canvasLayout();
@@ -132,7 +132,7 @@ async (page, fixture, disconnected) => {
       };
     });
     check(stopStyle.target.join() === '44,44' && stopStyle.glyph?.join() === '14,14'
-      && stopStyle.stroke === 'rgb(255, 243, 196)' && stopStyle.background === 'rgba(0, 0, 0, 0)'
+      && stopStyle.stroke === 'rgb(201, 154, 46)' && stopStyle.background === 'rgba(0, 0, 0, 0)'
       && ['none', 'rgba(0, 0, 0, 0)'].includes(stopStyle.border),
     'Stop hover must highlight only the 14px glyph inside its 44px target: ' + JSON.stringify(stopStyle));
     await capture('05-narrow-stop-hover');

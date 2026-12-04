@@ -2,11 +2,11 @@
 :root {
   color-scheme: dark;
   --gold: #C99A2E;
-  --focus: #C99A2E;
-  --light-gold: #FFF3C4;
-  --ink: #FFF3C4;
-  --reading-text: #B8B4A8;
-  --reading-link: #C4B68E;
+  --focus: var(--gold);
+  --light-gold: var(--gold);
+  --ink: #D5D8DE;
+  --reading-text: var(--ink);
+  --reading-link: #8FAFCC;
   --muted: #8F8A7B;
   --canvas: #0C0C0C;
   --surface: #141312;

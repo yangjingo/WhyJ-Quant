@@ -1,5 +1,11 @@
 # 官网交付与部署记录
 
+## 2026-12-04 — 金色版本上线
+
+- 候选基于 main `46f67bac6b946610a66483e0877e7145f3260e33` 和配色工作树中的金色版本。中文版、英文版与博客使用 `#C99A2E` 标题、正文和交互强调色。独立发布副本构建通过，`styles.css` 的 SHA-256 为 `c4b245ec8415291887bc2a20b094842256a5b4e437f91dbb3a080add1dee4071`。
+- [Preview](https://vercel.com/yangjing-s-projects/oh-my-quant/CDxLKc6txViBxVhiKNsgiyKQYcpu) 构建 Ready。由该候选提升的 [Production](https://vercel.com/yangjing-s-projects/oh-my-quant/UepPTZmWFouxgfrumCnWMTxT831x) 为 Ready，[正式域名](https://oh-my-quant.vercel.app)已绑定。回滚目标为 `dpl_BTZRbsrsqDRj4JiBjANZYLpatWNW`。
+- 本地 Chromium 在 1440px 和 390px 验证中英文首页、Blog 列表和两篇文章。生产域名状态与绑定由 Vercel CLI 核验。
+
 ## 2026-11-29 — Desktop 1.5.0 下载入口
 
 - 候选基于 main `d6c8b03b00afee81a57dfaf0ae18feb204de1e95` 和 [#1012](https://github.com/yangjingo/WhyJ-Quant/issues/1012) 的下载源文件更新。清单 SHA-256 为 `dddf168f5474c78a19a15d80f78c4a5fc5555ab741f5371f886ad4f15d0caa6e`。中英文下载按钮打开 [Desktop v1.5.0](https://github.com/yangjingo/WhyJ-Quant/releases/tag/v1.5.0)。231 MB 指 231,231,295 字节的完整离线包，在线入口会下载这个包。

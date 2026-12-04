@@ -1,7 +1,7 @@
 .session-chart-gallery { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-block: 10px; }
 .session-chart-gallery > section { min-width: 0; padding: 12px; border: 1px solid var(--line); background: var(--panel); }
 .session-chart-gallery .showcase-candles { grid-column: 1 / -1; }
-.session-chart-gallery h3 { margin: 0; font-size: 14px; font-weight: 500; color: var(--cream); }
+.session-chart-gallery h3 { margin: 0; font-size: 14px; font-weight: 500; color: var(--text); }
 .showcase-card-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .showcase-card-header button { min-height: 36px; padding-inline: 10px; font-size: 12px; color: var(--muted); }
 .showcase-card-header button:is(:hover, [aria-pressed=true]) { color: var(--interaction-accent); }
@@ -10,7 +10,7 @@
 .showcase-legend { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px 16px; margin: 0; padding: 0; list-style: none; font-size: 12px; color: var(--muted); }
 .showcase-legend li { display: flex; align-items: center; gap: 6px; }
 .showcase-legend i { width: 8px; height: 8px; background: currentColor; border-radius: 50%; }
-.showcase-legend strong { color: var(--cream); font-weight: 500; }
+.showcase-legend strong { color: var(--text); font-weight: 500; }
 
 @media (max-width: 720px) {
   .session-chart-gallery { grid-template-columns: minmax(0, 1fr); }

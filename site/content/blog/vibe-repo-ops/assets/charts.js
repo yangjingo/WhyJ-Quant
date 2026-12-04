@@ -5,7 +5,7 @@ export const rsiCases = {
   uptrend: { close: [10, 11, 12, 13, 14], correct: [null, null, 100, 100, 100], legacy: [null, null, 100, 100, 100] },
 };
 const series = [
-  { name: "Legacy", key: "legacy", color: "var(--ink)", dash: "6 5" },
+  { name: "Legacy", key: "legacy", color: "#FFF3C4", dash: "6 5" },
   { name: "Correct", key: "correct", color: "var(--gold)", dash: "" },
 ];
 const statuses = ["Success", "Failure", "Cancelled"];

@@ -11,10 +11,9 @@
   color-scheme: dark;
   --bg: #0c0c0c;
   --panel: #141312;
-  --text: #b8b4a8;
-  --muted: #8f8a7b;
-  --cream: #fff3c4;
   --gold: #c99a2e;
+  --text: #d5d8de;
+  --muted: #8f8a7b;
   --line: #302e27;
   --red: #d87565;
   --green: #75a26f;
@@ -47,7 +46,7 @@ button {
   border-radius: 3px;
 }
 button:hover {
-  color: var(--cream);
+  color: var(--gold);
   background: #1c1b18;
 }
 button:focus-visible,
