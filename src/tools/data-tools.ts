@@ -3,6 +3,8 @@ import type { Static } from "typebox";
 import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
 import type { DataSource } from "../source/index.ts";
 import { fetchBars, searchSymbols } from "../runtime/data/source-runtime.ts";
+import { resolveTspArchiveIndicators } from "../runtime/data/observation-collection.ts";
+import type { ResearchTspDaily } from "../types/research-market-card.ts";
 import type { Market } from "../types/data.ts";
 import { inferMarket, normalizeSymbol } from "../market/symbols.ts";
 import { validateObservationCutoff } from "../market/observation-cutoff.ts";
@@ -130,6 +132,39 @@ export const fetchArchivedBarsTool: AgentTool<typeof FetchArchivedBars> = {
   },
 };
 
+const ReplayTspDailyIndicators = Type.Object({
+  archive_revision: Type.String({ pattern: "^[a-f0-9]{64}$", description: "Revision of an existing v2 trading-date daily-bar archive, as shown in Settings → Data." }),
+}, { additionalProperties: false });
+
+export const replayTspDailyIndicatorsTool: AgentTool<typeof ReplayTspDailyIndicators> = {
+  name: "replay_tsp_daily_indicators",
+  description: "Calculate all 37 pinned TSP daily OHLCV indicators from an existing v2 trading-date archive revision. Returns the latest archive row with source, price basis and formula version. Use when the user requests TSP daily indicators and provides an archive revision. Ask for the revision when absent. This is offline and does not prove market finality.",
+  label: "TSP Daily Indicators",
+  parameters: ReplayTspDailyIndicators,
+  executionMode: "sequential",
+  async execute(_id, args, signal) {
+    signal?.throwIfAborted();
+    if (!/^[a-f0-9]{64}$/.test(args.archive_revision)) return err("DATA_ASOF_ARCHIVE_UNAVAILABLE", "A valid v2 trading-date archive revision is required.");
+    const result = await resolveTspArchiveIndicators({ version: 2, revision: args.archive_revision }, signal).catch(() => undefined);
+    signal?.throwIfAborted();
+    if (!result) return err("DATA_ASOF_ARCHIVE_UNAVAILABLE", "Could not replay this v2 trading-date archive. Check the revision in Settings → Data.");
+    const { input, daily } = result.preview;
+    const { date, values } = daily.rows.at(-1)!;
+    const card: ResearchTspDaily = {
+      kind: "tsp-daily", symbol: input.symbol, source: input.source, adjustment: input.adjustment,
+      volumeUnit: result.records[0]!.volumeUnit, firstDate: input.firstTradeDate, date, barCount: daily.rows.length,
+      archiveRevision: args.archive_revision, formulaVersion: daily.formula.version, formulaRevision: daily.formula.revision, values,
+    };
+    return ok([
+      `TSP daily indicators · ${card.symbol} · ${card.date}`,
+      `Source: ${card.source} · Adjustment: ${card.adjustment} · Volume unit: ${card.volumeUnit} · Formula: v${card.formulaVersion} (${card.formulaRevision})`,
+      `Archive: ${card.archiveRevision} · ${card.firstDate} → ${card.date} · ${card.barCount} bars · Finality: unknown`,
+      "Percent fields are decimal ratios. Null values are unavailable with this input/window.",
+      ...Object.entries(values).map(([field, value]) => `${field}: ${value}`),
+    ].join("\n"), card);
+  },
+};
+
 export const searchSymbolsTool: AgentTool<typeof SearchSymbols> = {
   name: "search_symbols",
   description: "Search A-share stock symbols through Tushare stock_basic. Requires a Tushare token; US/HK search is not supported.",
@@ -213,6 +248,7 @@ export const DATA_TOOLS: AgentTool[] = [
   searchSymbolsTool,
   fetchSnapshotTool,
   fetchArchivedBarsTool,
+  replayTspDailyIndicatorsTool,
   ...AKSHARE_INDEX_TOOLS,
   ...AKSHARE_FUND_TOOLS,
 ];
