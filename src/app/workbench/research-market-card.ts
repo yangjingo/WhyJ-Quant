@@ -1,7 +1,7 @@
 import { loadDataset } from "../../storage/index.ts";
 import type { DatasetRef } from "../../types/data.ts";
 import {
-  RESEARCH_BAR_LIMIT, RESEARCH_HEADLINE_LIMIT, researchNewsUrl,
+  isResearchMarketCard, RESEARCH_BAR_LIMIT, RESEARCH_HEADLINE_LIMIT, researchNewsUrl,
   type ResearchBar, type ResearchMarketCard,
 } from "../../types/research-market-card.ts";
 import { redactModelText } from "./redaction.ts";
@@ -23,14 +23,24 @@ function bar(value: unknown): ResearchBar | undefined {
 export function projectResearchMarketCard(
   tool: string, result: unknown, secrets: readonly string[], failed: boolean,
 ): ResearchMarketCard | undefined {
-  const kind = tool === "fetch_bars" ? "history" : tool === "fetch_snapshot" ? "quote" : tool === "research_news" ? "news" : undefined;
+  const kind = tool === "fetch_bars" ? "history" : tool === "fetch_snapshot" ? "quote" : tool === "research_news" ? "news"
+    : tool === "replay_tsp_daily_indicators" ? "tsp-daily" : undefined;
   if (!kind) return;
   const unavailable = { kind: "unavailable", label: kind } as const;
   const details = record(record(result)?.details);
   if (failed || !details) return unavailable;
   const text = (value: unknown, limit: number) => typeof value === "string" ? redactModelText(value, secrets).trim().slice(0, limit) : "";
+
   const symbol = text(details.symbol, 48);
   if (!symbol) return unavailable;
+
+  if (kind === "tsp-daily") {
+    const { adjustment, volumeUnit, firstDate, date, barCount, archiveRevision, formulaVersion, formulaRevision, values } = details;
+    const card = { kind, symbol, source: text(details.source, 80), adjustment, volumeUnit, firstDate, date, barCount,
+      archiveRevision, formulaVersion, formulaRevision, values };
+    return isResearchMarketCard(card) && redactModelText(card.archiveRevision, secrets) === card.archiveRevision
+      && redactModelText(card.formulaRevision, secrets) === card.formulaRevision ? card : unavailable;
+  }
 
   if (kind === "news") {
     const news = record(details.news);

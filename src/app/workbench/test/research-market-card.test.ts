@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { projectResearchMarketCard } from "../research-market-card.ts";
-import { isResearchMarketCard } from "../../../types/research-market-card.ts";
+import { isResearchMarketCard, type ResearchTspDaily } from "../../../types/research-market-card.ts";
+import { TSP_DAILY_INDICATOR_FIELDS } from "../../../types/tsp-daily-indicators.ts";
 
 test("daily summary preserves zero volume, source, and the price date", () => {
   const dto = projectResearchMarketCard("fetch_snapshot", { details: {
@@ -27,4 +28,23 @@ test("headline projection uses bounded display fields and drops unsafe or creden
   } } }, ["secret"], false);
   expect(dto).toEqual({ kind: "news", symbol: "AAPL", status: "available",
     articles: [{ title: "Title", publishedAt, publisher: "Publisher", url: "https://example.com/public" }] });
+});
+
+test("TSP daily card preserves all fields and rejects partial or malformed replays", () => {
+  const values = Object.fromEntries(TSP_DAILY_INDICATOR_FIELDS.map(field => [field, null])) as ResearchTspDaily["values"];
+  values.rsi_14 = 0;
+  const details: ResearchTspDaily = {
+    kind: "tsp-daily", symbol: "600519.SH", source: "tushare", adjustment: "none", volumeUnit: "hand",
+    firstDate: "2026-06-01", date: "2026-06-01", barCount: 1, archiveRevision: "a".repeat(64),
+    formulaVersion: 1, formulaRevision: "b".repeat(40),
+    values,
+  };
+  const project = (overrides = {}) => projectResearchMarketCard("replay_tsp_daily_indicators", { details: { ...details, ...overrides } }, [], false);
+  expect(project()).toEqual(details);
+  expect(isResearchMarketCard(project())).toBe(true);
+  const unavailable = { kind: "unavailable", label: "tsp-daily" } as const;
+  expect(project({ values: { rsi_14: 0 } })).toEqual(unavailable);
+  expect(project({ values: { ...details.values, ma5: Infinity } })).toEqual(unavailable);
+  expect(project({ values: { ...details.values, extra: 5 } })).toEqual(unavailable);
+  expect(project({ archiveRevision: "../archive" })).toEqual(unavailable);
 });

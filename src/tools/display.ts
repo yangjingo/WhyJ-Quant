@@ -19,6 +19,7 @@ export interface ToolDisplay {
 const TOOL_DISPLAYS: Record<string, ToolDisplay> = {
   fetch_bars: { label: "Market Data · Daily Bars", title: "获取日线数据" },
   fetch_bars_archive: { label: "Market Data · Archive Bars", title: "读取历史行情存档" },
+  replay_tsp_daily_indicators: { label: "Market Data · TSP Daily Indicators", title: "TSP 日线指标" },
   search_symbols: { label: "Tushare · Search", title: "查找研究标的", provider: "tushare" },
   fetch_snapshot: { label: "Direct · Snapshot", title: "获取行情快照" },
   fetch_index_spot: { label: "AKShare · Index Spot", title: "获取指数行情", provider: "akshare" },

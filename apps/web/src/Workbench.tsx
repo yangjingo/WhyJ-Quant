@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, 
 import type { ArtifactSummary, ToolActivity, Turn, WorkbenchClient } from "./client/contract";
 import { isResearchMarketCard } from "../../../src/types/research-market-card";
 import type { ChartView } from "./features/research-market/Cards";
+import type { DailyIndicatorGroup } from "./features/research-market/DailyIndicators";
 import { createWorkbenchStore } from "./state/workbench-store";
 import { Composer } from "./components/Composer";
 import { Header, Sessions, Footer } from "./components/Chrome";
@@ -33,7 +34,7 @@ export function Workbench({ client }: { client: WorkbenchClient }) {
   const [sidebar, setSidebar] = useState(false);
   const [overview, setOverview] = useState(() => window.innerWidth > 760);
   const [overviewExpanded, setOverviewExpanded] = useState(false);
-  const [canvasSelection, setCanvasSelection] = useState<CardSelection | null>(null);
+  const [canvasSelection, setCanvasSelection] = useState<(CardSelection & { dailyGroup?: DailyIndicatorGroup }) | null>(null);
   const [expandedPrice, setExpandedPrice] = useState<(CardSelection & { trigger: HTMLButtonElement }) | null>(null);
   const [chartViews, setChartViews] = useState<Record<string, ChartView>>({});
   const overviewElement = useRef<HTMLElement>(null);
@@ -81,8 +82,8 @@ export function Workbench({ client }: { client: WorkbenchClient }) {
   const expandedCard = expandedPrice?.sessionId === selected && snapshot?.identity.sessionId === selected
     ? snapshot.turns.find(turn => turn.id === expandedPrice.turnId)?.activity?.find(activity => activity.id === expandedPrice.activityId)?.marketCard
     : undefined;
-  const openCard = (turnId: string, activityId: string) => {
-    setCanvasSelection({ sessionId: selected, turnId, activityId });
+  const openCard = (turnId: string, activityId: string, dailyGroup?: DailyIndicatorGroup) => {
+    setCanvasSelection({ sessionId: selected, turnId, activityId, dailyGroup });
     setSidebar(false);
     setOverview(true);
     if (window.innerWidth <= 760) setOverviewExpanded(true);
@@ -110,8 +111,10 @@ export function Workbench({ client }: { client: WorkbenchClient }) {
     const key = JSON.stringify([selected, turn.id, activity.id]);
     return <Suspense key={key} fallback={<p className="supporting" role="status">{t("行情卡片加载中…")}</p>}>
       <ResearchCard pane={pane} card={card} view={chartViews[key]}
+      dailyGroup={pane === "canvas" ? canvasSelection?.dailyGroup : undefined}
+      openDailyGroup={pane === "session" && card.kind === "tsp-daily" ? group => openCard(turn.id, activity.id, group) : undefined}
       changeView={chart => setChartViews(previous => ({ ...previous, [key]: chart }))}
-      actions={pane === "session"
+      actions={pane === "session" && card.kind !== "tsp-daily"
         ? <div className="research-market-actions">
           {"rows" in card && <IconButton className="research-expand-action" name="maximize-2" label={t("展开行情")} onClick={event => setExpandedPrice({ sessionId: selected, turnId: turn.id, activityId: activity.id, trigger: event.currentTarget })} />}
           <IconButton name="panel-right-open" label={t("在 Canvas 打开")} controls="overview" onClick={() => openCard(turn.id, activity.id)} />

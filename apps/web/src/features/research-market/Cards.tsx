@@ -7,6 +7,7 @@ import type { MarketQuote, ToolActivity } from "../../client/contract";
 import { Icon, IconButton } from "../../components/UI";
 import { useText } from "../../i18n";
 import { isResearchMarketCard, researchNewsUrl, type ResearchBar, type ResearchMarketCard } from "../../../../../src/types/research-market-card";
+import { DailyIndicators, type DailyIndicatorGroup } from "./DailyIndicators";
 
 const PriceChart = lazy(() => import("./PriceChart").then(module => ({ default: module.PriceChart })));
 const plotModes = [["line", "折线"], ["candle", "K 线"]] as const;
@@ -16,13 +17,17 @@ export interface ChartView { range: "20" | "60" | "all"; mode: PlotMode }
 const defaultChartView: ChartView = { range: "all", mode: "line" };
 const rowsInRange = (rows: ResearchBar[], range: ChartView["range"]) => range === "all" ? rows : rows.slice(-Number(range));
 
-const labels = { quote: "行情摘要", history: "历史行情", news: "标的新闻", unavailable: "行情资料" };
+const labels = { quote: "行情摘要", history: "历史行情", news: "标的新闻", unavailable: "行情资料", "tsp-daily": "TSP 日线指标" };
 const adjustments = new Map([["forward-adjusted", "前复权"], ["unadjusted", "未复权"], ["unit-nav", "单位净值"], ["index-level", "指数点位"]]);
 const originLabels = new Map([["provider", "来源返回"], ["cache", "缓存"], ["stale-cache", "旧缓存"]]);
 const displayNumber = (value: number | null) => value === null ? "—" : value.toLocaleString("en-US", { maximumFractionDigits: 6 });
 const headlineTime = new Intl.DateTimeFormat("zh-CN", { dateStyle: "short", timeStyle: "short", timeZone: "UTC" });
 
-type CardContext = { card?: ResearchMarketCard; tool?: ToolActivity; chart: ChartView; changeChart(view: ChartView): void; groups?: Record<string, MarketQuote[]> };
+type CardContext = {
+  card?: ResearchMarketCard; tool?: ToolActivity; chart: ChartView; changeChart(view: ChartView): void;
+  groups?: Record<string, MarketQuote[]>;
+  dailyGroup?: DailyIndicatorGroup; openDailyGroup?(group: DailyIndicatorGroup): void;
+};
 const Context = createContext<CardContext>({ chart: defaultChartView, changeChart() {} });
 const dataRef = z.object({ dataRef: z.literal("tool-result") });
 const observationFields = z.object({
@@ -41,6 +46,7 @@ const catalog = defineCatalog(schema, {
       description: "Full-screen table or chart populated from a market card",
     },
     Headlines: { props: dataRef, description: "Source-backed headlines" },
+    TspDailyIndicators: { props: dataRef, description: "Validated daily OHLCV indicators from a TSP archive replay" },
     Notice: { props: dataRef, description: "Unavailable Source observation" },
     ToolOutcome: { props: dataRef, description: "Concise view of a recorded tool result" },
     ObservationTable: { props: z.object({ count: z.number() }), description: "Validated daily observations from this turn" },
@@ -194,6 +200,10 @@ const { registry } = defineRegistry(catalog, { components: {
   Stack: ({ children }) => <>{children}</>,
   QuoteGroup: ({ props }) => <QuoteGroup {...props} />,
   PriceSummary, PriceHistory, Headlines,
+  TspDailyIndicators: function TspDailyIndicators() {
+    const { card, dailyGroup, openDailyGroup } = useContext(Context);
+    return card?.kind === "tsp-daily" ? <DailyIndicators card={card} selectedGroup={dailyGroup} openGroup={openDailyGroup} /> : null;
+  },
   ToolOutcome,
   PriceDetail: ({ props }) => <PriceDetail display={props.display} />,
   Notice: function Notice() {
@@ -235,7 +245,7 @@ const { registry } = defineRegistry(catalog, { components: {
   },
 } });
 
-const cardComponents = { quote: "PriceSummary", history: "PriceHistory", news: "Headlines", unavailable: "Notice" };
+const cardComponents = { quote: "PriceSummary", history: "PriceHistory", news: "Headlines", unavailable: "Notice", "tsp-daily": "TspDailyIndicators" };
 function RenderSpec({ spec }: { spec: Spec }) {
   return <JSONUIProvider registry={registry}><Renderer spec={spec} registry={registry} /></JSONUIProvider>;
 }
@@ -273,21 +283,24 @@ export function ResearchObservations({ activity }: { activity: readonly ToolActi
   return spec && <RenderSpec spec={spec} />;
 }
 
-export function ResearchCard({ card, view = defaultChartView, changeView, actions, pane = "session" }: {
+export function ResearchCard({ card, view = defaultChartView, changeView, actions, pane = "session", dailyGroup, openDailyGroup }: {
   card: ResearchMarketCard; view?: ChartView; changeView(view: ChartView): void; actions?: ReactNode; pane?: "session" | "canvas";
+  dailyGroup?: DailyIndicatorGroup; openDailyGroup?(group: DailyIndicatorGroup): void;
 }) {
   const t = useText();
   const title = t(labels[card.kind === "unavailable" ? card.label : card.kind]);
   const type = cardComponents[card.kind];
   const spec = useMemo<Spec>(() => ({ root: "content", elements: { content: { type, props: { dataRef: "tool-result" }, children: [] } } }), [type]);
+  const content = <Context.Provider value={{ card, chart: view, changeChart: changeView, dailyGroup, openDailyGroup }}>
+    <RenderSpec spec={spec} />
+  </Context.Provider>;
+  if (card.kind === "tsp-daily") return content;
   return <section className="research-market-card" data-pane={pane} aria-label={title} data-card={card.kind}>
     <div className="research-market-header">
       <div><h3>{title}</h3>{"symbol" in card && <span className="research-market-symbol">{card.symbol}</span>}</div>
       {actions}
     </div>
-    <Context.Provider value={{ card, chart: view, changeChart: changeView }}>
-      <RenderSpec spec={spec} />
-    </Context.Provider>
+    {content}
   </section>;
 }
 

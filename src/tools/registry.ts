@@ -59,6 +59,11 @@ const DEFAULT_BUILTIN_TOOL_REGISTRATIONS: BuiltinToolRegistration[] = [
   { tool: mustTool(DATA_TOOLS, "search_symbols"), domain: "data", display: mustDisplay("search_symbols"), requirements: SEARCH_REQUIREMENTS },
   { tool: mustTool(DATA_TOOLS, "fetch_snapshot"), domain: "data", display: mustDisplay("fetch_snapshot"), requirements: dailyRequirements() },
   { tool: mustTool(DATA_TOOLS, "fetch_bars_archive"), domain: "data", display: mustDisplay("fetch_bars_archive"), requirements: ARCHIVED_BARS_REQUIREMENTS },
+  { tool: mustTool(DATA_TOOLS, "replay_tsp_daily_indicators"), domain: "data", display: mustDisplay("replay_tsp_daily_indicators"), requirements: {
+    capability: "archived-bars", routes: [{ provider: "local", markets: ["A"], dependencies: [],
+      permission: "Read one immutable v2 trading-date daily-bar archive by revision and calculate TSP OHLCV locally." }],
+    effects: ["local-read"], limitations: "Requires an intact local archive. Calculation windows use the archived observations. Market finality is unknown.",
+  } },
   { tool: mustTool(DATA_TOOLS, "fetch_index_spot"), domain: "data", display: mustDisplay("fetch_index_spot"), requirements: INDEX_SPOT_REQUIREMENTS },
   { tool: mustTool(DATA_TOOLS, "fetch_index_info"), domain: "data", display: mustDisplay("fetch_index_info"), requirements: akshareRequirements("index-catalog", ["index_stock_info"], ["A"]) },
   { tool: mustTool(DATA_TOOLS, "fetch_index_constituents"), domain: "data", display: mustDisplay("fetch_index_constituents"), requirements: akshareRequirements("index-constituents", ["index_stock_cons_csindex", "index_stock_cons_sina", "index_stock_cons"], ["A"]) },

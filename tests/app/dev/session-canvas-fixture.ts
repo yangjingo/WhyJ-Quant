@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DEFAULT_SETTINGS } from "../../../src/types/config.ts";
-import { saveBars, saveSettings } from "../../../src/storage/index.ts";
+import { archiveTradingDateObservations, saveBars, saveSettings } from "../../../src/storage/index.ts";
+import { toTradingDateBarObservations } from "../../../src/source/index.ts";
 import { createDefaultSessionDependencies } from "../../../src/runtime/session-dependencies.ts";
 import { createWorkbenchService } from "../../../src/app/workbench/service.ts";
 import { startWorkbenchServer } from "../../../src/app/workbench/server.ts";
@@ -19,6 +20,7 @@ const symbol = "600519.SH";
 const source = "akshare";
 const sessionShowcase = process.argv.includes("--session-showcase");
 const observations = process.argv.includes("--observations");
+const tspDaily = process.argv.includes("--tsp-daily");
 const rows = Array.from({ length: 140 }, (_, index) => new Date(Date.UTC(2026, 5, 1 + index)))
   .filter(date => date.getUTCDay() > 0 && date.getUTCDay() < 6).slice(0, 90).map((date, index) => {
     const open = 1400 + index * 0.78 + Math.sin(index / 4) * 13;
@@ -30,6 +32,16 @@ const rows = Array.from({ length: 140 }, (_, index) => new Date(Date.UTC(2026, 5
 const start = rows[0]!.date, end = rows.at(-1)!.date;
 const dataset = await saveBars(symbol, source, rows, start, end, undefined, undefined, "unadjusted");
 if (!dataset) throw new Error("Could not prepare the local dataset fixture");
+
+const indicatorArchive = (bars: typeof rows) => archiveTradingDateObservations(toTradingDateBarObservations({
+  timeMode: "trading-date", symbol, market: "A", assetType: "stock", calendarTimeZone: "Asia/Shanghai",
+  requested: { startDate: bars[0]!.date, endDate: bars.at(-1)!.date }, interval: "1d", adjustment: "none",
+  source: "tushare", endpoint: "daily", observedAt: new Date().toISOString(), coverage: "unknown",
+  volumeUnit: "hand", amountUnit: "CNY-thousand",
+  data: bars.map(({ date, ...bar }) => ({ ...bar, tradeDate: date, sourceTimestamp: null })),
+}));
+const dailyRef = tspDaily ? await indicatorArchive(rows) : undefined;
+const shortDailyRef = tspDaily ? await indicatorArchive(rows.slice(0, 1)) : undefined;
 
 let runNumber = 0;
 const observationWindows = [[0, 11], [11, 22], [22, 34]] as const;
@@ -47,6 +59,27 @@ const model = Bun.serve({ hostname: "127.0.0.1", port: 0, idleTimeout: 60, async
       const push = (delta: unknown, finishReason: string | null = null) => controller.enqueue(encode.encode(
         `data: ${JSON.stringify({ id, object: "chat.completion.chunk", created: 0, model: payload.model, choices: [{ index: 0, delta, finish_reason: finishReason }] })}\n\n`));
       const finish = (reason: string) => { push({}, reason); controller.enqueue(encode.encode("data: [DONE]\n\n")); controller.close(); };
+      if (tspDaily && /\bTSP\b/i.test(user)) {
+        const chinese = /\p{Script=Han}/u.test(user);
+        const ref = /\bSHORT\b/i.test(user) ? shortDailyRef : dailyRef;
+        if (!completedTools) {
+          push({ role: "assistant", content: chinese ? "正在读取固定的日线样本归档，计算 37 项 TSP 指标。" : "Reading a fixed daily-bar sample and calculating 37 TSP indicators." });
+          timer = setTimeout(() => {
+            push({ tool_calls: [{ index: 0, id: id + "-tsp", type: "function", function: {
+              name: "replay_tsp_daily_indicators",
+              arguments: JSON.stringify({ archive_revision: /\bUNAVAILABLE\b/i.test(user) ? "a".repeat(64) : ref!.revision }),
+            } }] });
+            finish("tool_calls");
+          }, 1600);
+        } else {
+          push({ role: "assistant", content: chinese ? "工具结果已返回。展开 Canvas 可查看指标口径。" : "The archive replay has returned. Open Canvas to explore each indicator." });
+          timer = setTimeout(() => {
+            push({ content: chinese ? "\n\n这是本地交互预览，行情来自合成样本。" : "\n\nThis preview uses synthetic daily bars." });
+            finish("stop");
+          }, 6800);
+        }
+        return;
+      }
       if (observations) {
         const fullHistory = user.includes("Compare date ranges");
         const window = (fullHistory ? [[0, rows.length - 1]] : observationWindows)[completedTools];

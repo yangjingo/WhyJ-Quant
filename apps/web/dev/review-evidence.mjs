@@ -75,6 +75,8 @@ try {
   receipt.frontend = await capture(page, currentHost, 'http://127.0.0.1:4177/');
   const observations = await startHost(join(web, 'dist'), ['--observations'], 'tests/app/dev/session-canvas-fixture.ts');
   receipt.session = await (await import('./review-session-language.mjs')).captureSessionLanguages(browser, observations.origin, output);
+  const tspDaily = await startHost(join(web, 'dist'), ['--tsp-daily'], 'tests/app/dev/session-canvas-fixture.ts');
+  receipt.tspDaily = await (await import('./review-tsp-daily-evidence.mjs')).captureTspDaily(browser, tspDaily.origin, output);
   const transcript = await startHost(join(web, 'dist'), ['--session-transcript']);
   const transcriptPage = await context.newPage();
   try {
