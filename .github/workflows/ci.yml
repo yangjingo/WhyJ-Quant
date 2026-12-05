@@ -53,6 +53,8 @@ jobs:
         run: bun test src/storage/test/resource-leases.test.ts
       - name: Test Desktop failure comparison
         run: node --test .github/scripts/desktop-failure-comparison.test.mjs
+      - name: Test Kimi review workflow
+        run: node --test .github/scripts/kimi-pr-review.test.mjs
       - name: Install browser for production Web acceptance
         if: runner.os == 'Linux'
         run: |
