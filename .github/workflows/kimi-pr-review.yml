@@ -30,8 +30,9 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      body: ${{ steps.review.outputs.body }}
       head: ${{ steps.review.outputs.head }}
+      base: ${{ steps.review.outputs.base }}
+      comments: ${{ steps.review.outputs.comments }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -48,7 +49,7 @@ jobs:
           MANUAL_PR_NUMBER: ${{ inputs.pr_number }}
         with:
           script: |
-            const { eligiblePullRequest, reviewBody, reviewDiff } = await import(
+            const { eligiblePullRequest, reviewBody, reviewComments = () => [], reviewDiff } = await import(
               process.env.GITHUB_WORKSPACE + '/.github/scripts/kimi-pr-review.mjs'
             );
             const event = context.payload.pull_request;
@@ -63,47 +64,54 @@ jobs:
             }
             const { data: diff } = await github.rest.pulls.get({ ...params, mediaType: { format: 'diff' } });
             const { data: current } = await github.rest.pulls.get(params);
-            if (current.head.sha !== pr.head.sha) {
-              core.notice('PR head changed while fetching the diff.');
+            if (current.head.sha !== pr.head.sha || current.base.sha !== pr.base.sha) {
+              core.notice('PR head or base changed while fetching the diff.');
               return;
             }
             const credentials = { baseUrl: process.env.KIMI_REVIEW_BASE_URL, apiKey: process.env.KIMI_REVIEW_API_KEY };
-            const result = await reviewDiff(diff, credentials);
-            const body = reviewBody(result, pr.head.sha, credentials);
+            const result = await reviewDiff(diff, { ...credentials, title: pr.title ?? '', description: pr.body ?? '' });
+            const body = reviewBody(result, pr.head.sha, credentials, event?.base?.sha || context.sha);
             await core.summary.addRaw(body).write();
             if (result.coverage?.kind === 'skipped') {
               core.notice(result.coverage.reason);
               return;
             }
-            if (event) {
-              core.setOutput('body', body);
-              core.setOutput('head', pr.head.sha);
-            }
+            if (!event) return;
+            const comments = reviewComments(result, credentials);
+            if (!comments.length) return;
+            core.setOutput('head', pr.head.sha);
+            core.setOutput('base', pr.base.sha);
+            core.setOutput('comments', JSON.stringify(comments));
 
   publish:
-    if: github.event_name == 'pull_request' && needs.review.outputs.body != ''
+    if: github.event_name == 'pull_request' && needs.review.outputs.comments != ''
     needs: review
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
       pull-requests: write
     steps:
-      - name: Publish the advisory review
+      - name: Publish inline findings
         uses: actions/github-script@v8
         env:
-          REVIEW_BODY: ${{ needs.review.outputs.body }}
           REVIEW_HEAD: ${{ needs.review.outputs.head }}
+          REVIEW_BASE: ${{ needs.review.outputs.base }}
+          REVIEW_COMMENTS: ${{ needs.review.outputs.comments }}
         with:
           script: |
-            const { REVIEW_BODY: body, REVIEW_HEAD: head } = process.env;
+            const { REVIEW_HEAD: head, REVIEW_BASE: base, REVIEW_COMMENTS: rawComments } = process.env;
+            const comments = JSON.parse(rawComments);
+            if (!comments.length) return;
             const params = { ...context.repo, pull_number: context.payload.pull_request.number };
             const { data: pr } = await github.rest.pulls.get(params);
-            if (pr.state !== 'open' || pr.draft || pr.base.ref !== 'main' || pr.head.sha !== head) {
-              core.notice('PR is closed, out of scope, or its head has changed.');
+            if (pr.state !== 'open' || pr.draft || pr.base.ref !== 'main' || pr.base.sha !== base || pr.head.sha !== head) {
+              core.notice('PR is closed, out of scope, or its revision has changed.');
               return;
             }
-            const marker = '<!-- kimi-pr-review:' + head + ' -->';
+            const marker = '<!-- kimi-pr-review-inline:' + head + ' -->';
             for await (const { data } of github.paginate.iterator(github.rest.pulls.listReviews, params)) {
               if (data.some(review => review.user?.login === 'github-actions[bot]' && review.body?.includes(marker))) return;
             }
-            await github.rest.pulls.createReview({ ...params, commit_id: head, event: 'COMMENT', body: marker + '\n' + body });
+            await github.rest.pulls.createReview({
+              ...params, commit_id: head, event: 'COMMENT', body: marker, comments
+            });
