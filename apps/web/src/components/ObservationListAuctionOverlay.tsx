@@ -35,7 +35,6 @@ type AuctionPoint = ObservationListAuctionOverlayPreview["overlay"]["rows"][numb
 const label = { price: "竞价价格", matchedQuantity: "匹配量", unmatchedQuantity: "未匹配量" } as const;
 const side = { buy: "买方剩余", sell: "卖方剩余", balanced: "平衡" } as const;
 const availability = { observed: "已观测", missing: "未提供序列", empty: "空序列" } as const;
-const show = (value: number | null) => value === null ? "暂无" : String(value);
 
 function AuctionPriceChart({ points }: { points: AuctionPoint[] }) {
   const t = useText();
@@ -90,7 +89,7 @@ export function AuctionOverlayResult({ result }: { result: ObservationListAuctio
   const row = overlay.rows.find(item => item.symbol === symbol);
   const selected = row?.points.find(point => point.time === time) ?? row?.points.at(-1);
   const display = (role: keyof typeof label) => selected && row?.ambiguous.some(item => item.role === role && item.time === selected.time)
-    ? t("重复时刻") : show(selected?.[role] ?? null);
+    ? t("重复时刻") : String(selected?.[role] ?? t("暂无"));
   return <div className="observation-list-result">
     <p className="supporting">TSP · {input.datasetId} · {overlay.tradeDate}{t(" · 上海时间")}</p>
     <label className="field-row">{t("竞价标的")}<select value={symbol} onChange={event => { select(event.currentTarget.value); selectTime(undefined); }}>

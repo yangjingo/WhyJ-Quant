@@ -48,6 +48,7 @@ export function Workbench({ client }: { client: WorkbenchClient }) {
   const [positions] = useState(() => new Map<string, number>());
   const [clientSettings, setClientSettings] = useState<ClientSettings>(readClientSettings);
   const t = textFor(clientSettings.language);
+  const connectionError = typeof view.error === "string" ? t(view.error) : view.error && t(view.error.message, view.error.values);
   useLayoutEffect(() => { document.documentElement.lang = clientSettings.language; }, [clientSettings.language]);
   const [settingsSaved, setSettingsSaved] = useState(true);
   const updateClientSettings = (next: ClientSettings) => { setClientSettings(next); setSettingsSaved(writeClientSettings(next)); };
@@ -166,7 +167,7 @@ export function Workbench({ client }: { client: WorkbenchClient }) {
             <SessionRunBadge state={snapshot?.state} loading={view.phase === "loading"} hasSessions={view.sessions.length > 0} />
           </div>
         </div>
-        {view.error && <div role="alert" className="connection-error">{t(view.error)} <button onClick={() => void store.load()}>{t("重新连接")}</button><button aria-label={t("关闭提示")} onClick={store.clearError}><Icon name="x" /></button></div>}
+        {connectionError && <div role="alert" className="connection-error">{connectionError} <button onClick={() => void store.load()}>{t("重新连接")}</button><button aria-label={t("关闭提示")} onClick={store.clearError}><Icon name="x" /></button></div>}
         {operationError && <div role="alert" className="connection-error">{t(operationError)} <button onClick={() => void store.load()}>{t("重新读取")}</button><button aria-label={t("关闭提示")} onClick={() => setOperationError("")}><Icon name="x" /></button></div>}
         {view.storageWarning && <div role="status" className="connection-error">{t(view.storageWarning)}</div>}
         {(snapshot?.state === "interrupted" || snapshot?.recovery?.acknowledgementRequired) && <div role="status" className="recovery-notice">
@@ -191,7 +192,7 @@ export function Workbench({ client }: { client: WorkbenchClient }) {
       <Overview elementRef={overviewElement} hidden={!overview} snapshot={view.market ?? snapshot?.market ?? null} error={view.marketError} onRefresh={client.refreshMarket ? failedOnly => void store.refreshMarket(failedOnly) : undefined} portfolio={view.preferences.portfolio} research={canvasTurn && canvasActivity ? renderMarketCard(canvasTurn, canvasActivity, "canvas") : undefined} onBackToMarket={returnToMarket} expanded={overviewExpanded} onExpand={() => { setSidebar(false); if (overviewExpanded) restoreOverviewScroll.current = true; else collapsedOverviewScroll.current = overviewElement.current?.scrollTop ?? 0; if (overviewExpanded && window.innerWidth <= 760) setOverview(false); setOverviewExpanded(!overviewExpanded); if (overviewExpanded && window.innerWidth <= 760) focusInput(); }} onClose={closeOverview}>
         {snapshot && client.readThesis && client.establishThesis && client.saveThesisReview && <ThesisDashboard key={selected} client={client} snapshot={snapshot} portfolio={view.preferences.portfolio} refresh={() => store.select(selected)} onReport={artifact => { setReport({ sessionId: selected, artifact }); setResearch(null); }} />}
       </Overview>
-      {reportOpen && snapshot && <Suspense fallback={<p role="status">{t("正在打开报告视图…")}</p>}><ReportView key={report.artifact.id + report.artifact.sha256} client={client}
+      {reportOpen && snapshot && <Suspense fallback={<p role="status">{t("正在打开报告视图…")}</p>}><ReportView key={report.artifact.id + report.artifact.sha256} client={client} language={clientSettings.language}
         request={{ workspaceId: snapshot.identity.workspaceId, sessionId: selected, artifactId: report.artifact.id, sha256: report.artifact.sha256 }} artifact={report.artifact} onClose={closeReport} /></Suspense>}
       {!reportOpen && expandedPrice && isResearchMarketCard(expandedCard) && "rows" in expandedCard && <Suspense fallback={null}>
         <ExpandedPriceView card={expandedCard} view={chartViews[JSON.stringify([selected, expandedPrice.turnId, expandedPrice.activityId])]} onClose={closePriceDetails} />

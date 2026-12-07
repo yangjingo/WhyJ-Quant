@@ -1,4 +1,4 @@
-import { useText } from "../i18n";
+import { useText, type Translate } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 import type { ObservationIntradayPreview, ObservationIntradayRequest, WorkbenchClient } from "../client/contract";
 
@@ -26,10 +26,10 @@ const number = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 4 });
 const percent = new Intl.NumberFormat("zh-CN", { style: "percent", maximumFractionDigits: 4 });
 const revision = /^[a-f0-9]{64}$/;
 
-function display(value: number | null | undefined, kind: "price" | "percent" | "ratio") {
-  if (value == null) return "暂无";
+function display(t: Translate, value: number | null | undefined, kind: "price" | "percent" | "ratio") {
+  if (value == null) return t("暂无");
   if (kind === "percent") return percent.format(value);
-  return number.format(value) + (kind === "ratio" ? "×" : " 元");
+  return number.format(value) + (kind === "ratio" ? "×" : t(" 元"));
 }
 
 export function IntradayIndicatorResult({ result, minute }: { result: ObservationIntradayPreview; minute: string }) {
@@ -46,7 +46,7 @@ export function IntradayIndicatorResult({ result, minute }: { result: Observatio
         {indicatorGroups.map(group => <details key={group.title} open>
           <summary>{t(group.title)}</summary>
           <dl className="observation-indicator-values">
-            {group.fields.map(([field, label, kind]) => <div key={field}><dt>{t(label)}</dt><dd>{t(display(row.values[field], kind))}</dd></div>)}
+            {group.fields.map(([field, label, kind]) => <div key={field}><dt>{t(label)}</dt><dd>{display(t, row.values[field], kind)}</dd></div>)}
           </dl>
         </details>)}
         <details open>
@@ -60,7 +60,7 @@ export function IntradayIndicatorResult({ result, minute }: { result: Observatio
         </details>
       </div>
     </> : <p role="status" className="supporting">{t("归档中没有该日期的常规分钟记录。")}</p>}
-    {result.openingBoundaries.map(item => <p key={item.tradeTime} className="supporting">{t("开盘边界 ")}{item.tradeTime}{t(" · 成交量 ")}{number.format(item.volume)}{t(" 股 · 成交额 ")}{t(display(item.amount, "price"))}
+    {result.openingBoundaries.map(item => <p key={item.tradeTime} className="supporting">{t("开盘边界 ")}{item.tradeTime}{t(" · 成交量 ")}{number.format(item.volume)}{t(" 股 · 成交额 ")}{display(t, item.amount, "price")}
     </p>)}
   </>;
 }

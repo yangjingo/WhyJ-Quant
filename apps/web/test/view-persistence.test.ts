@@ -116,7 +116,10 @@ test("failed target selection preserves the current conversation and draft", asy
   const store = createWorkbenchStore({ ...base, session: async id => { if (id === "empty") throw new Error("damaged target"); return base.session(id); } }, memory());
   await store.load(); store.setDraft("Keep current work"); const before = store.getSnapshot();
   await store.select("empty"); expect(store.getSnapshot()).toMatchObject({ selected: before.selected, snapshot: before.snapshot, draft: "Keep current work", phase: "ready" });
-  expect(store.getSnapshot().error).toContain("damaged target");
+  expect(store.getSnapshot().error).toEqual({
+    message: "切换会话“{0}”失败：{1}",
+    values: [before.sessions.find(row => row.sessionId === "empty")?.name ?? "empty", "damaged target"],
+  });
 });
 
 test("a late failed selection cannot replace a newer selected conversation or draft", async () => {

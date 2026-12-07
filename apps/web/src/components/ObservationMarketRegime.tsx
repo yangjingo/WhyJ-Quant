@@ -10,8 +10,11 @@ const percentileLabels: Record<string, string> = {
   ladderCompletenessFraction: "梯队完整度",
 };
 const number = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 });
-const show = (value: number | null | undefined, unit = "") => value == null ? "暂无" : number.format(value) + unit;
-const pct = (value: number | null | undefined) => show(value == null ? null : value * 100, "%");
+function regimeValues(t: Translate) {
+  const show = (value: number | null | undefined, unit = "") => value == null ? t("暂无") : number.format(value) + unit;
+  const pct = (value: number | null | undefined) => show(value == null ? null : value * 100, "%");
+  return { show, pct };
+}
 const phaseLabel = (phase: ObservationRegimePhase | null | undefined) => phase ? phases[phase] : "暂无阶段";
 const stateLabel = (state: ObservationRegimeState | null | undefined) => state ? states[state] : "暂无状态";
 
@@ -79,6 +82,7 @@ function Values({ values }: { values: [string, string][] }) {
 
 function RegimeSession({ row }: { row: Row }) {
   const t = useText();
+  const { show, pct } = regimeValues(t);
   const { regime, phase, phaseFutureFields, daily, ladder, market, benchmark, concepts } = row;
   const breadth = daily?.breadth, activity = daily?.activity, dimensions = regime?.dimensions;
   return <section aria-label={t("交易日指标")}>
@@ -118,6 +122,7 @@ function RegimeSession({ row }: { row: Row }) {
 
 export function ObservationMarketRegimeResult({ result }: { result: ObservationMarketRegimePreview }) {
   const t = useText();
+  const { show, pct } = regimeValues(t);
   const [date, setDate] = useState(result.rows.at(-1)?.tradingDate ?? "");
   const { summary, calendar, phase } = result;
   const selected = result.rows.find(row => row.tradingDate === date);

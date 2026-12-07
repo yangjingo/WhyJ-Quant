@@ -10,6 +10,15 @@
   window.addEventListener("message", event => {
     if (event.source !== parent || event.origin !== location.origin) return;
     const value = event.data;
+    if (value?.type === "report-shell-language") {
+      if ((value.language === "en" || value.language === "zh-CN") && typeof value.title === "string" &&
+        typeof value.bodyTitle === "string" && value.title.length <= 160 && value.bodyTitle.length <= 160) {
+        document.documentElement.lang = value.language;
+        document.title = value.title;
+        frame.title = value.bodyTitle;
+      }
+      return;
+    }
     if (!value || value.type !== "render-report" || typeof value.id !== "string" || value.id.length > 160
       || typeof value.html !== "string" || value.html.length > 8 * 1024 * 1024
       || typeof value.echarts !== "string" || value.echarts.length > 2 * 1024 * 1024) return;

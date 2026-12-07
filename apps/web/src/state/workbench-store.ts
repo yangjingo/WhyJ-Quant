@@ -8,7 +8,7 @@ export interface ViewState {
   selected: string | null;
   snapshot: SessionSnapshot | null;
   preferences: Preferences;
-  error: string | null;
+  error: string | { message: string; values: readonly string[] } | null;
   draft: string;
   storageWarning: string | null;
   market: MarketSnapshot | null;
@@ -72,8 +72,9 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
     } catch (error) {
       if (ticket === generation) {
         const target = view.sessions.find(session => session.sessionId === id)?.name ?? id;
-        report(new Error(`切换会话“${target}”失败：${error instanceof Error ? error.message : String(error)}`));
-        publish({ phase: view.snapshot ? "ready" : "error" });
+        publish({ phase: view.snapshot ? "ready" : "error", error: {
+          message: "切换会话“{0}”失败：{1}", values: [target, error instanceof Error ? error.message : String(error)],
+        } });
       }
     }
   };
