@@ -56,6 +56,14 @@ test("shows both windows, selectable dates, daily missingness and phase evidence
   expect(renderToStaticMarkup(<ObservationMarketRegimeResult result={{ ...result, rows: [] }} />)).toContain("当前窗口没有可绘制");
 });
 
+test("localizes missing observations and keeps zero in the English replay", () => {
+  const html = renderToStaticMarkup(<ObservationMarketRegimeResult result={result} />, "en");
+  expect(html).not.toContain("暂无");
+  expect(html).toContain("<dd>N/A</dd>");
+  expect(html).toContain("<dd>0</dd>");
+  expect(html).toContain("示例概念");
+});
+
 test("retains optional Host compatibility and only submits a digest", () => {
   expect(renderToStaticMarkup(<ObservationMarketRegime read={undefined} />)).toContain("当前服务不支持市场状态回放");
   const html = renderToStaticMarkup(<ObservationMarketRegime read={async () => result} />);

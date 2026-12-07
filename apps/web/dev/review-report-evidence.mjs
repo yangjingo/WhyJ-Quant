@@ -35,9 +35,39 @@ export async function captureReport({ browser, output, root }) {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.frameLocator('iframe[title="隔离交互报告"]').frameLocator('iframe[title="报告正文"]').locator('body').evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({ path: join(directory, '00-report-overview.png'), scale: 'css' });
+    const report = page.locator('.report-view');
+    const shell = report.frameLocator('.report-frame');
+    const content = shell.locator('#report');
+    const originalPreview = await content.getAttribute('src');
+    let reads = 0;
+    const countRead = request => { if (new URL(request.url()).pathname === '/api/workbench/report') reads++; };
+    page.on('request', countRead);
+    try {
+      await report.getByText('版本与内容校验', { exact: true }).click();
+      await report.locator('.report-digests').getByText(/\d 字节$/).waitFor();
+      await page.getByRole('button', { name: '界面设置', exact: true }).click();
+      await page.getByLabel('语言', { exact: true }).selectOption('en');
+      await page.getByLabel('Language', { exact: true }).waitFor();
+      await page.keyboard.press('Escape');
+      await report.getByRole('status').filter({ hasText: 'Sandboxed preview' }).waitFor();
+      await shell.locator('html[lang="en"]').waitFor({ state: 'attached' });
+      await shell.locator('#report[title="Report content"]').waitFor({ state: 'attached' });
+      await report.locator('.report-digests').getByText(/\d bytes$/).waitFor();
+      await page.screenshot({ path: join(directory, '01-report-language-en.png'), scale: 'css' });
+      await page.getByRole('button', { name: 'Interface settings', exact: true }).click();
+      await page.getByLabel('Language', { exact: true }).selectOption('zh-CN');
+      await page.getByLabel('语言', { exact: true }).waitFor();
+      await page.keyboard.press('Escape');
+      await report.getByRole('status').filter({ hasText: '隔离交互预览' }).waitFor();
+      await shell.locator('#report[title="报告正文"]').waitFor({ state: 'attached' });
+      await report.locator('.report-digests').getByText(/\d 字节$/).waitFor();
+      if (reads || await content.getAttribute('src') !== originalPreview) throw new Error('Language switch recreated the report');
+      await page.screenshot({ path: join(directory, '02-report-language-zh.png'), scale: 'css' });
+      await report.getByText('版本与内容校验', { exact: true }).click();
+    } finally { page.off('request', countRead); }
     const security = await (await run('report-security-evidence.cjs'))(page, directory);
     for (const name of ['04-wide-chart.png', '05-medium.png', '06-narrow-chart.png']) await cp(join(local, name), join(directory, name));
-    return { synthetic: true, interaction, security };
+    return { synthetic: true, interaction, security, languageSwitchPreservesReport: true };
   } finally {
     await context?.close();
     if (!exited) child.kill('SIGTERM');

@@ -1,4 +1,4 @@
-import { useText } from "../i18n";
+import { useText, type Translate } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 import type { ObservationListIntradayRequest, ObservationListQuoteRow, ObservationListQuotesPreview, ObservationListRowsPreview,
   ObservationListDeviationPreview, ObservationListRowsRequest, ObservationListScreenerScope, WorkbenchClient } from "../client/contract";
@@ -173,8 +173,11 @@ export function listRowsManifest(value: unknown): ObservationListRowsRequest {
 }
 
 const numberFormat = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 4 });
-const display = (value: number | null | undefined, unit = "") => value == null ? "暂无" : numberFormat.format(value) + unit;
-const displayFraction = (value: number | null | undefined) => display(value == null ? null : value * 100, "%");
+function listNumber(t: Translate) {
+  const display = (value: number | null | undefined, unit = "") => value == null ? t("暂无") : numberFormat.format(value) + unit;
+  const displayFraction = (value: number | null | undefined) => display(value == null ? null : value * 100, "%");
+  return { display, displayFraction };
+}
 const quoteTime = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", dateStyle: "short", timeStyle: "medium" });
 const quoteRowStatus = {
   missing: "未返回报价", "missing-price": "缺少有效价格", "different-session": "报价与列表日期不符", "future-timestamp": "行情时间晚于获取时间",
@@ -201,6 +204,7 @@ type ListFinancial = NonNullable<ObservationListRowsPreview["rows"][number]["obs
 
 function StockListFinancial({ financial }: { financial: ListFinancial }) {
   const t = useText();
+  const { display } = listNumber(t);
   return <section>
     <h5>{t("供应商财务报告")}</h5>
     {financial.status === "available" ? <>
@@ -229,6 +233,7 @@ type ListCandles = NonNullable<ObservationListRowsPreview["rows"][number]["obser
 
 function StockListCandles({ candles }: { candles: ListCandles }) {
   const t = useText();
+  const { display } = listNumber(t);
   const { rows } = candles;
   const [open, setOpen] = useState(false);
   const [date, setDate] = useState(rows.at(-1)?.tradeDate);
@@ -265,11 +270,12 @@ const intradayBasis = {
 
 function StockListIntraday({ observation, metric }: { observation: ListIntradayObservation; metric: ListIntradayMetric }) {
   const t = useText();
+  const { display, displayFraction } = listNumber(t);
   const { points, formula, plotBaseline, latestReturnFraction } = metric;
   const [open, setOpen] = useState(false);
   const [minute, setMinute] = useState(points.at(-1)?.minute);
   const selected = points.find(point => point.minute === minute) ?? points.at(-1);
-  const pct = (value: number | null) => display(value === null ? null : value * 100, "%");
+  const pct = displayFraction;
 
   return <details onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>{t("WHYJ 分时走势 · ")}{points.length}{t(" 个分钟")}</summary>
@@ -312,6 +318,7 @@ function StockListMembership({ membership, result }: {
   result: ListRow["metrics"]["watchlistReturn"];
 }) {
   const t = useText();
+  const { display } = listNumber(t);
   const endpoint = (value: { tradeDate: string; close: number } | null) =>
     value ? `${value.tradeDate} · ${display(value.close, t(" 元"))}` : t("暂无");
   return <section aria-label={t("自选记录")}>
@@ -336,6 +343,7 @@ function StockListMembership({ membership, result }: {
 
 function StockListScreener({ metric }: { metric: NonNullable<ListRow["metrics"]["screener"]> }) {
   const t = useText();
+  const { display } = listNumber(t);
   const hits = new Map(metric.hits.map(hit => [hit.strategyId, hit.score]));
   return <section aria-label={t("WHYJ 选股评分")}>
     <h5>{t("WHYJ 选股评分")}</h5>
@@ -358,8 +366,9 @@ const proximityStatus = {
 
 function StockListDeviation({ metric }: { metric: ObservationListDeviationPreview }) {
   const t = useText();
+  const { display, displayFraction } = listNumber(t);
   const { formula, input: { stock, benchmark }, values, comparisonDates, proximity } = metric;
-  const fraction = (value: number | null) => display(value === null ? null : value * 100, "%");
+  const fraction = displayFraction;
   return <details>
     <summary>{t("WHYJ 价格偏离")}</summary>
     {benchmark ? <p className="supporting observation-ref">{t("基准指数 ")}{benchmark.symbol} · {benchmark.source} · {benchmark.endpoint}
@@ -384,6 +393,7 @@ function StockListDeviation({ metric }: { metric: ObservationListDeviationPrevie
 
 function StockListRow({ row, quote }: { row: ListRow; quote?: ObservationListQuoteRow }) {
   const t = useText();
+  const { display, displayFraction } = listNumber(t);
   const { instrument, membership, observations: { bar, basic, quantities, financial, tradingLimits, dailyCandles, intraday: minuteObservation },
     metrics: { liquidity, history, daily, signals, limitStreaks, intraday: minuteMetric, watchlistReturn, screener, deviation } } = row;
   return <details className="observation-list-stock">

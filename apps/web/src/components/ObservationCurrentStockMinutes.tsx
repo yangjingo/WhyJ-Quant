@@ -78,12 +78,12 @@ const statuses = {
 
 const number = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 4 });
 const percent = new Intl.NumberFormat("zh-CN", { style: "percent", maximumFractionDigits: 2 });
-const show = (value: number | null) => value === null ? "暂无" : number.format(value);
 
 type CurrentMinutePreview = ObservationCurrentStockMinutesPreview | ObservationCurrentEtfMinutesPreview;
 
 export function CurrentMinuteResult({ result }: { result: CurrentMinutePreview }) {
   const t = useText();
+  const show = (value: number | null) => value === null ? t("暂无") : number.format(value);
   const { minutes, quoteTail } = result.input;
   const [symbol, select] = useState(minutes.requestedSymbols[0]);
   const frame = minutes.frames.find(item => item.symbol === symbol);
