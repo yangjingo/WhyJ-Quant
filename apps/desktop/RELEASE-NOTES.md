@@ -1,28 +1,28 @@
-# WhyJ Quant Desktop 1.5.0
+# WhyJ Quant Desktop 1.5.1
 
-This Windows x64 release brings the shared research Workbench into Desktop, adds connection checks in Settings, and introduces an online installer alongside the complete offline installer.
+This Windows x64 update makes the research Workbench easier to navigate and adds bilingual interface settings and TSP daily indicators.
 
 ## Highlights
 
-- **Open the shared Workbench in Desktop.** Desktop connects to the local Host used by the browser and terminal. Closing the window to the tray preserves the active run, and reopening the Workbench can reconnect to it. [Shared Host integration](https://github.com/yangjingo/WhyJ-Quant/pull/149)
-- **Verify connections before saving.** Model settings can check the selected provider and model. Market Data settings can test the selected source with a sample before saving it. [Model settings](https://github.com/yangjingo/WhyJ-Quant/pull/303) · [Data-source settings](https://github.com/yangjingo/WhyJ-Quant/pull/297)
-- **Choose the installer for your environment.** The online installer downloads and verifies the complete versioned Windows installer before starting installation. The complete installer can be downloaded separately for offline installation. [Online installer](https://github.com/yangjingo/WhyJ-Quant/pull/96)
+- **Use the Workbench in English or Simplified Chinese.** English is the default. Switching languages keeps the active session and draft. Observation gaps, session errors, and report controls use the chosen language. [Language settings](https://github.com/yangjingo/WhyJ-Quant/pull/1021) · [Localization fixes](https://github.com/yangjingo/WhyJ-Quant/pull/1057)
+- **Find and manage research sessions.** Search by session name or instrument, and archive, restore, or delete sessions from the sidebar. [Session search](https://github.com/yangjingo/WhyJ-Quant/pull/1039) · [Session actions](https://github.com/yangjingo/WhyJ-Quant/pull/1040)
+- **Inspect TSP daily indicators while research streams.** Session displays the indicator groups as they arrive. Canvas shows definitions and units for individual indicators. [TSP daily indicators](https://github.com/yangjingo/WhyJ-Quant/pull/1052)
 
 ## What's Changed
 
-- Stock lists can show fixed daily candles and dated auction curves. Same-day stock and ETF intraday views retain their provisional status. [Daily candles](https://github.com/yangjingo/WhyJ-Quant/pull/984) · [Auction chart](https://github.com/yangjingo/WhyJ-Quant/pull/998) · [Stock intraday](https://github.com/yangjingo/WhyJ-Quant/pull/994) · [ETF intraday](https://github.com/yangjingo/WhyJ-Quant/pull/996)
-- The installed package includes the shared React assets and the Host runtimes. The Workbench no longer requires a separately started Web development server. [React packaging](https://github.com/yangjingo/WhyJ-Quant/pull/247)
+- Session and Canvas share market cards. Expanding a chart or table keeps the selected date range. [Market cards](https://github.com/yangjingo/WhyJ-Quant/pull/1035)
+- The header, Composer, and Canvas use simpler controls and consistent icons. Gold highlights key controls and metric labels, while answers and calculated values retain neutral text colors. [Header](https://github.com/yangjingo/WhyJ-Quant/pull/1019) · [Composer](https://github.com/yangjingo/WhyJ-Quant/pull/1027) · [Canvas](https://github.com/yangjingo/WhyJ-Quant/pull/1038) · [Accent colors](https://github.com/yangjingo/WhyJ-Quant/pull/1053)
 
 ## Installation and Upgrade
 
-Choose `WhyJ-Quant-Setup-1.5.0-win-x64.exe` or `WhyJ-Quant-Online-1.5.0-win-x64.exe` from the Release assets and compare its SHA-256 with `SHA256SUMS.txt`. The online entry requires network access to fetch the complete installer. Use the complete installer to install without that download.
+Choose `WhyJ-Quant-Setup-1.5.1-win-x64.exe` or `WhyJ-Quant-Online-1.5.1-win-x64.exe` from the Release assets and compare its SHA-256 with `SHA256SUMS.txt`. The online entry downloads and verifies the complete installer. The complete installer is available for offline installation.
 
 The installer uses the existing per-user application identity and keeps the selected installation directory on reinstall. Settings, sessions, and reports are stored separately from the application files. [Windows installer checks](https://github.com/yangjingo/WhyJ-Quant/blob/main/apps/desktop/scripts/test-install.ps1)
 
 ## Known Limitations
 
 - The installers are unsigned. Windows can display an unknown-publisher warning, and application-control policies can block installation or startup.
-- Model and market-data calls require network access and any credentials required by the selected provider. A successful connection sample covers the selected provider operation.
+- Live model and market-data calls depend on network access and the selected provider's credentials.
 - Installer automation covers a clean install and same-version reinstall. Cross-version and interactive acceptance depend on checks against the exact Windows candidate.
 
 ## Verification
@@ -31,4 +31,4 @@ Publication requires a successful main-branch CI run and installed-app acceptanc
 
 ## Full Changelog
 
-[v1.4.0...v1.5.0](https://github.com/yangjingo/WhyJ-Quant/compare/v1.4.0...v1.5.0)
+[v1.5.0...v1.5.1](https://github.com/yangjingo/WhyJ-Quant/compare/v1.5.0...v1.5.1)

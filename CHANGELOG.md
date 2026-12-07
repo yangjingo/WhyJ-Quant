@@ -1,8 +1,19 @@
 # Changelog
 
-## [Unreleased]
+## [1.5.1]
 
-### 1.5.0 发布候选
+### 研究工作台
+
+- 界面默认使用英文，可切换为简体中文。语言切换保留当前会话与草稿，缺值、会话错误和报告查看器跟随所选语言。 [双语设置](https://github.com/yangjingo/WhyJ-Quant/pull/1021) · [文案补齐](https://github.com/yangjingo/WhyJ-Quant/pull/1057)
+- 会话可以按名称或证券代码搜索，侧边栏支持归档、恢复和删除。 [会话名称与搜索](https://github.com/yangjingo/WhyJ-Quant/pull/1039) · [会话操作](https://github.com/yangjingo/WhyJ-Quant/pull/1040)
+- 行情卡片在 Session 和 Canvas 之间共享，展开时沿用选定的日期范围。TSP 日线指标可在 Session 流式显示，在 Canvas 查看指标解释和单位。 [行情卡片](https://github.com/yangjingo/WhyJ-Quant/pull/1035) · [TSP 日线指标](https://github.com/yangjingo/WhyJ-Quant/pull/1052)
+- 简化顶部、底栏、Composer 和 Canvas 的文字及操作，统一图标与金色交互强调，正文和计算结果保持中性色。 [顶部与侧栏](https://github.com/yangjingo/WhyJ-Quant/pull/1019) · [Composer](https://github.com/yangjingo/WhyJ-Quant/pull/1027) · [底栏和图标](https://github.com/yangjingo/WhyJ-Quant/pull/1028) · [Canvas](https://github.com/yangjingo/WhyJ-Quant/pull/1038) · [配色](https://github.com/yangjingo/WhyJ-Quant/pull/1053)
+
+### 仓库交付
+
+- GitHub 启用 Codex 仓库评审规则。Kimi 在受控 diff 覆盖范围内，将可定位的问题发为行内评论。 [Codex 规则](https://github.com/yangjingo/WhyJ-Quant/pull/1045) · [Kimi 覆盖](https://github.com/yangjingo/WhyJ-Quant/pull/1042) · [Kimi 行内评论](https://github.com/yangjingo/WhyJ-Quant/pull/1054)
+
+## [1.5.0] - 2026-11-28
 
 - npm 包和 Windows Desktop 版本对齐到 `1.5.0`。npm 上一公开版本为 [1.2.0](https://www.npmjs.com/package/whyj-quant/v/1.2.0)，Desktop 上一公开版本为 [1.4.0](https://github.com/yangjingo/WhyJ-Quant/releases/tag/v1.4.0)。
 - Desktop 接入共享 Host 和 React Workbench，浏览器、桌面和终端可查看同一研究会话。Windows 交付增加在线安装入口并继续提供完整安装包。 [共享 Host](https://github.com/yangjingo/WhyJ-Quant/pull/149) · [在线安装](https://github.com/yangjingo/WhyJ-Quant/pull/96)

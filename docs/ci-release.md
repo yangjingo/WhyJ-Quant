@@ -191,7 +191,9 @@ The [publish workflow](../.github/workflows/npm-publish.yml) uses GitHub-hosted 
 
 ## Release Procedure
 
-Merge a reviewed stable package version, then dispatch **Publish npm** on main with that exact version and `dry_run` enabled. Inspect both CI platforms and the package listing. `prepublishOnly` also generates insights and runs the complete gate.
+Prepare the root and Desktop manifests, changelog, and English Desktop release notes in one version PR. Use the same verified main commit for npm and Desktop. Both workflows resolve `main` at dispatch, so compare their run SHAs with the tested candidate. If `main` advances before publication, verify the new candidate before dispatching the remaining workflow.
+
+Merge the reviewed version, then dispatch **Publish npm** on main with that exact version and `dry_run` enabled. Inspect both CI platforms and the package listing. `prepublishOnly` also generates insights and runs the complete gate.
 
 After release authorization, dispatch with `dry_run` disabled and verify that run's fixed revision. Confirm the registry version and provenance, then install that exact version in a clean environment and check `whyj --version`. Dispatches are serialized and publish stable versions under `latest`; a dry run does not test OIDC upload authorization.
 
