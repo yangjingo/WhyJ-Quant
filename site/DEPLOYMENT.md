@@ -1,5 +1,13 @@
 # 官网交付与部署记录
 
+## 2026-12-07 — Desktop 1.5.1 下载入口
+
+2026-12-07 更新中英文首页的 Windows 下载入口。完整离线安装包为 231,251,105 字节，已核对 GitHub Release 的 SHA-256 校验值与在线安装器记录。源码提交为 [5ba76c9](https://github.com/yangjingo/WhyJ-Quant/commit/5ba76c974e042fd55fcf9ab1d566120d46c63443)。 [Windows 下载](https://github.com/yangjingo/WhyJ-Quant/releases/tag/v1.5.1) · [SHA-256 校验清单](https://github.com/yangjingo/WhyJ-Quant/releases/download/v1.5.1/SHA256SUMS.txt)
+
+- [Preview](https://vercel.com/yangjing-s-projects/oh-my-quant/5wmNniM4NGzaQixB7UzKpmRg2shh)，`dpl_5wmNniM4NGzaQixB7UzKpmRg2shh`，浏览器访问需要 Vercel 登录。 [Production](https://vercel.com/yangjing-s-projects/oh-my-quant/6vNz7REJsrt2Gx3UJs3gkp7eoSnC)，`dpl_6vNz7REJsrt2Gx3UJs3gkp7eoSnC`。上一版可用于回滚。 [回滚目标](https://vercel.com/yangjing-s-projects/oh-my-quant/UepPTZmWFouxgfrumCnWMTxT831x)
+- 在 Chromium 中验证官网中英文首页的下载区域，覆盖 1440 和 390 px、发布与校验链接、键盘展开详情以及六条旧下载路径跳转。
+- 部署清单 SHA-256 为 `9aa8502535e22b8706b018032e217d52a1cdd086caeff11e15b3d719aa101b2c`。 独立构建的中文和英文首页 SHA-256 分别为 `d12920e49f7080f7741090b1250bdfad3176f8e09ba66daf7ae32624bb31f2ad` 和 `017bff20a1fc61958e9f8b2f05dfebfd90b8cffeb8fda76f278bd2f024e9f64d`。
+
 ## 2026-12-04 — 金色版本上线
 
 - 候选基于 main `46f67bac6b946610a66483e0877e7145f3260e33` 和配色工作树中的金色版本。中文版、英文版与博客使用 `#C99A2E` 标题、正文和交互强调色。独立发布副本构建通过，`styles.css` 的 SHA-256 为 `c4b245ec8415291887bc2a20b094842256a5b4e437f91dbb3a080add1dee4071`。

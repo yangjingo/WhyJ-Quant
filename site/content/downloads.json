@@ -1,11 +1,11 @@
 {
-  "version": "1.5.0",
-  "verifiedAt": "2026-11-28",
-  "releaseUrl": "https://github.com/yangjingo/WhyJ-Quant/releases/tag/v1.5.0",
-  "checksumsUrl": "https://github.com/yangjingo/WhyJ-Quant/releases/download/v1.5.0/SHA256SUMS.txt",
+  "version": "1.5.1",
+  "verifiedAt": "2026-12-07",
+  "releaseUrl": "https://github.com/yangjingo/WhyJ-Quant/releases/tag/v1.5.1",
+  "checksumsUrl": "https://github.com/yangjingo/WhyJ-Quant/releases/download/v1.5.1/SHA256SUMS.txt",
   "windows": {
     "architecture": "x64",
-    "sizeBytes": 231231295,
-    "url": "https://github.com/yangjingo/WhyJ-Quant/releases/download/v1.5.0/WhyJ-Quant-Setup-1.5.0-win-x64.exe"
+    "sizeBytes": 231251105,
+    "url": "https://github.com/yangjingo/WhyJ-Quant/releases/download/v1.5.1/WhyJ-Quant-Setup-1.5.1-win-x64.exe"
   }
 }
