@@ -23,14 +23,15 @@ test("untrusted answers cannot execute HTML, script links or silently request re
 test("streamed GFM matches a full render at arbitrary boundaries and after edits", async () => {
   const { parseHTML } = await import("linkedom");
   const { createRoot } = await import("react-dom/client");
-  const { flushSync } = await import("react-dom");
+  const { act } = await import("react");
   const { window, document } = parseHTML("<html><body><main></main><aside></aside></body></html>");
-  const prior = Object.getOwnPropertyDescriptor(globalThis, "window");
-  Object.defineProperty(globalThis, "window", { value: window, configurable: true });
+  const globals = { window, IS_REACT_ACT_ENVIRONMENT: true };
+  const prior = Object.getOwnPropertyDescriptors(globalThis);
+  for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { value, configurable: true });
   const live = document.querySelector("main")!, full = document.querySelector("aside")!;
   const stream = createRoot(live), canonical = createRoot(full);
-  const compare = (text: string, streaming = true) => {
-    flushSync(() => {
+  const compare = async (text: string, streaming = true) => {
+    await act(async () => {
       stream.render(<ResearchMarkdown text={text} streaming={streaming} />);
       canonical.render(<ResearchMarkdown text={text} />);
     });
@@ -54,27 +55,28 @@ test("streamed GFM matches a full render at arbitrary boundaries and after edits
       for (let offset = 0; offset < sample.length;) {
         seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
         offset += 1 + seed % 11;
-        compare(sample.slice(0, offset));
+        await compare(sample.slice(0, offset));
       }
-      compare(sample, false);
+      await compare(sample, false);
     }
     const long = section.repeat(40);
-    compare(long + "当前");
-    compare(long + "当前进展");
+    await compare(long + "当前");
+    await compare(long + "当前进展");
     const table = live.querySelector("table")!;
     expect(table.closest("[role=region]")?.getAttribute("tabindex")).toBe("0");
-    compare(long + "当前进展 👋");
+    await compare(long + "当前进展 👋");
     expect(live.querySelector("table")).toBe(table);
-    compare(long.replace("价格", "调整价") + "已纠正");
+    await compare(long.replace("价格", "调整价") + "已纠正");
     expect(live.querySelector("table")).not.toBe(table);
-    compare(long.replace("价格", "[REDACTED]") + "已脱敏");
-    compare("新的会话\n\n新的回答");
-    compare("新的会话\n\n新的回答继续");
-    compare("新的会话\n\n新的回答继续\n\n已停止", false);
+    await compare(long.replace("价格", "[REDACTED]") + "已脱敏");
+    await compare("新的会话\n\n新的回答");
+    await compare("新的会话\n\n新的回答继续");
+    await compare("新的会话\n\n新的回答继续\n\n已停止", false);
   } finally {
-    stream.unmount(); canonical.unmount();
-    await new Promise<void>(done => setImmediate(done)); // Flush React’s queued post-commit work before removing the DOM.
-    if (prior) Object.defineProperty(globalThis, "window", prior);
-    else Reflect.deleteProperty(globalThis, "window");
+    await act(async () => { stream.unmount(); canonical.unmount(); });
+    for (const key of Object.keys(globals)) {
+      if (prior[key]) Object.defineProperty(globalThis, key, prior[key]);
+      else Reflect.deleteProperty(globalThis, key);
+    }
   }
 });
