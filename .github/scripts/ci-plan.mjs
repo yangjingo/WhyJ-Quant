@@ -32,6 +32,11 @@ export function classify(files) {
     if (target) {
       plan.reasons.push(`${target} matched ${file}`);
       plan[target] = true;
+      if (file === "README.md" || file === "apps/web/README.md") plan.docs = true;
+      if (target === "docs" && file.startsWith("docs/blog/agentic/")) {
+        plan.site = true;
+        plan.reasons.push("Check published article manifests against " + file);
+      }
     } else if (file.startsWith("src/quant/")) {
       return full(`Unverified quant callers for ${file}`);
     } else if (/^(?:apps\/(?:desktop|cli|tui|web)\/|src\/|notes\/quant\/|LICENSE$)/.test(file)

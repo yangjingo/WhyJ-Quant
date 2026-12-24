@@ -13,10 +13,11 @@ export function desktopChecks(plan, event, enabled, sha) {
   return { full, build: full || web || quant, render: full || web, replay: quant };
 }
 
-export function verifyDesktop(checks, steps) {
+export function verifyDesktop(checks, steps, beforeUpload = false) {
   const { full, build, render, replay } = checks;
   const expected = { plan: true, scope: true, policy: true, dependencies: build, desktop: build, build, render, replay,
-    online: full, prepare: full, integration: full, installer: full, install: full, candidate: full };
+    online: full, prepare: full, integration: full, installer: full, install: full };
+  if (!beforeUpload) Object.assign(expected, { accepted: true, candidate: full });
   for (const [name, required] of Object.entries(expected)) {
     assert.equal(steps[name]?.outcome, required ? "success" : "skipped", name + " has an unexpected outcome");
   }
@@ -41,8 +42,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   }
   const plan = JSON.parse(PLAN);
   const checks = desktopChecks(plan, GITHUB_EVENT_NAME, WHYJ_CI_TIERED, GITHUB_SHA);
-  if (process.argv[2] === "verify") {
-    verifyDesktop(checks, JSON.parse(STEPS));
+  if (process.argv[2] === "verify" || process.argv[2] === "before-upload") {
+    verifyDesktop(checks, JSON.parse(STEPS), process.argv[2] === "before-upload");
   } else {
     verifyInputs();
     assert.equal(execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(), GITHUB_SHA);

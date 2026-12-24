@@ -37,7 +37,8 @@ export function commands(lane, plan) {
         ...callers("src/runtime/test", /^tsp-.*\.test\.ts$/),
         ...callers("apps/cli/test", /^observation-backtest.*\.test\.ts$/)));
     }
-    if (plan.docs === "true") steps.push(run("docs:build"), run("check:docs"));
+    if (plan.docs === "true") steps.push(run("docs:build"), run("check:docs"), test("./src/source/tests/public-inventory.test.ts"));
+    if (plan.npm === "true") steps.push(test("./src/cli/test/registry.test.ts"));
     if (plan.web === "true" || plan.npm === "true") steps.push(run("build"));
     if (plan.web === "true") steps.push(run("cli:smoke"), run("web:check"));
     return steps;

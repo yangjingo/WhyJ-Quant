@@ -28,10 +28,15 @@ test("only validated, opted-in low-risk PRs omit the installer", () => {
 });
 
 test("the same candidate must pass every selected step and skip only excluded steps", () => {
-  const steps = Object.fromEntries("plan scope policy dependencies desktop online prepare build render replay integration installer install candidate"
+  const steps = Object.fromEntries("plan scope policy dependencies desktop online prepare build render replay integration installer install accepted candidate"
     .split(" ").map(id => [id, { outcome: "success" }]));
   const shadow = desktopChecks(quant, "pull_request", undefined, sha);
   verifyDesktop(shadow, steps);
+  const { accepted, candidate, ...before } = steps;
+  verifyDesktop(shadow, before, true);
+  for (const outcome of ["skipped", "failure", "cancelled", undefined]) {
+    assert.throws(() => verifyDesktop(shadow, { ...before, integration: { outcome } }, true), /integration/);
+  }
   for (const id in steps) {
     for (const outcome of ["skipped", "failure", "cancelled", undefined]) {
       assert.throws(() => verifyDesktop(shadow, { ...steps, [id]: { outcome } }), new RegExp(id));

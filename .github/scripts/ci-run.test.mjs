@@ -26,13 +26,17 @@ test("shadow, opt-in and malformed plans select the expected matrix", () => {
 
 test("module commands preserve callers, Web acceptance and mixed documentation", () => {
   const fast = (...paths) => commands("fast", targets(...paths)).map(x => x.join(" "));
-  assert.deepEqual(fast("docs/prd.md"), ["run check:quality","run docs:build","run check:docs"]);
-  assert.deepEqual(fast("README.md"), ["run check:quality","run build"]);
+  assert.deepEqual(fast("docs/prd.md"), ["run check:quality","run docs:build","run check:docs","test ./src/source/tests/public-inventory.test.ts"]);
+  assert.deepEqual(fast("README.md"), ["run check:quality","run docs:build","run check:docs","test ./src/source/tests/public-inventory.test.ts","test ./src/cli/test/registry.test.ts","run build"]);
+  assert.ok(fast("apps/web/README.md").includes("run check:docs"));
+  const article = targets("docs/blog/agentic/vibe-repo-ops-merged-draft.md");
+  assert.equal(article.site, "true");
+  assert.equal(article.docs, "true");
   const mixed = fast("apps/web/src/components/Markdown.tsx", "src/quant/relative-return.ts", "docs/prd.md");
   for (const name of ["check:docs", "build", "web:check", "cli:smoke", "typecheck", "check:architecture", "test:fence"]) {
     assert.ok(mixed.includes("run " + name), name);
   }
-  const suite = mixed.find(x => x.startsWith("test "));
+  const suite = mixed.find(x => x.startsWith("test ./src/quant"));
   for (const pattern of ["./src/quant", "portfolio-relative-claims.test.ts", "tsp-backtest-benchmark.test.ts",
     "observation-backtest-portfolio-entry.test.ts"]) assert.ok(suite.includes(pattern), pattern);
 });
@@ -63,11 +67,26 @@ test("missing, skipped, cancelled and failed upstream jobs all block CI required
     assert.equal(workflow.on.pull_request, null);
     const { required, check } = workflow.jobs;
     assert.equal(check.strategy["fail-fast"], false);
-    for (const result of ["failure","skipped","cancelled","","success"]) {
-      for (const key of ["PLAN_RESULT", "CHECK_RESULT"]) {
-        const env = { PLAN_RESULT: "success", CHECK_RESULT: "success", [key]: result };
-        const run = spawnSync("bash", ["-c", required.steps[0].run], { env });
-        assert.equal(run.status === 0, result === "success");
+    const verify = (selected, receipts, overrides = {}) => {
+      const env = { PATH: process.env.PATH, PLAN_RESULT: "success", CHECK_RESULT: "success", GITHUB_SHA: sha,
+        MATRIX: JSON.stringify({ include: selected.map(lane => ({ lane })) }),
+        RECEIPTS: JSON.stringify(receipts), ...overrides };
+      return spawnSync("bash", ["-e", "-c", required.steps[0].run], { env }).status === 0;
+    };
+    const full = ["linux", "win1", "win2", "win3"];
+    for (const selected of [full, ["fast"], ["fast", ...full]]) {
+      const ok = Object.fromEntries(selected.map(lane => [lane, sha]));
+      assert.equal(verify(selected, ok), true);
+      for (const lane of selected) {
+        assert.ok(check.outputs[lane]);
+        for (const value of [undefined, "b".repeat(40), "skipped", "cancelled", "failure"]) {
+          assert.equal(verify(selected, { ...ok, [lane]: value }), false);
+        }
+      }
+      for (const result of ["failure","skipped","cancelled",""]) {
+        for (const key of ["PLAN_RESULT", "CHECK_RESULT"]) assert.equal(verify(selected, ok, { [key]: result }), false);
       }
     }
+    assert.equal(verify([], {}), false);
+    assert.equal(verify(["linux"], { linux: sha }), false);
   });

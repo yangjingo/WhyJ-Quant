@@ -174,7 +174,12 @@ test("cross-entry validation remains required and the platform aggregate fails c
   assert.match(ci.jobs.required.if, /always\(\)/);
   assert.match(ci.jobs.required.steps[0].run, /CHECK_RESULT.*success/);
   const desktop = parse(readFileSync(new URL("../workflows/desktop.yml", import.meta.url), "utf8"));
-  const bundle = desktop.jobs.windows.steps.find(step => step.id === "integration");
+  const bundle = desktop.jobs.windows.steps.find(step => step.id === "render");
+  assert.equal(bundle.if, "steps.scope.outputs.render == 'true'");
+  assert.match(bundle.run, /test:crash-recovery/);
+  assert.ok(desktop.jobs.windows.steps.every(step => !step.run?.includes(" dist:online")));
+  assert.match(readFileSync(new URL("../../apps/desktop/scripts/test-online-install.mjs", import.meta.url), "utf8"),
+    /const production = await buildOnline\(\)/);
   assert.match(bundle.run, /bun run test:entry-e2e\s+if \(\$LASTEXITCODE\) \{ exit \$LASTEXITCODE \}/);
   const evidence = desktop.jobs.windows.steps.find(step => step.with?.name === "desktop-evidence");
   assert.match(evidence.with.path, /output\/playwright\/entry-contracts/);
@@ -196,7 +201,11 @@ test("Linux runs production Web acceptance and Desktop retains its verified inst
   const install = windows.find(step => step.name === "Install and exercise the shipped application");
   const upload = windows.find(step => step.with?.name === "windows-installer");
   assert.match(install.run, /test-online-install\.mjs[\s\S]*?SHA256SUMS\.txt/);
-  assert.equal(windows.indexOf(upload), windows.indexOf(install) + 1);
+  const acceptance = windows[windows.indexOf(install) + 1];
+  assert.equal(acceptance.id, "accepted");
+  assert.equal(acceptance.run, "node .github/scripts/desktop-gate.mjs before-upload");
+  assert.equal(windows.indexOf(upload), windows.indexOf(acceptance) + 1);
+  assert.equal(upload.if, "steps.scope.outputs.full == 'true' && steps.install.outcome == 'success' && steps.accepted.outcome == 'success'");
   assert.equal(upload.with["if-no-files-found"], "error");
   assert.ok(windows.every(step => !step.run?.includes("windows-npm-upgrade.mjs")));
 });

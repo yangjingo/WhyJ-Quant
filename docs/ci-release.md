@@ -44,7 +44,7 @@ By default a qualifying L0/L1 PR runs both the proposed fast job and the full re
 
 The full Linux release command stays intact. On Windows, Bun splits the same four test roots using `--shard=1/3`, `2/3` and `3/3`. The third runner also executes the other release commands. The resource lease file, including the Windows ACL case, is covered by the root suite. Its former standalone pass is removed. Keep the Desktop unit tests here for manual and npm workflows which do not launch the Desktop workflow. The package smoke checks an isolated installed tarball while the CLI smoke exercises the built Host.
 
-For an independent coverage comparison run `node .github/scripts/ci-shard.mjs baseline.log win1.log win2.log win3.log` with the same platform and revision. Check exit statuses separately. The script rejects missing or duplicate files, mismatched totals and changes to the multiset of test names and pass/skip outcomes. A failed matrix job or planner prevents `CI required` from passing.
+For an independent coverage comparison run `node .github/scripts/ci-shard.mjs baseline.log win1.log win2.log win3.log` with the same platform and revision. Check exit statuses separately. The script rejects missing or duplicate files, mismatched totals and changes to the multiset of test names and pass/skip outcomes. Each selected lane must report the tested revision to `CI required`. Missing results, stale revisions, a failed planner or a failed matrix block the aggregate. The docs path also verifies the Source export inventory and checks the site for Agentic articles. The npm path runs the CLI command catalog tests against README.
 
 The [CI workflow](../.github/workflows/ci.yml) uses Bun 1.3.14 and Node 24 on Linux and Windows. The gate covers types, dependency boundaries, policy regressions, test organization, tests, CLI build, documentation and `web:check` (React types, client lifecycle/editor/dependency regressions, production build and test fixture exclusion). The Web package has its own frozen lockfile; CI and npm publication install both roots. Browser evidence runs ordinary Web builds against an isolated Host with a controlled provider. A separate preview checks the disconnected state. Linux also builds the website, installs the npm artifact outside the checkout with install scripts disabled, and checks its version. This verifies package startup, not live providers or interactive acceptance.
 
@@ -157,11 +157,11 @@ After packaging, `node apps/desktop/scripts/package-size.mjs` records the source
 | PR scope | Checks when `WHYJ_CI_TIERED=true` |
 | --- | --- |
 | L0 docs or site, L1 npm metadata only | Verify the Desktop boundary. Main CI handles docs, site and npm acceptance. |
-| L1 Web | Build Desktop, compare staged Web files and hashes against the build, then load those assets in Electron through the isolated shared Host. |
+| L1 Web | Build Desktop, compare staged Web files and hashes against the build, then load those assets in Electron through the isolated shared Host. Exercise cross-entry behavior and crash recovery, including localized interruption notices. |
 | L1 Quant | Run the staged Windows CLI offline against an archived benchmark. A 20% portfolio return and a 10% benchmark must yield 10 percentage points of excess return. |
-| L2, L3, uncertain inputs, main and manual runs | Run all integration, packaging, installation and reinstall checks. Only an accepted installer may be uploaded as a candidate. |
+| L2, L3, uncertain inputs, main and manual runs | Run all integration, packaging, installation and reinstall checks. Before candidate upload, all selected stages must succeed, including real installation and integration. A final check verifies the upload outcome. |
 
-Mixed Web and Quant changes require both checks. A missing, skipped, failed or cancelled required result blocks success. A lightweight run cannot publish an installer. Compare candidate timings and results against full runs before enabling the variable. Unset it to restore full checks and run again if the limited path misses a regression.
+The installation acceptance script builds the production online downloader once from the full payload, separately from its loopback fixtures. Mixed Web and Quant changes require both checks. A missing, skipped, failed or cancelled required result blocks success. A lightweight run cannot publish an installer. Compare candidate timings and results against full runs before enabling the variable. Unset it to restore full checks and run again if the limited path misses a regression.
 
 ### Desktop Online Entry
 

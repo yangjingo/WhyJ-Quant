@@ -48,6 +48,12 @@ jobs:
 
   check:
     needs: plan
+    outputs:
+      fast: ${{ steps.receipt.outputs.fast }}
+      linux: ${{ steps.receipt.outputs.linux }}
+      win1: ${{ steps.receipt.outputs.win1 }}
+      win2: ${{ steps.receipt.outputs.win2 }}
+      win3: ${{ steps.receipt.outputs.win3 }}
     name: Release checks (${{ matrix.lane }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -87,6 +93,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           "WHYJ_WEB_ACCEPTANCE_BROWSER_ROOT=$browserRuntime" >> $env:GITHUB_ENV
       - name: Run selected checks
+        id: selected
         env:
           PLAN: ${{ needs.plan.outputs.targets }}
           LANE: ${{ matrix.lane }}
@@ -139,6 +146,14 @@ jobs:
           if (!$result.ok -or $result.data.version -ne $expected) {
             throw 'Installed CLI version does not match the package'
           }
+      - name: Record the tested revision for this lane
+        id: receipt
+        if: success() && steps.selected.outcome == 'success'
+        env:
+          LANE: ${{ matrix.lane }}
+        run: |
+          if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw "Stale checkout" }
+          "$env:LANE=$env:GITHUB_SHA" >> $env:GITHUB_OUTPUT
       - name: Keep release gate diagnostics
         if: always()
         uses: actions/upload-artifact@v4
@@ -159,4 +174,18 @@ jobs:
         env:
           PLAN_RESULT: ${{ needs.plan.result }}
           CHECK_RESULT: ${{ needs.check.result }}
-        run: test "$PLAN_RESULT" = success && test "$CHECK_RESULT" = success
+          MATRIX: ${{ needs.plan.outputs.matrix }}
+          RECEIPTS: ${{ toJSON(needs.check.outputs) }}
+        run: |
+          test "$PLAN_RESULT" = success && test "$CHECK_RESULT" = success || exit 1
+          node <<'NODE'
+          const { MATRIX, RECEIPTS, GITHUB_SHA } = process.env;
+          const lanes = JSON.parse(MATRIX).include.map(row => row.lane);
+          const receipts = JSON.parse(RECEIPTS);
+          if (!["fast", "linux,win1,win2,win3", "fast,linux,win1,win2,win3"].includes(lanes.join(","))) {
+            throw Error("Incomplete CI matrix");
+          }
+          for (const lane of lanes) {
+            if (!GITHUB_SHA || receipts[lane] !== GITHUB_SHA) throw Error("Missing or stale CI result for " + lane);
+          }
+          NODE
