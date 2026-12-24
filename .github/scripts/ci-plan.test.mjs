@@ -87,7 +87,7 @@ test("CLI compares the full PR against its common ancestor and reports both side
   function run(head, event = "pull_request", target = base, checkout = head, sha = checkout) {
     git("update-ref", "HEAD", checkout);
     const file = join(cwd, String(++attempt));
-    const env = { ...isolated, PR_BASE: target, PR_HEAD: head, GITHUB_EVENT_NAME: event, GITHUB_SHA: sha,
+    const env = { ...isolated, PR_BASE: target, PR_HEAD: head, PR_NUMBER: "17", GITHUB_EVENT_NAME: event, GITHUB_SHA: sha,
       GITHUB_OUTPUT: file + ".out", GITHUB_STEP_SUMMARY: file + ".md" };
     execFileSync(process.execPath, [script], { cwd, env });
     const summary = readFileSync(env.GITHUB_STEP_SUMMARY, "utf8");
@@ -98,7 +98,8 @@ test("CLI compares the full PR against its common ancestor and reports both side
   assert.equal(run(deleted, "pull_request", base, merge).level, "L0");
   assert.equal(run(deleted, "pull_request", base, merge, common).level, "L3");
   assert.equal(run(moved, "pull_request", base, merge).level, "L3");
-  assert.deepEqual(run(deleted), { level: "L0", docs: "true", site: "false", web: "false", quant: "false", npm: "false", mode: "fast", tested_sha: deleted, version: "1" });
+  assert.deepEqual(run(deleted), { level: "L0", docs: "true", site: "false", web: "false", quant: "false", npm: "false", mode: "fast", tested_sha: deleted, version: "1",
+    evidence: `PR 17 base ${base} head ${deleted} tested ${deleted} level L0 targets 10000` });
   const host = revision(["src/index.ts", "src/app/host/run.ts", "docs/prd.md"], common);
   const manyDocs = Array.from({ length: 150 }, (_, i) => `docs/chapter-${i}.md`);
   const next = revision(["src/index.ts", "src/app/host/run.ts", ...manyDocs], host);

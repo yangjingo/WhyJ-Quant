@@ -88,8 +88,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const { reasons, ...plan } = planForEvent(GITHUB_EVENT_NAME, PR_BASE, PR_HEAD, tested_sha);
   const mode = ["L0", "L1"].includes(plan.level) ? "fast" : "full";
   const outputs = Object.entries({ ...plan, mode, tested_sha, version: 1 }).map(([key, value]) => `${key}=${value}\n`).join("");
-  if (GITHUB_OUTPUT) appendFileSync(GITHUB_OUTPUT, outputs);
-  else process.stdout.write(outputs);
+  if (GITHUB_OUTPUT) {
+    appendFileSync(GITHUB_OUTPUT, outputs);
+    if (GITHUB_EVENT_NAME === "pull_request" && process.env.PR_NUMBER) {
+      const flags = ["docs", "site", "web", "quant", "npm"].map(k => Number(plan[k])).join("");
+      const evidence = `PR ${process.env.PR_NUMBER} base ${PR_BASE} head ${PR_HEAD} tested ${tested_sha} level ${plan.level} targets ${flags}`;
+      appendFileSync(GITHUB_OUTPUT, "evidence=" + evidence + "\n");
+    }
+  } else process.stdout.write(outputs);
 
   const sha = value => validSha(value) ? value : "unavailable";
   const selected = Object.keys(plan).filter(key => plan[key] === true);
