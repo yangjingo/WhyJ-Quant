@@ -1,9 +1,9 @@
 import { useText } from "../i18n";
-import { useState } from "react";
+import { memo, useState } from "react";
 import type { ToolActivity } from "../client/contract";
 
 /** Plain text only: tool output is untrusted and can contain HTML or instructions. */
-export function ToolResult({ item, inline = false }: { item: ToolActivity; inline?: boolean }) {
+export const ToolResult = memo(function ToolResult({ item, inline = false }: { item: ToolActivity; inline?: boolean }) {
   const t = useText();
   const [feedback, setFeedback] = useState("");
   if (!item.result) return <p className="tool-result-missing">{item.state === "running" || item.state === "preparing" ? t("结果尚未返回。") : t("此记录未保存工具原始结果；不会从回答补造证据。")}</p>;
@@ -19,4 +19,4 @@ export function ToolResult({ item, inline = false }: { item: ToolActivity; inlin
   const label = t("查看工具返回内容") + (result.truncated ? t(" · 已截断") : "");
   return inline ? <div className="tool-result">{content}</div>
     : <details className="tool-result"><summary>{label}</summary>{content}</details>;
-}
+});

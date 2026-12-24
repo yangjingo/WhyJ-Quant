@@ -59,76 +59,7 @@ const fmt = (value: number | null, format: Format) => value === null ? "—"
   : format === "percent" ? percent.format(value)
   : decimal.format(value) + (format === "multiple" ? "×" : "");
 
-const averagePeriods = [5, 10, 20, 30, 60] as const;
-const oscillatorRows = [
-  { title: "MACD", fields: ["macd_dif", "macd_dea", "macd_hist"], labels: ["DIF", "DEA", "柱值"] },
-  { title: "KDJ", fields: ["kdj_k", "kdj_d", "kdj_j"], labels: ["K", "D", "J"] },
-  { title: "RSI", fields: ["rsi_6", "rsi_14", "rsi_24"], labels: ["6", "14", "24"] },
-] as const;
-
-function IndicatorValues({ card, fields, labels }: {
-  card: ResearchTspDaily; fields: readonly TspDailyIndicatorField[]; labels?: readonly string[];
-}) {
-  const t = useText();
-  return <dl className="tsp-summary-values">{fields.map((field, index) => {
-    const [label, format] = indicators[field];
-    return <div key={field}>
-      <dt>{t(labels?.[index] ?? label)}</dt>
-      <dd data-indicator={field}>{fmt(card.values[field], format)}</dd>
-    </div>;
-  })}</dl>;
-}
-
-function IndicatorSummary({ card, group }: { card: ResearchTspDaily; group: IndicatorGroup }) {
-  const t = useText();
-  switch (group.id) {
-    case "price":
-      return <div className="tsp-price-summary"><IndicatorValues card={card} fields={group.fields} /></div>;
-    case "averages":
-      return <table className="tsp-average-summary">
-        <thead><tr><th scope="col">{t("周期（日）")}</th><th scope="col">MA</th><th scope="col">EMA</th></tr></thead>
-        <tbody>{averagePeriods.map(period => <tr key={period}>
-          <th scope="row">{period}</th>
-          <td data-indicator={`ma${period}`}>{fmt(card.values[`ma${period}`], "price")}</td>
-          <td data-indicator={`ema${period}`}>{fmt(card.values[`ema${period}`], "price")}</td>
-        </tr>)}</tbody>
-      </table>;
-    case "oscillators":
-      return <div className="tsp-oscillator-summary">
-        {oscillatorRows.map(({ title, fields, labels }) => <div className="tsp-oscillator-row" key={title}>
-          <strong>{title}</strong><IndicatorValues card={card} fields={fields} labels={labels} />
-        </div>)}
-      </div>;
-    case "volatility":
-      return <div className="tsp-range-summary"><IndicatorValues card={card}
-        fields={["boll_lower", "boll_upper", "low_60d", "high_60d", "atr_14", "annual_vol_20d"]} /></div>;
-    case "volume":
-      return <div className="tsp-volume-summary">
-        <IndicatorValues card={card} fields={["vol_ratio_5d"]} />
-        <IndicatorValues card={card} fields={["vol_ma5", "vol_ma10"]} />
-        <p className="supporting">{t("成交量单位")} · {t({ share: "股", hand: "手", unknown: "来源单位未知" }[card.volumeUnit])}</p>
-      </div>;
-    case "momentum": {
-      const scale = Math.max(...group.fields.map(field => Math.abs(card.values[field] ?? 0)));
-      return <>
-        <dl className="tsp-momentum-summary">{group.fields.map(field => {
-          const value = card.values[field];
-          const width = scale > 0 && value !== null ? Math.abs(value) / scale * 50 : 0;
-          return <div key={field}>
-            <dt>{t(indicators[field][0])}</dt>
-            <dd>
-              <span className="tsp-momentum-track" aria-hidden="true">
-                <span className="tsp-momentum-bar" style={{ width: width + "%", left: (value !== null && value < 0 ? 50 - width : 50) + "%" }} />
-              </span>
-              <span data-indicator={field}>{fmt(value, "percent")}</span>
-            </dd>
-          </div>;
-        })}</dl>
-        {scale > 0 && <p className="tsp-momentum-scale">{t("对称量程 ±{0}", [percent.format(scale)])}</p>}
-      </>;
-    }
-  }
-}
+const volumeUnits = { share: "股", hand: "手", unknown: "来源单位未知" };
 
 export function DailyIndicators({ card, selectedGroup, openGroup }: {
   card: ResearchTspDaily;
@@ -158,8 +89,7 @@ function IndicatorCard({ card, group, canvas = false, open }: {
     const overflow = note.getBoundingClientRect().bottom - content.current.getBoundingClientRect().bottom;
     if (overflow > 0) content.current.scrollTop += overflow;
   }, [expanded, id]);
-  const volumeUnit = { share: "股", hand: "手", unknown: "来源单位未知" }[card.volumeUnit];
-  const units = { price: "价格单位", percent: "%", index: "无量纲", volume: volumeUnit, multiple: "倍" };
+  const units = { price: "价格单位", percent: "%", index: "无量纲", volume: volumeUnits[card.volumeUnit], multiple: "倍" };
   const title = t(group.label);
   return <section className="research-market-card tsp-daily-card" data-card="tsp-daily" data-indicator-group={group.id}
     data-pane={canvas ? "canvas" : "session"} aria-labelledby={id}>
@@ -171,7 +101,7 @@ function IndicatorCard({ card, group, canvas = false, open }: {
       {card.source} · {t(card.adjustment === "none" ? "未复权" : "前复权")} · <time dateTime={card.date}>{card.date}</time>
     </p>
     <div className="tsp-card-content" ref={content} tabIndex={0} role="region" aria-label={title}>
-      {canvas ? <div className="session-observation-rows tsp-daily-table">
+      <div className="session-observation-rows tsp-daily-table">
         <table>
           <thead><tr><th scope="col">{t("指标")}</th><th scope="col" className="metric-number">{t("最新值")}</th></tr></thead>
           <tbody>{group.fields.map(field => {
@@ -181,18 +111,19 @@ function IndicatorCard({ card, group, canvas = false, open }: {
             return <Fragment key={field}>
               <tr>
                 <th scope="row"><span className="tsp-indicator-label">{t(label)}
-                  <IconButton name="info" label={t("{0} 的说明", [t(label)])} controls={description} expanded={isExpanded}
-                    onClick={() => setExpanded(isExpanded ? null : field)} /></span></th>
+                  {canvas && <IconButton name="info" label={t("{0} 的说明", [t(label)])} controls={description} expanded={isExpanded}
+                    onClick={() => setExpanded(isExpanded ? null : field)} />}</span></th>
                 <td data-indicator={field} className="metric-number">{fmt(card.values[field], format)}</td>
               </tr>
-              <tr id={description} className="tsp-indicator-note" hidden={!isExpanded}><td colSpan={2}>
+              {canvas && <tr id={description} className="tsp-indicator-note" hidden={!isExpanded}><td colSpan={2}>
                 <p>{t(explanation, period === undefined ? undefined : [period])} {field.startsWith("kdj_") && t(kdjWindow)}</p>
                 <small>{t("单位")} · {t(units[format])}</small>
-              </td></tr>
+              </td></tr>}
             </Fragment>;
           })}</tbody>
         </table>
-      </div> : <IndicatorSummary card={card} group={group} />}
+      </div>
+      {group.id === "volume" && <p className="tsp-daily-evidence supporting">{t("成交量单位")} · {t(units.volume)}</p>}
       {group.fields.some(field => card.values[field] === null) &&
         <p className="tsp-daily-evidence supporting">{t("— 表示窗口或输入不足。")}</p>}
       {canvas && <details className="research-market-data"><summary>{t("归档与公式")}</summary>

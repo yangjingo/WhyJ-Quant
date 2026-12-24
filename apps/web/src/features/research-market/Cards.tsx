@@ -1,8 +1,6 @@
-import { createContext, lazy, Suspense, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { defineCatalog, type Spec } from "@json-render/core";
-import { defineRegistry, JSONUIProvider, Renderer } from "@json-render/react";
-import { schema } from "@json-render/react/schema";
-import { z } from "zod";
+import { createContext, lazy, memo, Suspense, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { Spec } from "@json-render/core";
+import { JSONUIProvider, Renderer, type ComponentRegistry, type ComponentRenderProps } from "@json-render/react";
 import type { MarketQuote, ToolActivity } from "../../client/contract";
 import { Icon, IconButton } from "../../components/UI";
 import { useText } from "../../i18n";
@@ -20,79 +18,27 @@ const rowsInRange = (rows: ResearchBar[], range: ChartView["range"]) => range ==
 const labels = { quote: "行情摘要", history: "历史行情", news: "标的新闻", unavailable: "行情资料", "tsp-daily": "TSP 日线指标" };
 const adjustments = new Map([["forward-adjusted", "前复权"], ["unadjusted", "未复权"], ["unit-nav", "单位净值"], ["index-level", "指数点位"]]);
 const originLabels = new Map([["provider", "来源返回"], ["cache", "缓存"], ["stale-cache", "旧缓存"]]);
-const displayNumber = (value: number | null) => value === null ? "—" : value.toLocaleString("en-US", { maximumFractionDigits: 6 });
+const numberFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 6 });
+const displayNumber = (value: number | null) => value === null ? "—" : numberFormat.format(value);
 const headlineTime = new Intl.DateTimeFormat("zh-CN", { dateStyle: "short", timeStyle: "short", timeZone: "UTC" });
 
+type Observation = Pick<ResearchBar, "date" | "close" | "volume"> & {
+  id: string; capturedAt: number; symbol: string; source: string; basis: string;
+};
 type CardContext = {
-  card?: ResearchMarketCard; tool?: ToolActivity; chart: ChartView; changeChart(view: ChartView): void;
+  observations?: readonly Observation[];
+  card?: ResearchMarketCard; chart: ChartView; changeChart(view: ChartView): void;
   groups?: Record<string, MarketQuote[]>;
   dailyGroup?: DailyIndicatorGroup; openDailyGroup?(group: DailyIndicatorGroup): void;
 };
-const Context = createContext<CardContext>({ chart: defaultChartView, changeChart() {} });
-const dataRef = z.object({ dataRef: z.literal("tool-result") });
-const observationFields = z.object({
-  id: z.string(), symbol: z.string(), date: z.string(), source: z.string(), basis: z.string(),
-  close: z.number(), volume: z.number().nullable(),
-});
-
-const catalog = defineCatalog(schema, {
-  components: {
-    Stack: { props: z.object({}), description: "Stacked Canvas groups" },
-    QuoteGroup: { props: z.object({ title: z.string(), dataRef: z.enum(["watchlist", "market"]) }), description: "Canvas quote group" },
-    PriceSummary: { props: dataRef, description: "Daily price summary" },
-    PriceHistory: { props: dataRef, description: "OHLCV data with range and display controls" },
-    PriceDetail: {
-      props: dataRef.extend({ display: z.enum(["table", "line", "candle"]) }),
-      description: "Full-screen table or chart populated from a market card",
-    },
-    Headlines: { props: dataRef, description: "Source-backed headlines" },
-    TspDailyIndicators: { props: dataRef, description: "Validated daily OHLCV indicators from a TSP archive replay" },
-    Notice: { props: dataRef, description: "Unavailable Source observation" },
-    ToolOutcome: { props: dataRef, description: "Concise view of a recorded tool result" },
-    ObservationTable: { props: z.object({ count: z.number() }), description: "Validated daily observations from this turn" },
-    ObservationRules: { props: z.object({}), description: "Rules for collecting and grouping daily observations" },
-    ObservationRows: { props: z.object({}), description: "Table layout for daily observations" },
-    DailyObservation: { props: observationFields, description: "One Source-backed daily observation" },
-  },
-  actions: {},
-});
+const defaults: CardContext = { chart: defaultChartView, changeChart() {} };
+const Context = createContext(defaults);
 
 function SourceCaption({ card }: { card: Extract<ResearchMarketCard, { rows: unknown }> }) {
   const t = useText();
   const origin = originLabels.get(card.origin);
   return <p className="research-market-source">{t("日线")} · {card.source} · {t(adjustments.get(card.adjustment) ?? "复权口径未知")}
     {origin ? ` · ${t(origin)}` : ""}</p>;
-}
-
-function ToolOutcome() {
-  const { tool } = useContext(Context);
-  const t = useText();
-  if (!tool) return null;
-  const market = tool.state === "completed" && isResearchMarketCard(tool.marketCard) ? tool.marketCard : undefined;
-  let content: ReactNode;
-  if (market && "rows" in market) {
-    const last = market.rows.at(-1);
-    content = <dl className="tool-outcome-fields">
-      <div><dt>{t("标的")}</dt><dd>{market.symbol}</dd></div>
-      {last && <div><dt>{t("收盘价")}</dt><dd>{displayNumber(last.close)}</dd></div>}
-      {market.kind === "history" && <div><dt>{t("交易日数")}</dt><dd>{market.rows.length}</dd></div>}
-      {last && <div><dt>{t("数据日期")}</dt><dd><time dateTime={last.date}>{last.date}</time></dd></div>}
-      <div><dt>{t("来源")}</dt><dd>{market.source}{market.origin === "stale-cache" && ` · ${t("旧缓存")}`}</dd></div>
-    </dl>;
-  } else if (market?.kind === "news" && market.status === "available") {
-    content = <p>{market.symbol} · {t("{0} 条", [market.articles.length])}</p>;
-  } else if (market?.kind === "unavailable" || market?.kind === "news") {
-    content = <p>{t(market.kind === "news" && market.status === "empty" ? "这个区间暂无标的新闻。" : "当前数据不可用，可查看工具执行详情。")}</p>;
-  } else {
-    const line = tool.result?.text.trimStart().split(/\r?\n/, 1)[0]?.trimEnd() ?? "";
-    const characters = Array.from(line);
-    const excerpt = characters.length > 200 ? characters.slice(0, 200).join("") + "…" : line;
-    content = excerpt ? <p>{excerpt}</p> : <p>{t("没有可显示的结果。")}</p>;
-  }
-  return <section className="tool-outcome" aria-label={t("工具结果")}>
-    {!market && !!tool.result?.text.trim() && <small>{t("输出节选")}</small>}
-    {content}
-  </section>;
 }
 
 function PriceSummary() {
@@ -107,7 +53,7 @@ function PriceSummary() {
     <SourceCaption card={card} /></>;
 }
 
-function PriceTable({ rows }: { rows: readonly ResearchBar[] }) {
+const PriceTable = memo(function PriceTable({ rows }: { rows: readonly ResearchBar[] }) {
   const t = useText();
   return <div className="research-price-table" tabIndex={0} role="region" aria-label={t("逐日行情表")}>
     <table><thead><tr>{["交易日", "开盘", "最高", "最低", "收盘", "成交量"].map(title => <th key={title} scope="col">{t(title)}</th>)}</tr></thead>
@@ -116,7 +62,7 @@ function PriceTable({ rows }: { rows: readonly ResearchBar[] }) {
       </tr>)}</tbody>
     </table>
   </div>;
-}
+});
 
 function PricePlots({ rows, mode }: { rows: ResearchBar[]; mode: PlotMode }) {
   const t = useText();
@@ -127,37 +73,23 @@ function PricePlots({ rows, mode }: { rows: ResearchBar[]; mode: PlotMode }) {
   </Suspense>;
 }
 
-function PriceDetail({ display }: { display: PriceDisplay }) {
-  const { card } = useContext(Context);
-  if (!card || !("rows" in card)) return null;
-  return display === "table" ? <PriceTable rows={card.rows} />
-    : <div className="research-expanded-plots"><PricePlots rows={card.rows} mode={display} /></div>;
-}
-
-function HistoryView({ card }: { card: Extract<ResearchMarketCard, { rows: unknown }> }) {
+function PriceHistory() {
   const t = useText();
-  const { chart, changeChart } = useContext(Context);
-  // Tool results are immutable per card. Keep the plot stable across repeated Session snapshots.
-  const [fixedRows] = useState(card.rows);
-  const rows = useMemo(() => rowsInRange(fixedRows, chart.range), [fixedRows, chart.range]);
-  const mode = chart.mode;
+  const { card, chart, changeChart } = useContext(Context);
+  const rows = useMemo(() => card?.kind === "history" && rowsInRange(card.rows, chart.range), [card, chart.range]);
+  if (card?.kind !== "history" || !rows) return null;
   return <><div className="research-market-controls">
     <div role="group" aria-label={t("行情区间")}>{([["20", "20 日"], ["60", "60 日"], ["all", "全部"]] as const)
-      .filter(([value]) => value === "all" || Number(value) < fixedRows.length)
+      .filter(([value]) => value === "all" || Number(value) < card.rows.length)
       .map(([value, title]) => <button key={value} type="button" aria-pressed={chart.range === value} onClick={() => changeChart({ ...chart, range: value })}>{t(title)}</button>)}</div>
     <div role="group" aria-label={t("图表类型")}>{plotModes.map(([value, title]) =>
-      <button key={value} type="button" aria-pressed={mode === value} onClick={() => changeChart({ ...chart, mode: value })}>{t(title)}</button>)}</div>
+      <button key={value} type="button" aria-pressed={chart.mode === value} onClick={() => changeChart({ ...chart, mode: value })}>{t(title)}</button>)}</div>
   </div>
     <p className="research-market-range">{rows[0]?.date} → {rows.at(-1)?.date} <span>{t("{0} 个交易日", [rows.length])}</span></p>
-    <PricePlots rows={rows} mode={mode} />
+    <PricePlots rows={rows} mode={chart.mode} />
     <SourceCaption card={card} />
     <details className="research-market-data"><summary>{t("查看逐日数据")}</summary><PriceTable rows={rows} /></details>
   </>;
-}
-
-function PriceHistory() {
-  const { card } = useContext(Context);
-  return card?.kind === "history" ? <HistoryView card={card} /> : null;
 }
 
 function Headlines() {
@@ -172,7 +104,8 @@ function Headlines() {
   </li>)}</ul>;
 }
 
-function QuoteGroup({ title, dataRef: group }: { title: string; dataRef: "watchlist" | "market" }) {
+function QuoteGroup({ element }: ComponentRenderProps<{ title: string; dataRef: "watchlist" | "market" }>) {
+  const { title, dataRef: group } = element.props;
   const t = useText();
   const { groups } = useContext(Context);
   const rows = groups?.[group] ?? [];
@@ -196,92 +129,73 @@ function QuoteGroup({ title, dataRef: group }: { title: string; dataRef: "watchl
   </summary>{body}</details> : body;
 }
 
-const { registry } = defineRegistry(catalog, { components: {
+// Only local specs choose a registered component. Validated Host data stays in context.
+const registry = {
   Stack: ({ children }) => <>{children}</>,
-  QuoteGroup: ({ props }) => <QuoteGroup {...props} />,
-  PriceSummary, PriceHistory, Headlines,
+  QuoteGroup, PriceSummary, PriceHistory, Headlines,
   TspDailyIndicators: function TspDailyIndicators() {
     const { card, dailyGroup, openDailyGroup } = useContext(Context);
     return card?.kind === "tsp-daily" ? <DailyIndicators card={card} selectedGroup={dailyGroup} openGroup={openDailyGroup} /> : null;
   },
-  ToolOutcome,
-  PriceDetail: ({ props }) => <PriceDetail display={props.display} />,
   Notice: function Notice() {
     const t = useText();
     return <p role="status" className="supporting">{t("当前数据不可用，可查看工具执行详情。")}</p>;
   },
-  ObservationTable: function ObservationTable({ props, children }) {
+  ObservationTable: function ObservationTable() {
+    const { observations: rows = [] } = useContext(Context);
     const t = useText();
     return <section className="research-market-card session-observations" aria-label={t("逐日观察")}>
-      <h3>{t("逐日观察")} <small>{t("{0} 条", [props.count])}</small></h3>{children}
+      <h3>{t("逐日观察")} <small>{t("{0} 条", [rows.length])}</small></h3>
+      <details className="research-market-data">
+        <summary><Icon name="chevron-down" />{t("采集规则")}</summary>
+        <ul>
+          <li>{t("通过工作区 Source 读取日线。交易日以数据源返回为准。")}</li>
+          <li>{t("按标的、交易日、来源和价格口径对齐。同一条观察以最近返回的数据更新。")}</li>
+          <li>{t("保留实际零值。缺失成交量显示为「未提供」，沿用来源原始单位。")}</li>
+        </ul>
+      </details>
+      <div className="session-observation-rows" tabIndex={0} role="region" aria-label={t("逐日观察表")}>
+        <table><thead><tr>{["交易日", "标的", "收盘", "成交量", "来源与口径"].map(title => <th key={title} scope="col">{t(title)}</th>)}</tr></thead>
+          <tbody>{rows.map(row => <tr key={row.id} data-observation-id={row.id}>
+            <th scope="row"><time dateTime={row.date}>{row.date}</time></th>
+            <td>{row.symbol}</td><td>{displayNumber(row.close)}</td><td>{row.volume === null ? t("未提供") : displayNumber(row.volume)}</td>
+            <td>{row.source} · {t(adjustments.get(row.basis) ?? "口径未知")}</td>
+          </tr>)}</tbody>
+        </table>
+      </div>
     </section>;
   },
-  ObservationRules: function ObservationRules() {
-    const t = useText();
-    return <details className="research-market-data">
-      <summary><Icon name="chevron-down" />{t("采集规则")}</summary>
-      <ul>
-        <li>{t("通过工作区 Source 读取日线。交易日以数据源返回为准。")}</li>
-        <li>{t("按标的、交易日、来源和价格口径对齐。同一条观察以最近返回的数据更新。")}</li>
-        <li>{t("保留实际零值。缺失成交量显示为「未提供」，沿用来源原始单位。")}</li>
-      </ul>
-    </details>;
-  },
-  ObservationRows: function ObservationRows({ children }) {
-    const t = useText();
-    return <div className="session-observation-rows" tabIndex={0} role="region" aria-label={t("逐日观察表")}>
-      <table><thead><tr>{["交易日", "标的", "收盘", "成交量", "来源与口径"].map(title => <th key={title} scope="col">{t(title)}</th>)}</tr></thead>
-        <tbody>{children}</tbody>
-      </table>
-    </div>;
-  },
-  DailyObservation: function DailyObservation({ props: row }) {
-    const t = useText();
-    return <tr data-observation-id={row.id}>
-      <th scope="row"><time dateTime={row.date}>{row.date}</time></th>
-      <td>{row.symbol}</td><td>{displayNumber(row.close)}</td><td>{row.volume === null ? t("未提供") : displayNumber(row.volume)}</td>
-      <td>{row.source} · {t(adjustments.get(row.basis) ?? "口径未知")}</td>
-    </tr>;
-  },
-} });
+} satisfies ComponentRegistry;
 
-const cardComponents = { quote: "PriceSummary", history: "PriceHistory", news: "Headlines", unavailable: "Notice", "tsp-daily": "TspDailyIndicators" };
-function RenderSpec({ spec }: { spec: Spec }) {
-  return <JSONUIProvider registry={registry}><Renderer spec={spec} registry={registry} /></JSONUIProvider>;
+function RenderSpec({ spec, ...context }: { spec: Spec } & Partial<CardContext>) {
+  return <JSONUIProvider registry={registry}>
+    <Context.Provider value={{ ...defaults, ...context }}><Renderer spec={spec} registry={registry} /></Context.Provider>
+  </JSONUIProvider>;
 }
 
-const toolOutcomeSpec: Spec = { root: "outcome", elements: { outcome: { type: "ToolOutcome", props: { dataRef: "tool-result" } } } };
-export function ToolOutcomeCard({ item }: { item: ToolActivity }) {
-  return <Context.Provider value={{ tool: item, chart: defaultChartView, changeChart() {} }}>
-    <RenderSpec spec={toolOutcomeSpec} />
-  </Context.Provider>;
+function toolSpec(type: Exclude<keyof typeof registry, "Stack" | "QuoteGroup">): Spec {
+  return { root: "content", elements: { content: { type, props: {} } } };
 }
+const cardSpecs = {
+  quote: toolSpec("PriceSummary"), history: toolSpec("PriceHistory"), news: toolSpec("Headlines"),
+  unavailable: toolSpec("Notice"), "tsp-daily": toolSpec("TspDailyIndicators"),
+};
+const observationSpec = toolSpec("ObservationTable");
 
-export function ResearchObservations({ activity }: { activity: readonly ToolActivity[] }) {
-  const spec = useMemo<Spec | null>(() => {
-    const rows = new Map<string, z.infer<typeof observationFields>>();
-    const completed = activity.filter(item => item.state === "completed" && item.marketCard?.kind === "history")
-      .sort((left, right) => (left.result?.capturedAt ?? "").localeCompare(right.result?.capturedAt ?? ""));
-    for (const item of completed) {
-      const card = item.marketCard;
-      if (!isResearchMarketCard(card) || card.kind !== "history") continue;
-      for (const row of card.rows) {
-        const id = JSON.stringify([card.symbol, row.date, card.source, card.adjustment]);
-        rows.set(id, { id, symbol: card.symbol, date: row.date, source: card.source,
-          basis: card.adjustment, close: row.close, volume: row.volume });
-      }
+export const ResearchObservations = memo(function ResearchObservations({ activity }: { activity: readonly ToolActivity[] }) {
+  const rows = new Map<string, Observation>();
+  for (const { state, marketCard: card, result } of activity) {
+    if (state !== "completed" || card?.kind !== "history" || !isResearchMarketCard(card)) continue;
+    const capturedAt = result ? Date.parse(result.capturedAt) : -Infinity;
+    if (Number.isNaN(capturedAt)) continue;
+    for (const { date, close, volume } of card.rows) {
+      const id = JSON.stringify([card.symbol, date, card.source, card.adjustment]);
+      if ((rows.get(id)?.capturedAt ?? -Infinity) > capturedAt) continue;
+      rows.set(id, { id, capturedAt, symbol: card.symbol, date, source: card.source, basis: card.adjustment, close, volume });
     }
-    if (!rows.size) return null;
-    const elements: Spec["elements"] = {
-      observations: { type: "ObservationTable", props: { count: rows.size }, children: ["rules", "rows"] },
-      rules: { type: "ObservationRules", props: {}, children: [] },
-      rows: { type: "ObservationRows", props: {}, children: [...rows.keys()] },
-    };
-    for (const [id, props] of rows) elements[id] = { type: "DailyObservation", props, children: [] };
-    return { root: "observations", elements };
-  }, [activity]);
-  return spec && <RenderSpec spec={spec} />;
-}
+  }
+  return rows.size ? <RenderSpec spec={observationSpec} observations={[...rows.values()]} /> : null;
+});
 
 export function ResearchCard({ card, view = defaultChartView, changeView, actions, pane = "session", dailyGroup, openDailyGroup }: {
   card: ResearchMarketCard; view?: ChartView; changeView(view: ChartView): void; actions?: ReactNode; pane?: "session" | "canvas";
@@ -289,11 +203,8 @@ export function ResearchCard({ card, view = defaultChartView, changeView, action
 }) {
   const t = useText();
   const title = t(labels[card.kind === "unavailable" ? card.label : card.kind]);
-  const type = cardComponents[card.kind];
-  const spec = useMemo<Spec>(() => ({ root: "content", elements: { content: { type, props: { dataRef: "tool-result" }, children: [] } } }), [type]);
-  const content = <Context.Provider value={{ card, chart: view, changeChart: changeView, dailyGroup, openDailyGroup }}>
-    <RenderSpec spec={spec} />
-  </Context.Provider>;
+  const content = <RenderSpec spec={cardSpecs[card.kind]} card={card} chart={view} changeChart={changeView}
+    dailyGroup={dailyGroup} openDailyGroup={openDailyGroup} />;
   if (card.kind === "tsp-daily") return content;
   return <section className="research-market-card" data-pane={pane} aria-label={title} data-card={card.kind}>
     <div className="research-market-header">
@@ -326,9 +237,8 @@ export function ExpandedPriceView({ card, view = defaultChartView, onClose }: {
           <button key={value} type="button" aria-pressed={display === value} onClick={() => setDisplay(value)}>{t(label)}</button>)}
       </div>
     </div>}
-    <Context.Provider value={{ card: { ...card, rows }, chart: view, changeChart() {} }}>
-      <RenderSpec spec={{ root: "detail", elements: { detail: { type: "PriceDetail", props: { dataRef: "tool-result", display } } } }} />
-    </Context.Provider>
+    {display === "table" ? <PriceTable rows={rows} />
+      : <div className="research-expanded-plots"><PricePlots rows={rows} mode={display} /></div>}
   </section>;
 }
 
@@ -340,5 +250,5 @@ export function MarketOverviewCards({ rows, portfolio }: { rows: readonly Market
     watchlist: { type: "QuoteGroup", props: { dataRef: "watchlist", title: portfolio || t("观察组") }, children: [] },
     market: { type: "QuoteGroup", props: { dataRef: "market", title: t("指数") }, children: [] },
   } };
-  return <Context.Provider value={{ chart: defaultChartView, changeChart() {}, groups: { watchlist, market } }}><RenderSpec spec={spec} /></Context.Provider>;
+  return <RenderSpec spec={spec} groups={{ watchlist, market }} />;
 }

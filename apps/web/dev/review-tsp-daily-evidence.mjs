@@ -36,10 +36,14 @@ export async function captureTspDaily(browser, origin, output) {
     await cards.nth(5).waitFor();
     assert.equal(await page.locator("#send").getAttribute("type"), "button", "Cards must render during the reply");
     assert.deepEqual(await cards.evaluateAll(items => items.map(item => item.dataset.indicatorGroup)), Object.keys(groups));
+    assert.deepEqual(await cards.evaluateAll(items => items.map(card => card.querySelectorAll("table [data-indicator]").length)), Object.values(groups));
+    assert.equal(await cards.locator(".tsp-indicator-note").count(), 0);
+    assert.match(await cards.nth(4).innerText(), /成交量单位/);
     const boxes = await checkSize(cards);
     assert.ok(boxes[0].x < boxes[1].x);
     await page.locator(".tsp-daily-cards").last().screenshot({ path: join(output, "tsp-daily-session-wide.png"), scale: "css" });
 
+    const expected = await fieldValues(cards);
     const canvas = canvasFor(page);
     const verified = new Set();
     for (const [group, count] of Object.entries(groups)) {
@@ -50,6 +54,9 @@ export async function captureTspDaily(browser, origin, output) {
       const values = await fieldValues(canvas);
       assert.equal(Object.keys(values).length, count);
       assert.deepEqual(await fieldValues(card), values);
+      for (const selector of [".research-market-symbol", ".tsp-daily-evidence time"]) {
+        assert.equal(await canvas.locator(selector).innerText(), await card.locator(selector).innerText());
+      }
       for (const field of Object.keys(values)) {
         const icon = canvas.locator(`tr:has([data-indicator="${field}"]) button`);
         if (field === "prev_close") await icon.press("Enter");
@@ -67,6 +74,7 @@ export async function captureTspDaily(browser, origin, output) {
     await page.locator('#send[type="submit"]').waitFor();
     await page.reload();
     await cards.nth(5).waitFor();
+    assert.deepEqual(await fieldValues(cards), expected);
 
     const narrow = await begin(phone, "TSP SHORT");
     const narrowCards = cardsFor(narrow);

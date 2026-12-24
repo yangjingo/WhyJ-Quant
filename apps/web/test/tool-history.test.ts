@@ -4,7 +4,7 @@ import { createElement } from "react";
 import type { ToolActivity } from "../src/client/contract";
 import { activitySummary, ToolHistory } from "../src/components/ToolHistory";
 import { RunStatus } from "../src/components/RunStatus";
-import { ToolOutcomeCard } from "../src/features/research-market/Cards";
+import { parseHTML } from "linkedom";
 
 test("empty histories disappear and live tools keep input in folded details", () => {
   const turn = { id: "a", role: "assistant" as const, state: "running" as const, blocks: [], at: "2026-10-27" };
@@ -61,15 +61,26 @@ test("result details escape HTML, expose truncation and keep historical gaps hon
   expect(old).toContain("未保存工具原始结果");
 });
 
-test("the outcome card treats an untyped result as a bounded plain-text excerpt", () => {
-  const item: ToolActivity = {
-    id: "call", name: "registered_tool", context: "private inputs", state: "completed",
-    result: { text: `<script>${"x".repeat(250)}\nsecond line`, capturedAt: "2026-10-28T01:00:00Z", truncated: false, omittedBlocks: 0 },
-  };
-  const html = renderToStaticMarkup(createElement(ToolOutcomeCard, { item }));
-  expect(html).toContain("输出节选");
-  expect(html).toContain(`&lt;script&gt;${"x".repeat(192)}…`);
+test("plain tools show a bounded excerpt and market tools keep only the original result in details", () => {
+  const result = { text: `<script>${"x".repeat(250)}\nsecond line`, capturedAt: "2026-10-28T01:00:00Z", truncated: false, omittedBlocks: 0 };
+  const activity: ToolActivity[] = [
+    { id: "call", name: "registered_tool", context: "private inputs", state: "completed", result },
+    { id: "bars", name: "fetch_bars", state: "completed", result: { ...result, text: "Daily bars" }, marketCard: {
+      kind: "history", symbol: "SPY", source: "fixture", origin: "cache", adjustment: "unadjusted",
+      rows: [{ date: "2026-10-27", open: 11, high: 22, low: 10, close: 21, volume: 0 }],
+    } },
+  ];
+  const turn = { id: "a", role: "assistant" as const, at: result.capturedAt, state: "running" as const, blocks: [], activity };
+  const html = renderToStaticMarkup(createElement(ToolHistory, turn));
+  const [plain, market] = parseHTML(html).document.querySelectorAll(".tool-record");
+  const excerpt = plain!.querySelector(".tool-excerpt")!;
+  expect(excerpt.textContent).toContain("输出节选");
+  expect(excerpt.innerHTML).toContain(`&lt;script&gt;${"x".repeat(192)}…`);
   expect(html).not.toContain("<script>");
-  expect(html).not.toContain("second line");
-  expect(html).not.toContain("private inputs");
+  expect(excerpt.textContent).not.toContain("second line");
+  expect(excerpt.textContent).not.toContain("private inputs");
+  expect(plain!.querySelector("details pre")!.textContent).toBe(result.text);
+  expect(market!.querySelector(".tool-excerpt")).toBeNull();
+  expect(market!.textContent).not.toContain("SPY");
+  expect(market!.querySelector("details pre")!.textContent).toBe("Daily bars");
 });

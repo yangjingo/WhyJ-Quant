@@ -67,6 +67,11 @@ async function bundle(dir, trace) {
     ["const elapsed = assistant &&", 'if (turn.state === "settled" && turn.id !== "u30") window.calls.history++; const elapsed = assistant &&'],
     ['if (block.type === "markdown") return', 'if (block.id !== "m0") window.calls.unchanged++; if (block.type === "markdown") return'],
   ];
+  if (readFileSync(join(dir, "apps/web/src/components/ToolHistory.tsx"), "utf8").includes("return <li className=")) {
+    counters["ToolHistory.tsx"] = [['return <li className="tool-record"', 'window.calls.tools++; return <li className="tool-record"']];
+    counters["Cards.tsx"] = probes["Cards.tsx"].map(pair => pair[0].startsWith("return <tr")
+      ? ["rows.map(row => <tr key={row.id}", "rows.map(row => <tr key={(window.calls.observations++, row.id)}"] : pair);
+  }
   const pending = new Set(Object.keys(counters));
   const web = join(dir, "apps/web");
   const result = await build({ root: web, logLevel: "error", build: { write: false }, plugins: [{
