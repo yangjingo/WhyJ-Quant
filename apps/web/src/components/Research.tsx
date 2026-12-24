@@ -1,5 +1,8 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { turnText, type MarketSnapshot, type SessionSnapshot, type Turn } from "../client/contract";
+import { lazy, memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { turnText, type ContentBlock, type MarketSnapshot, type SessionSnapshot, type ToolActivity, type Turn } from "../client/contract";
+import { isResearchMarketCard } from "../../../../src/types/research-market-card";
+import type { ChartView } from "../features/research-market/Cards";
+import type { DailyIndicatorGroup } from "../features/research-market/DailyIndicators";
 import { useText } from "../i18n";
 import { Icon, IconButton } from "./UI";
 import { confidenceLabels } from "../presentation";
@@ -9,6 +12,8 @@ import { Thinking } from "./Thinking";
 
 const FOLLOW_THRESHOLD = 24;
 const AnswerMarkdown = lazy(() => import("./Markdown").then(module => ({ default: module.ResearchMarkdown })));
+const ResearchCard = lazy(() => import("../features/research-market/Cards").then(module => ({ default: module.ResearchCard })));
+const ResearchObservations = lazy(() => import("../features/research-market/Cards").then(module => ({ default: module.ResearchObservations })));
 const MarketOverviewCards = lazy(() => import("../features/research-market/Cards").then(module => ({ default: module.MarketOverviewCards })));
 const marketTime = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 export function displayMarketTime(value: string): string {
@@ -21,88 +26,120 @@ export function displayMessageTime(value: string): string {
   return Number.isFinite(date.getTime()) ? messageDate.format(date) : "时间未知";
 }
 
-function latestUserTurnId(turns: SessionSnapshot["turns"]): string | undefined {
-  for (let index = turns.length - 1; index >= 0; index--) {
-    const turn = turns[index];
-    if (turn?.role === "user") return turn.id;
-  }
-  return undefined;
+export const turnKey = (sessionId: string, turnId: string) => JSON.stringify([sessionId, turnId]);
+export type ChartViews = Record<string, Record<string, ChartView>>;
+export interface TurnActions {
+  evidence(): void;
+  open(turnId: string, activityId: string, group?: DailyIndicatorGroup): void;
+  expand(turnId: string, activityId: string, trigger: HTMLButtonElement): void;
+  changeView(turnId: string, activityId: string, chart: ChartView): void;
 }
 
-export function Transcript({ snapshot, positions, onEvidence, onReport, onSuggestion, renderMarketCards }: {
-  snapshot: SessionSnapshot; positions: Map<string, number>; onEvidence(): void; onReport(): void; onSuggestion(text: string): void;
-  renderMarketCards?(turn: Turn): React.ReactNode;
+export const MessageBody = memo(function MessageBody({ block, turnId, card, view, actions, canvas, dailyGroup }: {
+  block: ContentBlock; turnId: string; card?: ToolActivity["marketCard"]; view?: ChartView; actions?: TurnActions; canvas?: boolean; dailyGroup?: DailyIndicatorGroup;
+}) {
+  const t = useText();
+  const [localView, setLocalView] = useState<ChartView>();
+  if (block.type === "markdown") return <div className="markdown-body"><Suspense fallback={<p className="plain-answer">{block.text}</p>}><AnswerMarkdown text={block.text} /></Suspense></div>;
+  if (!isResearchMarketCard(card)) return <p className="supporting">{t("暂不可用")}</p>;
+  const id = block.toolCallId, controls = !canvas && actions;
+  return <Suspense fallback={<p className="supporting" role="status">{t("行情卡片加载中…")}</p>}>
+    <ResearchCard card={card} pane={canvas ? "canvas" : "session"} dailyGroup={dailyGroup} view={localView ?? view}
+      changeView={actions ? chart => actions.changeView(turnId, id, chart) : setLocalView}
+      openDailyGroup={controls && card.kind === "tsp-daily" ? group => controls.open(turnId, id, group) : undefined}
+      actions={controls && card.kind !== "tsp-daily" && <div className="research-market-actions">
+        {"rows" in card && <IconButton className="research-expand-action" name="maximize-2" label={t("展开行情")} onClick={event => controls.expand(turnId, id, event.currentTarget)} />}
+        <IconButton name="panel-right-open" label={t("在 Canvas 打开")} controls="overview" onClick={() => controls.open(turnId, id)} />
+      </div>} />
+  </Suspense>;
+});
+
+type RowsProps = { views?: ChartViews; actions?: TurnActions; onCopy(status: string): void };
+const TurnRow = memo(function TurnRow({ turn, charts, actions, onCopy }: Omit<RowsProps, "views"> & { turn: Turn; charts?: Record<string, ChartView> }) {
+  const t = useText();
+  const cards = useMemo(() => turn.activity?.length ? new Map(turn.activity.map(item => [item.id, item.marketCard])) : undefined, [turn.activity]);
+  const assistant = turn.role === "assistant";
+  const elapsed = assistant && turn.state === "settled" && elapsedLabel(turn, 0, t);
+  const copy = async () => {
+    onCopy("");
+    try { await navigator.clipboard.writeText(turnText(turn)); onCopy(t("已复制")); }
+    catch { onCopy(t("无法复制，请手动选择文本")); }
+  };
+  return <article className={"turn turn-" + turn.role} data-state={turn.state}>
+    {!assistant ? <div className="question"><span className="prompt">›</span><p>{turnText(turn)}</p></div> : <>
+      {turn.state !== "settled" && <RunStatus turn={turn} />}
+      <Thinking state={turn.state} phase={turn.phase} thinking={turn.thinking} />
+      <ToolHistory state={turn.state} activity={turn.activity} onEvidence={actions?.evidence} />
+      <span className="assistant-label">WhyJ</span>
+      <div className="answer">{turn.blocks.length ? turn.blocks.map(block => {
+        const id = block.type === "genui" ? block.toolCallId : undefined;
+        return <MessageBody key={block.id} block={block} turnId={turn.id} actions={id ? actions : undefined}
+          card={id ? cards?.get(id) : undefined} view={id ? charts?.[id] : undefined} />;
+      }) : <p className="waiting-message">{turn.state === "running" ? t("Agent 正在处理，你可以继续写下一条草稿。") : t("本轮未返回文字内容。")}</p>}</div>
+      {turn.activity?.some(item => item.marketCard?.kind === "history") && <Suspense fallback={null}><ResearchObservations activity={turn.activity} /></Suspense>}
+    </>}
+    <div className="turn-meta">
+      <span><time dateTime={turn.at} title={turn.at}>{t(displayMessageTime(turn.at))}</time>{elapsed && <span>{t(" · 用时 {0}", [elapsed])}</span>}</span>
+      {turn.blocks.some(block => block.type === "markdown" && block.text) && <IconButton name="copy" label={assistant ? t("复制回答") : t("复制问题")} onClick={copy} />}
+    </div>
+  </article>;
+});
+
+export function TurnRows({ snapshot, views, ...props }: RowsProps & { snapshot: Pick<SessionSnapshot, "identity" | "turns"> }) {
+  return snapshot.turns.map(turn => <TurnRow key={turn.id} turn={turn} charts={views?.[turnKey(snapshot.identity.sessionId, turn.id)]} {...props} />);
+}
+
+export function Transcript({ snapshot, positions, actions, views, onReport, onSuggestion }: {
+  snapshot: SessionSnapshot; positions: Map<string, number>; actions: TurnActions; views: ChartViews; onReport(): void; onSuggestion(text: string): void;
 }) {
   const t = useText();
   const stream = useRef<HTMLDivElement>(null);
   const thread = useRef<HTMLDivElement>(null);
-  const [away, setAway] = useState(false);
+  const id = snapshot.identity.sessionId;
+  const [away, setAway] = useState(() => positions.has(id));
   const [copyStatus, setCopyStatus] = useState("");
   useEffect(() => {
     if (!copyStatus) return;
     const timer = setTimeout(() => setCopyStatus(""), 4000);
     return () => clearTimeout(timer);
   }, [copyStatus]);
-  const following = useRef(true);
   const observedTop = useRef(0);
-  const id = snapshot.identity.sessionId;
-  const lastUserTurn = latestUserTurnId(snapshot.turns);
+  let index = snapshot.turns.length - 1;
+  while (index >= 0 && snapshot.turns[index]?.role !== "user") index--;
+  const lastUserTurn = snapshot.turns[index]?.id;
   const previousUserTurn = useRef(lastUserTurn);
   const suggestions = [
     { label: t("用假设数据计算三种仓位情景"), text: t("请调用 calculate_position_scenarios：假设100股、成本每股10元、给定2026-10-23收盘12元、币种CNY，计算下跌10%、不变、上涨10%的盈亏。仅使用这些假设输入，不取实时行情，不作投资建议。") },
     { label: t("判断一次回撤，需要先收集哪些证据？"), text: t("我应该收集哪些证据，才能判断回撤结构？请区分必要数据、计算方法和还不能下的结论。") },
     { label: t("梳理一个可以验证的研究问题"), text: t("帮我把一个投资疑问整理成研究问题。请先询问研究对象、时间范围和我已有的材料，不预设结论。") },
   ];
-  useLayoutEffect(() => {
-    const el = stream.current;
-    const content = thread.current;
-    if (!el || !content) return;
-    // Only manual reading positions are stored. A missing entry follows the latest output.
-    const savedTop = positions.get(id);
-    following.current = savedTop === undefined;
-    el.scrollTop = savedTop ?? el.scrollHeight;
+  // A missing manual position follows the bottom. ResizeObserver also sees lazy cards and text reflow.
+  const restore = (el: HTMLDivElement) => {
+    el.scrollTop = positions.get(id) ?? el.scrollHeight;
     observedTop.current = el.scrollTop;
-    setAway(!following.current);
+  };
+  useLayoutEffect(() => {
+    const el = stream.current!, content = thread.current!;
+    if (lastUserTurn && previousUserTurn.current !== lastUserTurn) positions.delete(id);
+    previousUserTurn.current = lastUserTurn;
+    setAway(positions.has(id));
+    restore(el);
     const observer = new ResizeObserver(() => {
-      if (!el.clientHeight) return;
       const bottom = Math.max(0, el.scrollHeight - el.clientHeight);
-      // A scroll whose event has not arrived yet takes precedence over restoration.
-      if (!following.current && Math.abs(el.scrollTop - Math.min(observedTop.current, bottom)) > 1) return;
-      el.scrollTop = following.current ? bottom : (positions.get(id) ?? el.scrollTop);
-      observedTop.current = el.scrollTop;
+      // Leave pending manual scroll events alone, including while a new token arrives.
+      if (el.clientHeight && Math.abs(el.scrollTop - Math.min(observedTop.current, bottom)) <= 1) restore(el);
     });
     observer.observe(content);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [id, positions]);
-
-  useLayoutEffect(() => {
-    const el = stream.current;
-    if (lastUserTurn && lastUserTurn !== previousUserTurn.current) {
-      following.current = true;
-      positions.delete(id);
-      setAway(false);
-    }
-    previousUserTurn.current = lastUserTurn;
-    if (!el?.clientHeight || !following.current) return;
-    el.scrollTop = el.scrollHeight;
-    observedTop.current = el.scrollTop;
-  }, [id, lastUserTurn, positions, snapshot.turns, snapshot.output]);
+  }, [id, positions, lastUserTurn]);
 
   const jumpToLatest = () => {
-    const el = stream.current;
-    if (!el) return;
-    following.current = true;
+    const el = stream.current!;
     positions.delete(id);
-    el.scrollTop = el.scrollHeight;
-    observedTop.current = el.scrollTop;
-    el.focus({ preventScroll: true });
     setAway(false);
-  };
-  const copy = async (text: string) => {
-    setCopyStatus("");
-    try { await navigator.clipboard.writeText(text); setCopyStatus("已复制"); }
-    catch { setCopyStatus("无法复制，请手动选择文本"); }
+    restore(el);
+    el.focus({ preventScroll: true });
   };
   return <><div id="stream" ref={stream} className="stream" role="region" aria-label={t("研究会话")} tabIndex={0} onScroll={event => {
     const el = event.currentTarget;
@@ -111,32 +148,17 @@ export function Transcript({ snapshot, positions, onEvidence, onReport, onSugges
     // Browser clamping and delayed events from our own writes preserve follow intent.
     if (Math.abs(el.scrollTop - Math.min(observedTop.current, floor)) <= 1) return;
     observedTop.current = el.scrollTop;
-    following.current = floor - el.scrollTop <= FOLLOW_THRESHOLD;
-    if (following.current) positions.delete(id);
+    if (floor - el.scrollTop <= FOLLOW_THRESHOLD) positions.delete(id);
     else positions.set(id, el.scrollTop);
-    setAway(!following.current);
+    setAway(positions.has(id));
   }}>
     {!snapshot.turns.length && <div className="empty-state research-welcome"><span className="eyebrow">{t("从一个明确的问题开始")}</span><h2>{t("开始一份研究")}</h2><p>{t("本机 Agent 已连接。可以先用给定数据验证工具；真实行情来源需要单独配置。")}</p><div className="starter-questions">{suggestions.map(item => <button key={item.label} onClick={() => onSuggestion(item.text)}>{item.label}<span aria-hidden="true">↗</span></button>)}</div><p className="supporting">{t("点击只会填入草稿。请核对并修改后再发送。")}</p></div>}
-    <div className="thread-inner" ref={thread}>{snapshot.turns.map(turn => {
-      const text = turnText(turn);
-      return <article className={"turn turn-" + turn.role} key={turn.id} data-state={turn.state}>
-      {turn.role === "user" ? <div className="question"><span className="prompt">›</span><p>{text}</p></div> : <>
-        {turn.state !== "settled" && <RunStatus turn={turn} />}
-        <Thinking turn={turn} />
-        <ToolHistory turn={turn} onEvidence={onEvidence} />
-        {renderMarketCards?.(turn)}
-        <span className="assistant-label">WhyJ</span><div className="answer markdown-body">{text ? <Suspense fallback={<p className="plain-answer">{text}</p>}><AnswerMarkdown text={text} /></Suspense> : <p className="waiting-message">{turn.state === "running" ? t("Agent 正在处理，你可以继续写下一条草稿。") : t("本轮未返回文字内容。")}</p>}</div>
-      </>}
-      <div className="turn-meta">
-        <span><time dateTime={turn.at} title={turn.at}>{t(displayMessageTime(turn.at))}</time>{turn.role === "assistant" && turn.state === "settled" && elapsedLabel(turn, 0, t) && <span>{t(" · 用时 {0}", [elapsedLabel(turn, 0, t)])}</span>}</span>
-        {text && <IconButton name="copy" label={turn.role === "user" ? t("复制问题") : t("复制回答")} onClick={() => void copy(text)} />}
-      </div>
-    </article>;
-    })}
+    <div className="thread-inner" ref={thread}>
+    <TurnRows snapshot={snapshot} views={views} actions={actions} onCopy={setCopyStatus} />
     {snapshot.output.conclusion.statement && <section className="conclusion"><span className="eyebrow">{snapshot.state === "running" ? t("上次已记录的结论 · 本轮尚未结束") : t("已记录的研究结论")}</span><h2>{snapshot.output.conclusion.statement}</h2><p>{snapshot.output.conclusion.boundary}</p><small>{snapshot.output.conclusion.settled ? t("结论已记录") : t("尚未完成")}{t(" · 模型置信度")}{snapshot.output.conclusion.confidence ? ": " + t(confidenceLabels[snapshot.output.conclusion.confidence]) : t("未提供")}{t(" · 不代表独立核验")}</small></section>}
-    {!!(snapshot.output.evidence.length || snapshot.output.artifacts.length) && <div className="result-links"><button onClick={onEvidence}>{t("查看证据 ")}<span>{snapshot.output.evidence.filter(e => e.available).length} / {snapshot.output.evidence.length}</span> ↗</button><button onClick={onReport}>{t("研究报告 ")}<span>{snapshot.output.artifacts.length}{t(" 个版本")}</span> ↗</button></div>}
+    {!!(snapshot.output.evidence.length || snapshot.output.artifacts.length) && <div className="result-links"><button onClick={actions.evidence}>{t("查看证据 ")}<span>{snapshot.output.evidence.filter(e => e.available).length} / {snapshot.output.evidence.length}</span> ↗</button><button onClick={onReport}>{t("研究报告 ")}<span>{snapshot.output.artifacts.length}{t(" 个版本")}</span> ↗</button></div>}
     </div>
-  </div>{copyStatus && <span className="copy-feedback" role="status">{t(copyStatus)}</span>}{away && <IconButton className="jump-latest" name="arrow-down" label={t("回到底部")} onClick={jumpToLatest} />}</>;
+  </div>{copyStatus && <span className="copy-feedback" role="status">{copyStatus}</span>}{away && <IconButton className="jump-latest" name="arrow-down" label={t("回到底部")} onClick={jumpToLatest} />}</>;
 }
 
 export function Overview({ snapshot, portfolio, error, onRefresh, onClose, expanded, onExpand, hidden, elementRef, children, research, onBackToMarket }: {

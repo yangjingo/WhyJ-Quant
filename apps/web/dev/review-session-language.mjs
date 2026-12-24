@@ -202,7 +202,7 @@ export async function captureSessionLanguages(browser, origin, output) {
     await canvas.getByRole("button", exact("Back to Market Overview")).click();
     await page.locator(".run-badge[data-state=settled]").waitFor();
     const turn = page.locator(".turn-assistant").last();
-    const content = await turn.locator(".answer").innerText();
+    const content = (await turn.locator(".answer .markdown-body").allInnerTexts()).join("");
     assert.match(content, /本地合成档案/);
     await page.getByRole("button", exact("Copy answer")).waitFor();
     const history = turn.locator("details.tool-history");
@@ -267,7 +267,7 @@ export async function captureSessionLanguages(browser, origin, output) {
     assert.equal(await page.locator("html").getAttribute("lang"), "zh-CN");
     assert.equal(await page.locator("#sessionTitle").innerText(), name);
     assert.equal(await input.inputValue(), "未发送草稿 · Draft remains");
-    assert.equal(await turn.locator(".answer").innerText(), content);
+    assert.equal((await turn.locator(".answer .markdown-body").allInnerTexts()).join(""), content);
     assert.equal(await page.locator(".turn-user").last().locator(".question p").innerText(), question);
     assert.ok(Math.abs(await stream.evaluate(node => node.scrollTop) - before) <= 6, "Expanding Canvas, switching language and returning changed the Session reading position");
     await screenshot("canvas-return-selection-zh");

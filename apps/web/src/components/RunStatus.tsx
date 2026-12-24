@@ -1,6 +1,6 @@
 import { useText, chineseText, type Translate } from "../i18n";
 import { useEffect, useState } from "react";
-import { turnText, type RunState, type Turn } from "../client/contract";
+import type { RunState, Turn } from "../client/contract";
 import { runLabels } from "../presentation";
 import { Icon } from "./UI";
 
@@ -29,12 +29,7 @@ export function SessionRunBadge({ state, loading, hasSessions }: { state?: RunSt
 function runningPhase(turn: Turn): keyof typeof runningPhases {
   if (turn.activity?.some(item => item.state === "running")) return "tool";
   if (turn.activity?.some(item => item.state === "preparing")) return "preparing";
-  return turn.phase ?? (turnText(turn) ? "answering" : "waiting");
-}
-
-export function runStatusLabel(turn: Turn, t: Translate = chineseText): string {
-  if (turn.state !== "running") return t(runLabels[turn.state]);
-  return t(runningPhases[runningPhase(turn)].label);
+  return turn.phase ?? (turn.blocks.some(block => block.type === "markdown" && block.text) ? "answering" : "waiting");
 }
 
 export function elapsedLabel(turn: Turn, now: number, t: Translate = chineseText): string | null {
@@ -59,7 +54,7 @@ export function RunStatus({ turn }: { turn: Turn }) {
   const phase = running ? runningPhase(turn) : null;
   const icon = phase ? runningPhases[phase].icon : sessionStateIcons[turn.state];
   const toolPhase = phase === "preparing" || phase === "tool";
-  const label = runStatusLabel(turn, t);
+  const label = t(phase ? runningPhases[phase].label : runLabels[turn.state]);
   return <div className={"agent-status" + (running ? " is-running" : "")} title={toolPhase ? label : undefined}>
     <Icon name={icon} />
     <span role="status" className={toolPhase ? "agent-status-label sr-only" : "agent-status-label"}>{label}</span>

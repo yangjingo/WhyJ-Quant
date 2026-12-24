@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { lazy, memo, Suspense } from "react";
 import { chineseText, toolContext, useText, type Translate } from "../i18n";
 import type { ToolActivity, Turn } from "../client/contract";
 
@@ -30,10 +30,9 @@ const explanations: Record<ToolActivity["state"], string> = {
   cancelled: "本次执行已停止。继续研究前请核对已返回的内容。",
   "not-run": "准备过程已结束，此工具未开始执行。",
 };
-export function ToolHistory({ turn, onEvidence }: { turn: Turn; onEvidence?(): void }) {
+export const ToolHistory = memo(function ToolHistory({ state, activity: items, onEvidence }: Pick<Turn, "state" | "activity"> & { onEvidence?(): void }) {
   const t = useText();
-  const items = turn.activity ?? [];
-  if (!items.length) return null;
+  if (!items?.length) return null;
   const records = <>
       <ol className="tool-records">{items.map(item => <li key={item.id} className="tool-record" data-state={item.state}>
           <div className="tool-record-heading">
@@ -58,9 +57,9 @@ export function ToolHistory({ turn, onEvidence }: { turn: Turn; onEvidence?(): v
       </li>)}</ol>
       {onEvidence && <button className="text-action" onClick={onEvidence}>{t("查看本会话研究证据")}</button>}
     </>;
-  return turn.state === "running" ? <section className="process tool-history live-tools" aria-label={t("执行记录")}>{records}</section>
+  return state === "running" ? <section className="process tool-history live-tools" aria-label={t("执行记录")}>{records}</section>
     : <details className="process tool-history">
       <summary><span className="session-chevron"><Icon name="chevron-down" /></span><Icon name="list-tree" /><span>{t("执行记录")}</span><small>{activitySummary(items, t)}</small></summary>
       {records}
     </details>;
-}
+});
