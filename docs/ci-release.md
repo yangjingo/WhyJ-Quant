@@ -136,6 +136,8 @@ The two workflows put the PR number, base, head, tested revision, tier and selec
 
 Queue is the interval from the first workflow creation to the first job starting. Joint wait runs from that start to the later required job finishing. Runner minutes sum measured jobs across both workflows. Fast and reference durations start at CI planning and end at the relevant lane completion, excluding the aggregate job. Desktop still runs full installation in shadow mode. The delta between lanes is not an end-to-end saving. Only five distinct successful first attempts in the same class and mode yield a median. Retries replace the earlier verdict without contributing timing samples.
 
+Only the report job gets write permissions. It needs `issues: write` for the Roadmap issue and `pull-requests: write` for comments on PRs. The issue can update before comment publication fails. If the PR endpoint returns 403, check both permissions in the job setup log and replay the same run after correction. Confirm the bot comment and a single dashboard sample.
+
 The listener becomes active on the default branch. To repair a missing update after integration, run **CI tracking** on main with a completed PR CI or Desktop run ID. It rechecks the latest pair and updates the bot comment and issue in place. Concurrent publishers queue for the same issue. If permissions, rate limits or a damaged marker prevent writing, check the reporter run, restore the issue section from edit history if necessary and replay. Disable the reporter to stop publication without changing either gate.
 
 ## Main Branch Protection

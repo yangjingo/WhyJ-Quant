@@ -11,11 +11,7 @@ on:
         required: true
         type: string
 
-permissions:
-  contents: read
-  actions: read
-  pull-requests: read
-  issues: write
+permissions: {}
 
 # Serialize the shared Roadmap issue as well as the per-PR comment.
 concurrency:
@@ -24,6 +20,12 @@ concurrency:
 
 jobs:
   report:
+    # Write the Roadmap issue and the matching PR conversation from trusted main only.
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+      pull-requests: write
     if: github.repository == 'yangjingo/WhyJ-Quant' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.event == 'pull_request')
     runs-on: ubuntu-latest
     timeout-minutes: 5
