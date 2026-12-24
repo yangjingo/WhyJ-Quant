@@ -1,6 +1,30 @@
-
 import assert from "node:assert/strict";
 import { join } from "node:path";
+import { createServer } from "vite";
+
+// CI collects this development-only page alongside the production Host captures.
+async function captureGallery(context, output) {
+  const server = await createServer({ root: join(import.meta.dirname, ".."), server: { host: "127.0.0.1", port: 0 } });
+  try {
+    await server.listen();
+    const page = await context.newPage();
+    await page.goto(server.resolvedUrls.local[0] + "dev/session-chart-gallery.html");
+    await page.getByRole("img", { name: "Trading-window radar chart" }).waitFor();
+    for (const [width, height] of [[1440, 900], [390, 844]]) {
+      await page.setViewportSize({ width, height });
+      for (const [label, bars] of [["Daily", 90], ["Weekly", 18], ["Monthly", 5]]) {
+        await page.getByRole("button", { name: label, exact: true }).press("Enter");
+        await page.getByRole("img", { name: label + " candlesticks" }).waitFor();
+        await page.getByText(bars + " " + label.toLowerCase() + " bars").waitFor();
+        assert.ok(await page.evaluate(() => document.body.scrollWidth <= document.body.clientWidth));
+        await page.screenshot({ path: join(output, `gallery-${width}-${label}.png`), fullPage: true });
+      }
+    }
+    await page.close();
+  } finally {
+    await server.close();
+  }
+}
 
 export async function captureSessionLanguages(browser, origin, output) {
   const context = await browser.newContext({ locale: "zh-CN", viewport: { width: 1440, height: 900 } });
@@ -9,16 +33,22 @@ export async function captureSessionLanguages(browser, origin, output) {
     const exact = name => ({ name, exact: true });
     const screenshot = name => page.screenshot({ path: join(output, name + ".png"), animations: "disabled" });
     const accentLine = async plot => {
-      const canvas = plot.locator("canvas").first();
-      await canvas.waitFor();
-      await page.waitForFunction(node => {
-        const pixels = node.getContext("2d").getImageData(0, 0, node.width, node.height).data;
+      // Check the visible plot, regardless of how the renderer draws it.
+      const image = await plot.screenshot({ animations: "disabled" });
+      const painted = await page.evaluate(async png => {
+        const bitmap = await createImageBitmap(new Blob([png], { type: "image/png" }));
+        const { width, height } = bitmap;
+        const context = new OffscreenCanvas(width, height).getContext("2d");
+        context.drawImage(bitmap, 0, 0);
+        bitmap.close();
+        const pixels = context.getImageData(0, 0, width, height).data;
         for (let index = 0; index < pixels.length; index += 4) {
           if (pixels[index + 3] > 192 && Math.abs(pixels[index] - 201) <= 6
             && Math.abs(pixels[index + 1] - 154) <= 7 && Math.abs(pixels[index + 2] - 46) <= 8) return true;
         }
         return false;
-      }, await canvas.elementHandle(), { timeout: 5000 });
+      }, new Uint8Array(image));
+      assert.ok(painted, "Expected a visible gold close line");
     };
     const workspaceDetails = async (chart, labels, file, { pointer = false, checkOutsideControls = false } = {}) => {
       const open = chart.getByRole("button", exact(labels.expand));
@@ -204,8 +234,11 @@ export async function captureSessionLanguages(browser, origin, output) {
     await chart.getByRole("button", exact("Candlestick")).click();
     await panel.getByText("Collection rules", { exact: true }).click();
     await page.getByText("Match records by instrument, trading date, source, and price basis. Update each record with the latest result.", { exact: true }).waitFor();
-    const row = panel.locator("[data-observation-id]").first();
-    assert.match(await row.innerText(), /Unadjusted/);
+    const observations = panel.locator("tbody tr");
+    assert.equal(await observations.count(), 35);
+    const row = observations.first();
+    assert.deepEqual(await row.locator("th,td").allTextContents(), ["2026-06-01", "600519.SH", "1,400", "34,000", "akshare · Unadjusted"]);
+    assert.deepEqual(await observations.nth(33).locator("th,td").allTextContents(), ["2026-07-16", "600519.SH", "1,431.33", "0", "akshare · Unadjusted"]);
     await panel.locator("h3").evaluate(node => node.scrollIntoView({ block: "start" }));
     await screenshot("session-en-observations");
     await chart.getByRole("button", exact("Open in Canvas")).press("Enter");
@@ -301,10 +334,13 @@ export async function captureSessionLanguages(browser, origin, output) {
     await input.fill("Compare date ranges");
     await page.getByRole("button", exact("Send question")).click();
     await page.locator(".run-badge[data-state=settled]").waitFor();
-    for (const days of [20, 60]) {
-      await chart.getByRole("button", exact(`${days} days`)).click();
+    for (const [days, start] of [[20, "2026-09-07"], [60, "2026-07-13"], [90, "2026-06-01"]]) {
+      const range = chart.getByRole("button", exact(days === 90 ? "All" : `${days} days`));
+      await range.click();
+      assert.equal(await range.getAttribute("aria-pressed"), "true");
       const dateRange = await chart.locator(".research-market-range").innerText();
       const [firstDate, lastDate] = dateRange.match(/\d{4}-\d{2}-\d{2}/g);
+      assert.deepEqual([firstDate, lastDate], [start, "2026-10-02"]);
       await chart.getByRole("button", exact(englishDetails.expand)).click();
       const detail = page.getByRole("region", exact(englishDetails.title));
       await detail.getByRole("img", exact(englishDetails.plot)).waitFor();
@@ -314,11 +350,13 @@ export async function captureSessionLanguages(browser, origin, output) {
       assert.equal(dates.length, days);
       assert.equal(dates[0], firstDate);
       assert.equal(dates.at(-1), lastDate);
+      assert.deepEqual((await detail.locator("tbody tr").last().locator("td").allTextContents()).slice(-2), ["1,470.55", "65,900"]);
       await screenshot(`session-workspace-table-${days}-days`);
       await detail.getByRole("button", exact(englishDetails.collapse)).click();
     }
     assert.deepEqual(errors, []);
-    return { defaultLanguage: "en", switched: ["zh-CN", "en"], sessionAndDraftPreserved: true, readingPositionPreserved: true, chartModePreserved: true, savedLanguagePersisted: true, workspaceOnly: true, singleClickExpand: true, expandedDateRanges: [20, 60], externalControlsUsable: true, goldAccent: true, glyphFocus: true, quoteDetailsOnDemand: true, englishLabelLeak: false };
+    await captureGallery(context, output);
+    return { defaultLanguage: "en", switched: ["zh-CN", "en"], sessionAndDraftPreserved: true, readingPositionPreserved: true, chartModePreserved: true, savedLanguagePersisted: true, workspaceOnly: true, singleClickExpand: true, expandedDateRanges: [20, 60, 90], externalControlsUsable: true, goldAccent: true, glyphFocus: true, quoteDetailsOnDemand: true, englishLabelLeak: false };
   } finally {
     await context.close();
   }

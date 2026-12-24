@@ -7,9 +7,9 @@ import { TooltipComponent } from "echarts/components";
 import { init, use, type EChartsCoreOption } from "echarts/core";
 import { CanvasRenderer } from "echarts/renderers";
 import { z } from "zod";
-import { WHYJ_THEME } from "../../../../../src/types/theme-colors";
-import type { ResearchBar } from "../../../../../src/types/research-market-card";
-import { PriceChart } from "./PriceChart";
+import { WHYJ_THEME } from "../../../src/types/theme-colors";
+import type { ResearchBar } from "../../../src/types/research-market-card";
+import { PriceChart } from "../src/features/research-market/PriceChart";
 import "./session-chart-gallery.css";
 
 use([PieChart, RadarChart, TooltipComponent, CanvasRenderer]);

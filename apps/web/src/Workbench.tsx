@@ -21,9 +21,6 @@ const ReportView = lazy(() => import("./components/ReportView").then(module => (
 const ResearchCard = lazy(() => import("./features/research-market/Cards").then(module => ({ default: module.ResearchCard })));
 const ExpandedPriceView = lazy(() => import("./features/research-market/Cards").then(module => ({ default: module.ExpandedPriceView })));
 const ResearchObservations = lazy(() => import("./features/research-market/Cards").then(module => ({ default: module.ResearchObservations })));
-const SessionChartGallery = import.meta.env?.MODE === "session-chart-showcase"
-  ? lazy(() => import("./features/research-market/SessionChartGallery"))
-  : null;
 type CardSelection = { sessionId: string; turnId: string; activityId: string };
 
 /** Browser and Electron mount the same presentation with an entry-supplied client. */
@@ -179,12 +176,6 @@ export function Workbench({ client }: { client: WorkbenchClient }) {
         {snapshot && <Transcript key={selected} snapshot={snapshot} positions={positions} onEvidence={() => openResearch("evidence")} onReport={() => openResearch("report")} onSuggestion={text => { store.setDraft(text); focusInput(); }}
           renderMarketCards={turn => <>
             {turn.activity?.map(activity => renderMarketCard(turn, activity, "session"))}
-            {SessionChartGallery && turn.activity?.map(activity => {
-              const card = activity.marketCard;
-              return isResearchMarketCard(card) && card.kind === "history"
-                ? <Suspense key={activity.id} fallback={null}><SessionChartGallery rows={card.rows} /></Suspense>
-                : null;
-            })}
             {turn.activity?.some(item => item.marketCard?.kind === "history") && <Suspense fallback={null}><ResearchObservations activity={turn.activity} /></Suspense>}
           </>} />}
         {!snapshot && view.phase !== "loading" && <div className="empty-state research-welcome"><span className="eyebrow">{t("研究工作台")}</span><h2>{view.sessions.length ? t("这条会话暂时无法打开") : t("连接工作区后开始研究")}</h2><p>{view.sessions.length ? t("请切换其他会话或新建研究，原记录会保留。") : t("当前没有可打开的会话。请检查连接或新建研究。")}</p><div className="welcome-actions"><button className="action" onClick={() => client.mode !== "disconnected" ? void store.create().then(focusInput) : openSettings("reading", false, true)}>{client.mode !== "disconnected" ? t("新建研究") : t("了解当前连接方式")}</button><button className="text-action" onClick={() => void store.load()}>{t("重试连接")}</button></div></div>}

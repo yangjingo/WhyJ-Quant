@@ -55,3 +55,33 @@ The package foundation and detach/cancel contract originate in [PR #81](https://
 During a run, Enter keeps the next draft; the stop button or Ctrl+G cancels the selected run. Model responses support Markdown and GFM tables without raw HTML or automatic remote-image loading. Settings report rejected saves in place. Research results have a separate dialog for conclusions, evidence availability and report-version metadata; export downloads only the visible summary, not the stored report. Raw evidence inspection, report-body comparison and re-research remain Host integration work.
 
 The Web review workflow runs ordinary builds against an isolated Host with a controlled provider. It checks layout, settings, session switching, drafts, submission, cancellation, and Overview. A separate preview verifies the disconnected state. Captures go to `output/web-react/`. Screenshots are attached to the PR, never committed. Native IME, screen readers and installed Electron acceptance remain target-environment checks.
+
+## Session streaming baseline
+
+Use Node 24 and the locked dependencies. Run the following from the repository root with a fresh directory for the comparison checkout. Omit `WHYJ_REVIEW_BASE_ROOT` to measure the current tree alone. The benchmark builds both Web entries in memory, alternates their order and never starts a model or reads account settings.
+
+```sh
+bun install --frozen-lockfile
+bun install --cwd apps/web --frozen-lockfile
+git worktree add --detach ../whyj-baseline 7cd3baa3d8c3f4593f6ba7e86ab5a401f25c84b0
+bun install --cwd ../whyj-baseline/apps/web --frozen-lockfile
+npm install --prefix ./output/browser --no-save --ignore-scripts playwright@1.64.1
+node output/browser/node_modules/playwright/cli.js install chromium
+WHYJ_BROWSER_RUNTIME=./output/browser WHYJ_REVIEW_BASE_ROOT=../whyj-baseline node apps/web/dev/session-stream-bench.mjs
+```
+
+Set `WHYJ_CHROMIUM` for an existing Chromium executable. Keep the browser, hardware and viewport fixed. The script replaces `output/session-stream/samples.json` after a successful run. Archive it with the exact tested revisions. Each case has 30 prior exchanges and one streaming reply.
+
+| ID | Workload |
+| --- | --- |
+| `short` | Short plain reply |
+| `text` | One GFM section |
+| `long` | 40 GFM sections, 5,807 characters at the final update |
+| `tools` | 30 completed tool records |
+| `tsp` | Three historical daily indicator results |
+| `h60`, `h180`, `h720` | Historical price tables of 1 × 60, 3 × 60 and 6 × 120 rows |
+| `active` | 120 rows in the active reply |
+
+Each fresh page warms up for ten updates. Pool three rounds of 32 measured updates per case and take rank 92 of 96 for P95. The four columns in each sample are total, parse and validation, store through observed DOM change, and synchronous layout, in milliseconds. The trace build records totals over five separate updates per case. Review the scoped source probes whenever a rendering boundary moves. See the [measurement details](../../docs/quant-harness/web-ui.md#session-stream-benchmark).
+
+Run `bun run web:dev` and open [the standalone gallery](http://127.0.0.1:4176/dev/session-chart-gallery.html) for synthetic charts without a Host. The isolated Host's `--session-showcase` still exercises a streaming reply. The Web evidence workflow captures both the production Session and the development gallery.
