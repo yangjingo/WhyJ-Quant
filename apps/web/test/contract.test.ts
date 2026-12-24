@@ -2,9 +2,15 @@ import { describe, expect, test } from "bun:test";
 import { createDemoClient } from "./fixtures/demo-client";
 import { createDisconnectedClient } from "../src/client/disconnected";
 import { createWorkbenchStore } from "../src/state/workbench-store";
-import { turnText, type SessionSnapshot, type WorkbenchEvent } from "../src/client/contract";
+import { isWorkbenchSnapshot, turnText, type SessionSnapshot, type WorkbenchEvent } from "../src/client/contract";
 
 const tick = () => new Promise(resolve => setTimeout(resolve, 5));
+function sender(initial: SessionSnapshot, emit: (event: WorkbenchEvent) => void) {
+  let revision = initial.revision;
+  return (identity: SessionSnapshot["identity"], state: SessionSnapshot["state"]) =>
+    emit({ type: "snapshot", identity, snapshot: { ...initial, identity, state, revision: ++revision } });
+}
+
 const request = { workspaceId: "demo-workspace", sessionId: "empty", requestId: "demo-request", expectedRevision: 0, text: "研究回撤结构" };
 
 describe("client lifecycle and presentation isolation", () => {
@@ -35,6 +41,9 @@ describe("client lifecycle and presentation isolation", () => {
     const release = client.subscribe(event => events.push(event));
     const { runId } = await client.submit(request);
     release();
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ type: "snapshot", snapshot: { revision: 1, state: "running" } });
+    expect(events[0]?.type === "snapshot" && isWorkbenchSnapshot(events[0].snapshot)).toBe(true);
     const count = events.length;
     expect((await client.session("empty")).identity.runId).toBe(runId);
     expect((await client.session("empty")).state).toBe("running");
@@ -134,14 +143,15 @@ describe("client lifecycle and presentation isolation", () => {
     const store = createWorkbenchStore({ ...client, subscribe(listener) { emit = listener; return () => {}; } });
     const disconnect = store.connect();
     await tick();
+    const send = sender(store.getSnapshot().snapshot!, emit);
     const identity = { workspaceId: "demo-workspace", sessionId: "sample", runId: "first" };
-    emit({ type: "state", identity, state: "running" });
-    emit({ type: "state", identity, state: "cancelled" });
-    emit({ type: "state", identity, state: "settled" });
+    send(identity, "running");
+    send(identity, "cancelled");
+    send(identity, "settled");
     expect(store.getSnapshot().snapshot?.state).toBe("cancelled");
-    emit({ type: "state", identity: { ...identity, runId: "second" }, state: "running" });
-    emit({ type: "state", identity, state: "running" });
-    emit({ type: "state", identity: { ...identity, workspaceId: "foreign" }, state: "running" });
+    send({ ...identity, runId: "second" }, "running");
+    send(identity, "running");
+    send({ ...identity, workspaceId: "foreign" }, "running");
     expect(store.getSnapshot().snapshot?.identity.runId).toBe("second");
     expect(store.getSnapshot().snapshot?.state).toBe("running");
     disconnect();
@@ -152,12 +162,13 @@ describe("client lifecycle and presentation isolation", () => {
     const store = createWorkbenchStore({ ...client, subscribe(listener) { emit = listener; return () => {}; } });
     const release = store.connect();
     await tick();
+    const send = sender(store.getSnapshot().snapshot!, emit);
     const identity = { workspaceId: "demo-workspace", sessionId: "sample", runId: "active" };
-    emit({ type: "state", identity, state: "running" });
-    emit({ type: "state", identity: { ...identity, runId: null }, state: "settled" });
+    send(identity, "running");
+    send({ ...identity, runId: null }, "settled");
     expect(store.getSnapshot().snapshot?.state).toBe("running");
     expect(store.getSnapshot().error).toContain("缺少运行标识");
-    emit({ type: "state", identity, state: "settled" });
+    send(identity, "settled");
     expect(store.getSnapshot().snapshot?.state).toBe("settled");
     release();
   });
