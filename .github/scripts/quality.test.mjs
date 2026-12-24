@@ -169,7 +169,8 @@ test("PRs always create desktop checks and only explicit dispatch may publish", 
 test("cross-entry validation remains required and the platform aggregate fails closed", () => {
   const ci = parse(readFileSync(new URL("../workflows/ci.yml", import.meta.url), "utf8"));
   assert.equal(ci.jobs.required.name, "CI required");
-  assert.deepEqual(ci.jobs.required.needs, "check");
+  assert.deepEqual(ci.jobs.required.needs, ["plan", "check"]);
+  assert.match(ci.jobs.required.steps[0].run, /PLAN_RESULT.*success/);
   assert.match(ci.jobs.required.if, /always\(\)/);
   assert.match(ci.jobs.required.steps[0].run, /CHECK_RESULT.*success/);
   const desktop = parse(readFileSync(new URL("../workflows/desktop.yml", import.meta.url), "utf8"));
@@ -183,11 +184,12 @@ test("Linux runs production Web acceptance and Desktop retains its verified inst
   const ci = parse(readFileSync(new URL("../workflows/ci.yml", import.meta.url), "utf8"));
   const steps = ci.jobs.check.steps;
   const browser = steps.find(step => step.name === "Install browser for production Web acceptance");
-  const release = steps.find(step => step.name === "Run complete release gate");
-  assert.equal(browser.if, "runner.os == 'Linux'");
+  const release = steps.find(step => step.name === "Run selected checks");
+  assert.equal(browser.if, "matrix.lane == 'linux' || (matrix.lane == 'fast' && fromJSON(needs.plan.outputs.targets).web == 'true')");
   assert.match(browser.run, /WHYJ_WEB_ACCEPTANCE_BROWSER_ROOT=.*GITHUB_ENV/);
   assert.ok(steps.indexOf(browser) < steps.indexOf(release));
-  assert.equal(steps.find(step => step.name === "Pack and smoke-test the npm installation").if, "runner.os == 'Linux'");
+  assert.equal(steps.find(step => step.name === "Pack and smoke-test the npm installation").if,
+    "matrix.lane == 'linux' || (matrix.lane == 'fast' && fromJSON(needs.plan.outputs.targets).npm == 'true')");
 
   const desktop = parse(readFileSync(new URL("../workflows/desktop.yml", import.meta.url), "utf8"));
   const windows = desktop.jobs.windows.steps;

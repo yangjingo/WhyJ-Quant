@@ -29,6 +29,23 @@ bun install --cwd apps/web --frozen-lockfile
 bun run check:release
 ```
 
+### PR impact and Windows test distribution
+
+The [selector](../.github/scripts/ci-plan.mjs) compares the PR head with the merge base, including deleted and renamed paths. A mismatch, shallow checkout, unknown input, change to CI itself or non-PR event keeps the full matrix. The summary identifies the reviewed revision and every selected target. PR policy still runs independently.
+
+| Level | Selection |
+| --- | --- |
+| L0 | Reviewed Markdown, blog images or static website files run policy tests and the corresponding documentation or website builds. |
+| L1 | Add the union of selected modules. Presentation changes run type and architecture checks, packaged Host browser acceptance and Web checks. Relative return changes run Quant and dependent runtime and CLI tests. npm documentation changes require an actual package installation and file inventory. |
+| L2 | Shared inputs such as Host, CLI, Desktop, packaged notes and the license retain the full matrix. |
+| L3 | Unclassified changes, dependency inputs, workflows, main and release checks retain the full matrix. |
+
+By default a qualifying L0/L1 PR runs both the proposed fast job and the full reference. The fast job is also required during comparison. Only the exact repository variable value `WHYJ_CI_TIERED=true` enables fast-only checks on these PRs. Leave it unset until both workflows have been validated together. Compare the same SHA in at least five runs per class. Record queue time, failed attempts, checkout-to-required time, the slowest job and total runner minutes separately. A missed failure requires reverting to full checks and adding a regression before retrying.
+
+The full Linux release command stays intact. On Windows, Bun splits the same four test roots using `--shard=1/3`, `2/3` and `3/3`. The third runner also executes the other release commands. The resource lease file, including the Windows ACL case, is covered by the root suite. Its former standalone pass is removed. Keep the Desktop unit tests here for manual and npm workflows which do not launch the Desktop workflow. The package smoke checks an isolated installed tarball while the CLI smoke exercises the built Host.
+
+For an independent coverage comparison run `node .github/scripts/ci-shard.mjs baseline.log win1.log win2.log win3.log` with the same platform and revision. Check exit statuses separately. The script rejects missing or duplicate files, mismatched totals and changes to the multiset of test names and pass/skip outcomes. A failed matrix job or planner prevents `CI required` from passing.
+
 The [CI workflow](../.github/workflows/ci.yml) uses Bun 1.3.14 and Node 24 on Linux and Windows. The gate covers types, dependency boundaries, policy regressions, test organization, tests, CLI build, documentation and `web:check` (React types, client lifecycle/editor/dependency regressions, production build and test fixture exclusion). The Web package has its own frozen lockfile; CI and npm publication install both roots. Browser evidence runs ordinary Web builds against an isolated Host with a controlled provider. A separate preview checks the disconnected state. Linux also builds the website, installs the npm artifact outside the checkout with install scripts disabled, and checks its version. This verifies package startup, not live providers or interactive acceptance.
 
 [Desktop required](../.github/workflows/desktop.yml) runs on every PR and main push, including docs changes. It typechecks, prepares pinned runtimes, packages and exercises the installed application in a disposable Windows runner. This costs more than path filtering, but covers shared CLI dependencies that affect the shipped app. Local root checks do not replace it; manual Desktop publication also reuses the full CI gate.
