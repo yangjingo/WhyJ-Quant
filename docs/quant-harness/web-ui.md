@@ -167,7 +167,7 @@ Canvas 左上角与顶栏的行情概览按钮共用同一个图标，悬停提�
 
 文字追加时复用卡片、工具记录和已格式化的表格。行情修订时保留已选区间与图表类型，用修订后的数据重新计算可见行。
 
-Session 的内置行情卡片和 Canvas 行情概览共用 `json-render` 的 React 注册表。官方 shadcn 组件包提供 Card、Stack、Table、Tabs 和常见输入与状态组件。本项目的注册表接入已有行情分组、React 控件和 ECharts，配置只选择组件和已验证的数据引用。布局与视觉仍采用工作台样式。[官方组件目录](https://json-render.dev/docs/api/shadcn)
+Session 与 Canvas 共用 `json-render` 的 React 注册表。组件只读取 Host 校验过的行情数据。日线卡片和展开视图使用 React SVG 绘制折线、K 线和成交量，图表与逐日数据表使用同一组交易日。将指针移到图上，或聚焦图表后按左右方向键，可查看对应日期和数值。缺失的成交量保留日期位置，读数显示为 `—`。全部缺失时隐藏成交量图。数据设置页和隔离报告预览仍使用 ECharts。
 
 | 场景 | Session | Canvas |
 | --- | --- | --- |

@@ -77,6 +77,14 @@ async function bundle(dir, trace) {
   counters["ToolHistory.tsx"] = [...counters["ToolHistory.tsx"], [historyGuard, "window.calls.toolLists++; " + historyGuard]];
   const pending = new Set(Object.keys(counters));
   const web = join(dir, "apps/web");
+  if (readFileSync(join(web, "src/features/research-market/PriceChart.tsx"), "utf8").includes("<svg ")) {
+    const format = probes["Cards.tsx"].find(([anchor]) => anchor === "=> value === null");
+    counters["Cards.tsx"] = counters["Cards.tsx"].filter(pair => pair !== format);
+    counters["PriceChart.tsx"] = [
+      format, ["useState(-1)", "useState(() => { window.calls.inits++; return -1; })"],
+      ["const n = rows.length", "window.calls.updates++; const n = rows.length"],
+    ];
+  }
   const result = await build({ root: web, logLevel: "error", build: { write: false }, plugins: [{
     name: "session-replay", enforce: "pre",
     transform(code, id) {
@@ -261,6 +269,10 @@ async function replay(browser, serve, config, trace, backlog = false) {
         && n(".research-market-chart:not([hidden])") === charts && n(".research-market-volume:not([hidden])") === charts;
     }, config, { timeout: 10000 });
     await page.evaluate(async () => { await document.fonts.ready; });
+    if (trace && config.charts) {
+      const { inits, updates } = await page.evaluate(() => window.calls);
+      assert.ok(inits >= config.charts * 2 && updates >= inits, "Missing price or volume probes");
+    }
     await page.evaluate(sample, 10);
     if (backlog) {
       const result = await page.evaluate(burst);
