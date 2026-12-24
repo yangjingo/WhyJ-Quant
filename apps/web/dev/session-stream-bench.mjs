@@ -61,7 +61,13 @@ const probes = {
 
 async function bundle(dir, trace) {
   const blocks = readFileSync(join(dir, "src/types/workbench.ts"), "utf8").includes("type ContentBlock =");
-  const pending = new Set(Object.keys(probes));
+  const rows = readFileSync(join(dir, "apps/web/src/components/Research.tsx"), "utf8").includes("function TurnRow(");
+  const counters = { ...probes };
+  if (rows) counters["Research.tsx"] = [
+    ["const text = turnText(turn);", 'if (turn.state === "settled" && turn.id !== "u30") window.calls.history++; const text = turnText(turn);'],
+    ['if (block.type === "markdown") return', 'if (block.id !== "m0") window.calls.unchanged++; if (block.type === "markdown") return'],
+  ];
+  const pending = new Set(Object.keys(counters));
   const web = join(dir, "apps/web");
   const result = await build({ root: web, logLevel: "error", build: { write: false }, plugins: [{
     name: "session-replay", enforce: "pre",
@@ -71,11 +77,11 @@ async function bundle(dir, trace) {
         import { createDisconnectedClient } from "./client/disconnected";
         import { isWorkbenchSnapshot } from "../../../src/types/workbench";
         import { TSP_DAILY_INDICATOR_FIELDS } from "../../../src/types/tsp-daily-indicators";
-        window.bench = { blocks: ${blocks}, mountWorkbench, createDisconnectedClient, isWorkbenchSnapshot, TSP_DAILY_INDICATOR_FIELDS };
+        window.bench = { rows: ${rows}, blocks: ${blocks}, mountWorkbench, createDisconnectedClient, isWorkbenchSnapshot, TSP_DAILY_INDICATOR_FIELDS };
       `;
       const file = id.split("/").at(-1);
       if (!trace || !pending.has(file)) return;
-      for (const [anchor, replacement] of probes[file]) {
+      for (const [anchor, replacement] of counters[file]) {
         assert.equal(code.split(anchor).length, 2, "Review counter in " + file + " at " + anchor);
         code = code.replace(anchor, replacement);
       }
@@ -97,7 +103,7 @@ async function bundle(dir, trace) {
 }
 
 // Runs in an isolated page. The browser receives the same self-contained snapshots as a live subscription.
-function mount({ plain, sections = 1, charts = 0, bars, tools = 0, indicators = 0, current }) {
+function mount({ plain, sections = 1, charts = 0, bars, tools = 0, indicators = 0, current, trace }) {
   const { mountWorkbench, createDisconnectedClient, isWorkbenchSnapshot, TSP_DAILY_INDICATOR_FIELDS } = window.bench;
   const at = "2026-11-04T08:00:00Z", identity = { workspaceId: "testspace", sessionId: "fixture", runId: "run" };
   const market = { refreshedAt: at, quotes: [], source: { provider: null, updatedAt: null, available: 0, total: 0 } };
@@ -130,6 +136,7 @@ function mount({ plain, sections = 1, charts = 0, bars, tools = 0, indicators = 
       { id: "a" + i, role: "assistant", at, state: live ? "running" : "settled", activity,
         ...body((live && plain ? "" : paragraph.repeat(live ? sections : 1)) + "最新进展 ", activity) });
   }
+  if (trace && current && window.bench.rows) turns.at(-1).blocks.unshift({ id: "prefix", type: "markdown", text: "Leading text", revision: 1 });
   const snapshot = { identity, state: "running", revision: 1, turns, market, output };
   if (!isWorkbenchSnapshot(snapshot)) throw Error("Invalid fixture");
   const client = { ...createDisconnectedClient(), mode: "host", identity: async () => identity,
@@ -137,7 +144,7 @@ function mount({ plain, sections = 1, charts = 0, bars, tools = 0, indicators = 
     preferences: async () => ({ model: "test", portfolio: "", source: "none" }), market: async () => market,
     session: async () => structuredClone(snapshot), subscribe(listener) { window.bench.publish = listener; return () => {}; } };
   window.bench.snapshot = snapshot;
-  window.calls = { history: 0, tools: 0, markdown: 0, specs: 0, observations: 0, formats: 0, indicatorFormats: 0, inits: 0, updates: 0 };
+  window.calls = { history: 0, unchanged: 0, tools: 0, markdown: 0, specs: 0, observations: 0, formats: 0, indicatorFormats: 0, inits: 0, updates: 0 };
   localStorage.setItem("whyj:client-settings:1", '{"language":"zh-CN"}');
   mountWorkbench(document.querySelector("#root"), client);
 }
@@ -186,17 +193,38 @@ async function replay(browser, serve, config, trace) {
   try {
     await page.route("**/*", serve);
     await page.goto("http://localhost/");
-    await page.evaluate(mount, config);
+    await page.evaluate(mount, { ...config, trace });
     await page.waitForFunction(({ charts = 0, bars = 0, tools = 0, indicators = 0, plain, sections = 1 }) => {
       const n = selector => document.querySelectorAll("#stream " + selector).length;
-      return n(".turn") === 62 && n(".answer h3") === 30 + (plain ? 0 : sections)
-        && n(".answer p") >= 31 && !n(".plain-answer") && n(".tool-record") === tools + indicators + charts
+      return n(".turn") === 62 && n(".markdown-body h3") === 30 + (plain ? 0 : sections)
+        && n(".markdown-body p") >= 31 && !n(".plain-answer") && n(".tool-record") === tools + indicators + charts
         && n(".tsp-daily-cards") === indicators && n("[data-observation-id]") === charts * bars
         && n(".research-market-chart:not([hidden])") === charts && n(".research-market-volume:not([hidden])") === charts;
     }, config, { timeout: 10000 });
     await page.evaluate(async () => { await document.fonts.ready; });
     await page.evaluate(sample, 10);
     const result = await page.evaluate(sample, trace ? 5 : 32);
+    if (trace && config.current && await page.evaluate(() => window.bench.rows)) {
+      const check = await page.evaluate(async () => {
+        const { snapshot, publish, isWorkbenchSnapshot } = window.bench;
+        const answer = document.querySelector("#stream .turn:last-of-type .answer");
+        const [a, b, c] = answer.children;
+        const turn = snapshot.turns.at(-1);
+        const text = c.textContent;
+        const unchanged = window.calls.unchanged;
+        const markdown = window.calls.markdown;
+        turn.activity[0].marketCard.symbol = "CORRECTED";
+        turn.blocks[1].revision++;
+        snapshot.revision++;
+        if (!isWorkbenchSnapshot(snapshot)) throw Error("Invalid correction");
+        publish(structuredClone({ type: "snapshot", identity: snapshot.identity, snapshot }));
+        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+        return [a === answer.firstElementChild, b === answer.children[1], c === answer.lastElementChild,
+          a.textContent === "Leading text", b.textContent.includes("CORRECTED"), c.textContent === text,
+          window.calls.unchanged - unchanged, window.calls.markdown - markdown];
+      });
+      assert.deepEqual(check, [true, true, true, true, true, true, 1, 0]);
+    }
     assert.deepEqual(errors, []);
     if (!trace && config.sections === 40) assert.equal(result.characters, 5807);
     return trace ? result.calls : result.samples;

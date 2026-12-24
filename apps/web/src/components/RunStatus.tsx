@@ -1,6 +1,6 @@
 import { useText, chineseText, type Translate } from "../i18n";
 import { useEffect, useState } from "react";
-import { turnText, type RunState, type Turn } from "../client/contract";
+import type { RunState, Turn } from "../client/contract";
 import { runLabels } from "../presentation";
 import { Icon } from "./UI";
 
@@ -29,7 +29,7 @@ export function SessionRunBadge({ state, loading, hasSessions }: { state?: RunSt
 function runningPhase(turn: Turn): keyof typeof runningPhases {
   if (turn.activity?.some(item => item.state === "running")) return "tool";
   if (turn.activity?.some(item => item.state === "preparing")) return "preparing";
-  return turn.phase ?? (turnText(turn) ? "answering" : "waiting");
+  return turn.phase ?? (turn.blocks.some(block => block.type === "markdown" && block.text) ? "answering" : "waiting");
 }
 
 export function runStatusLabel(turn: Turn, t: Translate = chineseText): string {
