@@ -191,7 +191,58 @@ async function sample(count) {
   return { samples, calls: window.calls, characters: tail.text.length };
 }
 
-async function replay(browser, serve, config, trace) {
+// Pre-serialize each full frame. Its arrival never depends on React committing the previous one.
+async function burst() {
+  const { snapshot, publish, isWorkbenchSnapshot } = window.bench;
+  const tail = snapshot.turns.at(-1).blocks.at(-1);
+  const frames = Array.from({ length: 200 }, (_, i) => {
+    tail.text += " 更新" + (i + 1);
+    tail.revision++;
+    snapshot.revision++;
+    return JSON.stringify({ type: "snapshot", identity: snapshot.identity, snapshot });
+  });
+  const stream = document.querySelector("#stream");
+  const seen = new Set(), arrivals = [];
+  const { promise, resolve, reject } = Promise.withResolvers();
+  const observer = new MutationObserver(() => {
+    const answer = stream.querySelector(".turn:last-of-type .markdown-body:last-child");
+    const index = Number(answer?.textContent.match(/更新(\d+)$/)?.[1]);
+    if (!index || !answer.offsetHeight || !stream.scrollHeight) return;
+    seen.add(index);
+    if (index === frames.length && answer.textContent.endsWith(tail.text.slice(tail.text.indexOf("最新进展")))) resolve(performance.now());
+  });
+  observer.observe(stream, { childList: true, subtree: true, characterData: true });
+  const timeout = setTimeout(() => reject(Error("Missing final burst revision")), 16000);
+  const start = performance.now();
+  frames.forEach((wire, index) => setTimeout(() => {
+    arrivals.push(performance.now() - start);
+    const event = JSON.parse(wire);
+    if (!isWorkbenchSnapshot(event.snapshot)) return reject(Error("Invalid burst frame"));
+    publish(event);
+  }, 50 * index));
+  try {
+    const end = await promise;
+    return { arrivals, missed: frames.map((_, i) => i + 1).filter(i => !seen.has(i)), pending: frames.length - arrivals.length,
+      finalMs: end - start - arrivals.at(-1), scheduleLagMs: arrivals.at(-1) - (frames.length - 1) * 50 };
+  } finally {
+    observer.disconnect();
+    clearTimeout(timeout);
+  }
+}
+
+function acceptance({ builds, backlog }) {
+  const checks = { lines: builds.candidate.lines < 1240 };
+  for (const [name, { p95, calls }] of Object.entries(builds.candidate.results)) {
+    const base = builds.base?.results[name].p95;
+    if (base !== undefined) checks[name] = ["h180", "h720", "long"].includes(name) ? 3 * p95 <= base : p95 <= 1.1 * base;
+    checks[name + "Stable"] = Object.entries(calls).every(([key, value]) => key === "markdown" ? value === 5 : value === 0);
+  }
+  checks.cap = builds.candidate.results.h720.p95 <= 50;
+  checks.backlog = backlog.pending === 0 && backlog.finalMs <= 100 && backlog.arrivals.length === 200;
+  return checks;
+}
+
+async function replay(browser, serve, config, trace, backlog = false) {
   const page = await browser.newPage({ viewport, locale: "zh-CN" });
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));
@@ -208,6 +259,11 @@ async function replay(browser, serve, config, trace) {
     }, config, { timeout: 10000 });
     await page.evaluate(async () => { await document.fonts.ready; });
     await page.evaluate(sample, 10);
+    if (backlog) {
+      const result = await page.evaluate(burst);
+      assert.deepEqual(errors, []);
+      return result;
+    }
     const result = await page.evaluate(sample, trace ? 5 : 32);
     if (trace && config.current && await page.evaluate(() => window.bench.rows)) {
       const check = await page.evaluate(async () => {
@@ -271,7 +327,12 @@ try {
       report.builds[label].results[name].calls = await replay(browser, traced, config, true);
     }
   }
+  report.backlog = await replay(browser, bundles.candidate, { ...cases.long, ...cases.active }, false, true);
+  report.checks = acceptance(report);
+  const failed = Object.keys(report.checks).filter(key => !report.checks[key]);
+  console.log("Final burst", report.backlog.finalMs, "ms, missed", report.backlog.missed.length, "pending", report.backlog.pending);
   writeFileSync(join(output, "samples.json"), JSON.stringify(report) + "\n");
+  assert.deepEqual(failed, [], "Review failed gates: " + failed.join(", "));
 } finally {
   await browser.close();
 }

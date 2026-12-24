@@ -35,12 +35,12 @@ export interface TurnActions {
   changeView(turnId: string, activityId: string, chart: ChartView): void;
 }
 
-export const MessageBody = memo(function MessageBody({ block, turnId, card, view, actions, canvas, dailyGroup }: {
-  block: ContentBlock; turnId: string; card?: ToolActivity["marketCard"]; view?: ChartView; actions?: TurnActions; canvas?: boolean; dailyGroup?: DailyIndicatorGroup;
+export const MessageBody = memo(function MessageBody({ block, streaming, turnId, card, view, actions, canvas, dailyGroup }: {
+  block: ContentBlock; streaming?: boolean; turnId: string; card?: ToolActivity["marketCard"]; view?: ChartView; actions?: TurnActions; canvas?: boolean; dailyGroup?: DailyIndicatorGroup;
 }) {
   const t = useText();
   const [localView, setLocalView] = useState<ChartView>();
-  if (block.type === "markdown") return <div className="markdown-body"><Suspense fallback={<p className="plain-answer">{block.text}</p>}><AnswerMarkdown text={block.text} /></Suspense></div>;
+  if (block.type === "markdown") return <div className="markdown-body"><Suspense fallback={<p className="plain-answer">{block.text}</p>}><AnswerMarkdown text={block.text} streaming={streaming} /></Suspense></div>;
   if (!isResearchMarketCard(card)) return <p className="supporting">{t("暂不可用")}</p>;
   const id = block.toolCallId, controls = !canvas && actions;
   return <Suspense fallback={<p className="supporting" role="status">{t("行情卡片加载中…")}</p>}>
@@ -73,7 +73,7 @@ const TurnRow = memo(function TurnRow({ turn, charts, actions, onCopy }: Omit<Ro
       <span className="assistant-label">WhyJ</span>
       <div className="answer">{turn.blocks.length ? turn.blocks.map(block => {
         const id = block.type === "genui" ? block.toolCallId : undefined;
-        return <MessageBody key={block.id} block={block} turnId={turn.id} actions={id ? actions : undefined}
+        return <MessageBody key={block.id} block={block} streaming={turn.state === "running" && turn.blocks.at(-1) === block} turnId={turn.id} actions={id ? actions : undefined}
           card={id ? turn.activity?.find(item => item.id === id)?.marketCard : undefined} view={id ? charts?.[id] : undefined} />;
       }) : <p className="waiting-message">{turn.state === "running" ? t("Agent 正在处理，你可以继续写下一条草稿。") : t("本轮未返回文字内容。")}</p>}</div>
       {turn.activity?.some(item => item.marketCard?.kind === "history") && <Suspense fallback={null}><ResearchObservations activity={turn.activity} /></Suspense>}
@@ -86,7 +86,7 @@ const TurnRow = memo(function TurnRow({ turn, charts, actions, onCopy }: Omit<Ro
 });
 
 export function TurnRows({ snapshot, views, ...props }: RowsProps & { snapshot: Pick<SessionSnapshot, "identity" | "turns"> }) {
-  return snapshot.turns.map(turn => <TurnRow key={turn.id} turn={turn} charts={views?.[turnKey(snapshot.identity.sessionId, turn.id)]} {...props} />);
+  return snapshot.turns.map(turn => <TurnRow key={turnKey(snapshot.identity.sessionId, turn.id)} turn={turn} charts={views?.[turnKey(snapshot.identity.sessionId, turn.id)]} {...props} />);
 }
 
 export function Transcript({ snapshot, positions, actions, views, onReport, onSuggestion }: {
