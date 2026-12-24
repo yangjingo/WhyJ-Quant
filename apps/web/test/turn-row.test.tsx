@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { parseHTML } from "linkedom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { TextContext, textFor } from "../src/i18n";
 import { markdownBlocks, type Turn } from "../src/client/contract";
 import { TurnRows, type TurnActions } from "../src/components/Research";
 
@@ -17,7 +18,8 @@ function quote(close: number): Turn["activity"] {
   } }];
 }
 
-test("mixed live and pinned replies preserve block order, disclosure, literal questions, copy and current handlers", async () => {
+for (const language of ["en", "zh-CN"] as const) test(`mixed live and pinned replies preserve order, disclosure, literal questions, copy and current handlers (${language})`, async () => {
+  const t = textFor(language);
   await Promise.all([import("../src/components/Markdown"), import("../src/features/research-market/Cards")]);
   const { window, document } = parseHTML("<html><body><main></main></body></html>");
   const clipboard: string[] = [], calls: string[] = [];
@@ -28,11 +30,13 @@ test("mixed live and pinned replies preserve block order, disclosure, literal qu
   const actions: TurnActions = { open: () => calls.push("old"), changeView() {}, expand() {}, evidence() {} };
   const status = () => {};
   const render = (turn: Turn, handlers?: TurnActions) => act(async () => {
-    root.render(<TurnRows key={handlers ? "live" : "pinned"} snapshot={{ identity, turns: [question, turn] }} actions={handlers} onCopy={status} />);
+    root.render(<TextContext.Provider value={t}>
+      <TurnRows key={handlers ? "live" : "pinned"} snapshot={{ identity, turns: [question, turn] }} actions={handlers} onCopy={status} />
+    </TextContext.Provider>);
   });
   const find = (selector: string) => document.querySelector<HTMLElement>(selector)!;
   const answer = () => find(".answer");
-  const copy = () => act(async () => find('[aria-label="Copy answer"]').click());
+  const copy = () => act(async () => find(`.turn-assistant [aria-label="${t("复制回答")}"]`).click());
   try {
     const live: Turn = { id: "t", role: "assistant", state: "running", at, blocks: [first, middle, last], activity: quote(10) };
     await render(live, actions);
@@ -56,7 +60,7 @@ test("mixed live and pinned replies preserve block order, disclosure, literal qu
     expect(answer().children[2]).toBe(c);
     expect(find(".answer .research-market-quote strong").textContent).toBe("12");
     await render(corrected, { ...actions, open: (turn, tool) => calls.push("new:" + turn + ":" + tool) });
-    find('[aria-label="Open in Canvas"]').click();
+    find(`.answer [aria-label="${t("在 Canvas 打开")}"]`).click();
     expect(calls).toEqual(["new:t:price"]);
     const finished = { ...corrected, state: "settled" as const };
     await render(finished, actions);
