@@ -1,0 +1,50 @@
+name: CI tracking
+
+on:
+  workflow_run:
+    workflows: [CI, Windows desktop]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Completed PR CI or Windows desktop run ID to reconcile
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+  issues: write
+
+# Serialize the shared Roadmap issue as well as the per-PR comment.
+concurrency:
+  group: ci-tracking-roadmap
+  queue: max
+
+jobs:
+  report:
+    if: github.repository == 'yangjingo/WhyJ-Quant' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.event == 'pull_request')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Only the default branch supplies code. No PR checkout, builds, caches or artifacts.
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - uses: actions/github-script@v8
+        env:
+          SOURCE_RUN: ${{ inputs.run_id || github.event.workflow_run.id }}
+        with:
+          script: |
+            const { track } = await import(`${process.env.GITHUB_WORKSPACE}/.github/scripts/ci-tracking.mjs`);
+            const request = async (method, path, data) => {
+              const result = await github.request(method + ' /repos/{owner}/{repo}/' + path, {
+                ...context.repo, ...data
+              });
+              return result.data;
+            };
+            const report = await track(request, Number(process.env.SOURCE_RUN));
+            await core.summary.addRaw(report).write();

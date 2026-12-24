@@ -25,6 +25,7 @@ jobs:
     timeout-minutes: 40
     env:
       PR_BASE: ${{ github.event.pull_request.base.sha }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
       PR_HEAD: ${{ github.event.pull_request.head.sha }}
       WHYJ_CI_TIERED: ${{ vars.WHYJ_CI_TIERED }}
     defaults:
@@ -45,6 +46,9 @@ jobs:
       - name: Classify the complete change
         id: plan
         run: node .github/scripts/ci-plan.mjs
+      - name: CI evidence v1 ${{ steps.plan.outputs.evidence }}
+        if: github.event_name == 'pull_request'
+        run: echo "Recorded PR classification"
       - name: Verify Desktop package inputs and select checks
         id: scope
         env:

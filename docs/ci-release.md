@@ -128,6 +128,16 @@ The review Host fixture announces its origin after `host.ready` resolves and the
 
 The mixed stock and ETF valuation quote fixture uses the start of the requested Shanghai date as its provider timestamp. The CLI checks that the captured rows stay inside the receipt boundary and that offline replay retains that exact provider timestamp.
 
+### Reading PR timing and Roadmap evidence
+
+[CI tracking](../.github/workflows/ci-tracking.yml) is advisory. After both PR workflows finish, look for one updated PR comment and the managed section of [CI-10](https://github.com/yangjingo/WhyJ-Quant/issues/1087) in the [Roadmap](https://github.com/users/yangjingo/projects/4?pane=issue&itemId=321201735). The linked issue remains the dashboard after the implementation closes. Its body contains the last 150 distinct PRs, newest run first. Leave the CI-10 markers and history intact. The tracker changes no Project fields and needs no personal token.
+
+The two workflows put the PR number, base, head, tested revision, tier and selected targets (docs, site, Web, Quant, npm) in versioned step names. The reporter reads Actions job metadata from the API, never PR artifacts or executable code. It joins the latest runs for the same PR revision. It ignores obsolete or ambiguous heads. Missing or inconsistent evidence cannot qualify. A passing fast lane with a failing reference is a suspected miss requiring log review. Passing results alone do not establish test equivalence.
+
+Queue is the interval from the first workflow creation to the first job starting. Joint wait runs from that start to the later required job finishing. Runner minutes sum measured jobs across both workflows. Fast and reference durations start at CI planning and end at the relevant lane completion, excluding the aggregate job. Desktop still runs full installation in shadow mode. The delta between lanes is not an end-to-end saving. Only five distinct successful first attempts in the same class and mode yield a median. Retries replace the earlier verdict without contributing timing samples.
+
+The listener becomes active on the default branch. To repair a missing update after integration, run **CI tracking** on main with a completed PR CI or Desktop run ID. It rechecks the latest pair and updates the bot comment and issue in place. Concurrent publishers queue for the same issue. If permissions, rate limits or a damaged marker prevent writing, check the reporter run, restore the issue section from edit history if necessary and replay. Disable the reporter to stop publication without changing either gate.
+
 ## Main Branch Protection
 
 Workflow files do not configure enforcement. In the matching main protection rule, require PRs and select actual check names: `CI required`, `PR policy`, and `Desktop required`. Choose GitHub Actions as their source where supported. Workflow titles and manual publishing jobs are unsuitable substitutes.
