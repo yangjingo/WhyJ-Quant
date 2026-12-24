@@ -1,6 +1,6 @@
 import { useText } from "../i18n";
 import { useEffect, useRef, useState } from "react";
-import type { EChartsType } from "echarts/core";
+import { ObservationLines } from "./ObservationLines";
 import type { ObservationListAuctionOverlayPreview, ObservationListAuctionOverlayRequest, WorkbenchClient } from "../client/contract";
 
 const invalid = () => new Error("清单需要有效的扩展表、交易日期、标的、竞价字段和已确认的上海时间。");
@@ -38,47 +38,9 @@ const availability = { observed: "已观测", missing: "未提供序列", empty:
 
 function AuctionPriceChart({ points }: { points: AuctionPoint[] }) {
   const t = useText();
-  const region = useRef<HTMLDivElement>(null);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    const element = region.current;
-    if (!element) return;
-    let active = true, chart: EChartsType | undefined, observer: ResizeObserver | undefined;
-    void Promise.all([
-      import("echarts/core"),
-      import("echarts/charts").then(module => module.LineChart),
-      import("echarts/components").then(module => module.GridComponent),
-      import("echarts/renderers").then(module => module.CanvasRenderer),
-    ]).then(([engine, line, grid, renderer]) => {
-      if (!active) return;
-      engine.use([line, grid, renderer]);
-      const style = getComputedStyle(element);
-      const muted = style.getPropertyValue("--muted").trim();
-      chart = engine.init(element);
-      chart.setOption({
-        animation: false,
-        color: [style.getPropertyValue("--gold").trim()],
-        grid: { left: 12, right: 20, top: 12, bottom: 7, containLabel: true },
-        xAxis: { type: "value", min: 0, max: 600, interval: 120,
-          axisLabel: { color: muted, hideOverlap: true, formatter: (seconds: number) => "09:" + (15 + seconds / 60) } },
-        yAxis: { type: "value", scale: true, splitNumber: 3, axisLabel: { color: muted },
-          splitLine: { lineStyle: { color: style.getPropertyValue("--line").trim() } } },
-        series: [{ type: "line", symbolSize: 4, data: points.map(point => [
-          (Number(point.time.slice(3, 5)) - 15) * 60 + Number(point.time.slice(6, 8)), point.price,
-        ]) }],
-      });
-      observer = new ResizeObserver(() => chart?.resize());
-      observer.observe(element);
-    }).catch(() => {
-      if (!active) return;
-      chart?.dispose();
-      chart = undefined;
-      setFailed(true);
-    });
-    return () => { active = false; observer?.disconnect(); chart?.dispose(); };
-  }, [points]);
-  return failed ? <p role="status">{t("价格曲线暂不可用，仍可查看逐秒数值。")}</p> :
-    <div ref={region} className="observation-list-intraday-chart" role="img" aria-label={t("集合竞价价格曲线")} />;
+  return <ObservationLines label={t("集合竞价价格曲线")} labels={points.map(p => p.time)}
+    seconds={points.map(p => (Number(p.time.slice(3, 5)) - 15) * 60 + Number(p.time.slice(6, 8)))}
+    series={[{ name: t("竞价价格"), color: "var(--gold)", values: points.map(p => p.price) }]} />;
 }
 
 export function AuctionOverlayResult({ result }: { result: ObservationListAuctionOverlayPreview }) {

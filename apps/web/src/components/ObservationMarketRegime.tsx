@@ -1,6 +1,6 @@
-import { useText, chineseText, type Translate } from "../i18n";
+import { useText, type Translate } from "../i18n";
 import { useEffect, useRef, useState } from "react";
-import type { EChartsType } from "echarts/core";
+import { ObservationLines } from "./ObservationLines";
 import type { ObservationMarketRegimePreview, ObservationRegimePhase, ObservationRegimeState, WorkbenchClient } from "../client/contract";
 
 const states: Record<ObservationRegimeState, string> = { strong: "强势", lean_strong: "偏强", range: "震荡", lean_weak: "偏弱", weak: "弱势" };
@@ -22,56 +22,11 @@ type Row = ObservationMarketRegimePreview["rows"][number];
 
 function RegimeChart({ rows }: { rows: readonly Row[] }) {
   const t = useText();
-  const region = useRef<HTMLDivElement>(null);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    if (!region.current) return;
-    const element = region.current;
-    let active = true, observer: ResizeObserver | undefined, chart: EChartsType | undefined;
-    void Promise.all([
-      import("echarts/core").then(({ init, use }) => ({ init, use })),
-      import("echarts/charts").then(({ LineChart }) => LineChart),
-      import("echarts/components").then(({ GridComponent, LegendComponent, TooltipComponent }) => [
-        GridComponent, LegendComponent, TooltipComponent,
-      ]),
-      import("echarts/renderers").then(({ CanvasRenderer }) => CanvasRenderer),
-    ]).then(([engine, line, components, renderer]) => {
-        if (!active) return;
-        engine.use([line, ...components, renderer]);
-        chart = engine.init(element);
-        configureRegimeChart(chart, element, rows, t);
-        observer = new ResizeObserver(() => chart?.resize());
-        observer.observe(element);
-      }).catch(() => { if (active) setFailed(true); });
-    return () => { active = false; observer?.disconnect(); chart?.dispose(); };
-  }, [rows]);
-  return failed ? <p role="status">{t("图表加载失败，仍可查看逐日指标。")}</p> :
-    <div ref={region} className="observation-regime-chart" role="img" aria-label={t("状态评分和上涨、下跌家数的交易日趋势图")} />;
-}
-
-function configureRegimeChart(chart: EChartsType, element: HTMLElement, rows: readonly Row[], t: Translate = chineseText) {
-  const style = getComputedStyle(element);
-  const text = style.getPropertyValue("--muted").trim() || "#c0b8a4";
-  const axis = style.getPropertyValue("--line").trim() || "#484137";
-  const line = { type: "line" as const, connectNulls: false, symbolSize: 5 };
-  chart.setOption({
-    animation: false,
-    color: ["#e2bb67", "#df7d78", "#79ba96"],
-    grid: { top: 48, bottom: 30, left: 42, right: 45 },
-    tooltip: { trigger: "axis", confine: true },
-    legend: { textStyle: { color: text }, top: 4 },
-    xAxis: { type: "category", data: rows.map(row => row.tradingDate),
-      axisLabel: { color: text, hideOverlap: true, formatter: (date: string) => date.slice(5) } },
-    yAxis: [
-      { type: "value", min: 0, max: 100, axisLabel: { color: text }, splitLine: { lineStyle: { color: axis } } },
-      { type: "value", min: 0, minInterval: 1, axisLabel: { color: text }, splitLine: { show: false } },
-    ],
-    series: [
-      { ...line, name: t("状态评分"), data: rows.map(row => row.regime?.score ?? null) },
-      { ...line, name: t("上涨家数"), yAxisIndex: 1, data: rows.map(row => row.daily?.breadth.advances ?? null) },
-      { ...line, name: t("下跌家数"), yAxisIndex: 1, data: rows.map(row => row.daily?.breadth.declines ?? null) },
-    ],
-  });
+  return <ObservationLines label={t("状态评分和上涨、下跌家数的交易日趋势图")} labels={rows.map(r => r.tradingDate)} series={[
+    { name: t("状态评分"), color: "var(--gold)", values: rows.map(r => r.regime?.score) },
+    { name: t("上涨家数"), color: "var(--red)", values: rows.map(r => r.daily?.breadth.advances), breadth: true },
+    { name: t("下跌家数"), color: "var(--green)", values: rows.map(r => r.daily?.breadth.declines), breadth: true },
+  ]} />;
 }
 
 function Values({ values }: { values: [string, string][] }) {
@@ -126,7 +81,7 @@ export function ObservationMarketRegimeResult({ result }: { result: ObservationM
   const [date, setDate] = useState(result.rows.at(-1)?.tradingDate ?? "");
   const { summary, calendar, phase } = result;
   const selected = result.rows.find(row => row.tradingDate === date);
-  const hasChart = result.rows.some(row => row.regime?.score != null || row.daily?.breadth.advances != null);
+  const hasChart = result.rows.some(row => row.regime?.score != null || row.daily?.breadth.advances != null || row.daily?.breadth.declines != null);
   return <section className="observation-indicators observation-regime-result" aria-label={t("市场状态回放结果")}>
     <h5>{t("市场状态回放结果")}</h5>
     <p className="supporting">{summary.window.start ?? t("暂无起始日")}{t(" 至 ")}{summary.window.end ?? t("暂无结束日")}
