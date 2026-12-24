@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Session chart gallery · WhyJ Quant</title>
+    <link rel="stylesheet" href="../src/styles/app.css" />
+    <style>
+      html, body { height: auto; overflow: visible; }
+      body { padding: 16px; }
+      main { max-width: 1080px; margin: auto; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <strong>WhyJ Quant · Session charts</strong>
+      <span class="supporting">Synthetic daily bars</span>
+      <div id="gallery"></div>
+    </main>
+    <script type="module">
+      import { createElement } from "react";
+      import { createRoot } from "react-dom/client";
+      import { sessionBars } from "../../../tests/app/dev/session-bars.ts";
+      import SessionChartGallery from "./SessionChartGallery.tsx";
+
+      createRoot(document.getElementById("gallery")).render(createElement(SessionChartGallery, { rows: sessionBars() }));
+    </script>
+  </body>
+</html>

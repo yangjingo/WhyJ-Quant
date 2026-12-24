@@ -2,6 +2,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { sessionBars } from "./session-bars.ts";
 import { DEFAULT_SETTINGS } from "../../../src/types/config.ts";
 import { archiveTradingDateObservations, saveBars, saveSettings } from "../../../src/storage/index.ts";
 import { toTradingDateBarObservations } from "../../../src/source/index.ts";
@@ -21,14 +22,7 @@ const source = "akshare";
 const sessionShowcase = process.argv.includes("--session-showcase");
 const observations = process.argv.includes("--observations");
 const tspDaily = process.argv.includes("--tsp-daily");
-const rows = Array.from({ length: 140 }, (_, index) => new Date(Date.UTC(2026, 5, 1 + index)))
-  .filter(date => date.getUTCDay() > 0 && date.getUTCDay() < 6).slice(0, 90).map((date, index) => {
-    const open = 1400 + index * 0.78 + Math.sin(index / 4) * 13;
-    const value = open + Math.sin(index / 2) * 9;
-    const close = observations ? Math.round(value * 100) / 100 : value;
-    return { date: date.toISOString().slice(0, 10), open, close, low: Math.min(open, close) - 6, high: Math.max(open, close) + 6,
-      volume: observations && index === 33 ? 0 : 34000 + (index % 13) * 2900, amount: null };
-  });
+const rows = sessionBars(observations);
 const start = rows[0]!.date, end = rows.at(-1)!.date;
 const dataset = await saveBars(symbol, source, rows, start, end, undefined, undefined, "unadjusted");
 if (!dataset) throw new Error("Could not prepare the local dataset fixture");

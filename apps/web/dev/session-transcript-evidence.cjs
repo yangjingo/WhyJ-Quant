@@ -28,19 +28,25 @@ async page => {
       mainContent: main.clientWidth, inset, content: article.querySelector(".answer").getBoundingClientRect().width, borders: parseFloat(mainStyle.borderLeftWidth) + parseFloat(mainStyle.borderRightWidth),
       horizontalOverflow: stream.scrollWidth - stream.clientWidth };
   });
-  const advance = async () => {
+  const advance = async (phase, heading) => {
     let ready = false;
     for (let attempt = 0; attempt < 20; attempt++) {
-      const state = await page.request.get(control + "/state");
-      if ((await state.json()).canAdvance) { ready = true; break; }
+      const state = await (await page.request.get(control + "/state")).json();
+      if (state.canAdvance) {
+        if (state.stage !== "session-" + phase) throw new Error("Unexpected transcript phase " + state.stage);
+        ready = true;
+        break;
+      }
       await page.waitForTimeout(75);
     }
     if (!ready) throw new Error("Fixture cannot advance");
     const response = await page.request.post(control + "/advance");
     if (!response.ok()) throw new Error("Fixture phase could not advance");
+    await assistant.getByRole("heading", exact(heading)).waitFor();
   };
+  let question = 0;
   const start = async () => {
-    await input.fill("SESSION-FOLLOW " + Date.now());
+    await input.fill("SESSION-FOLLOW " + ++question);
     await page.getByRole("button", exact("发送问题")).click();
     await assistant.getByRole("heading", exact("流式研究 · 合成样本")).waitFor();
     await atLatest();
@@ -75,8 +81,7 @@ async page => {
   await atLatest();
   const earlierLine = assistant.getByText(/^观察 18 /);
   const earlierBottom = (await earlierLine.boundingBox()).y;
-  await advance();
-  await assistant.getByRole("heading", exact("收盘价轨迹")).waitFor();
+  await advance(1, "收盘价轨迹");
   await atLatest();
   if ((await earlierLine.boundingBox()).y >= earlierBottom) throw new Error("New content did not move earlier content upwards");
   await scroll.focus();
@@ -92,8 +97,7 @@ async page => {
   });
   if (jumpStyle.join() !== ["arrow-down", "14px", "14px", "1px", 44, 44, "回到底部"].join()) throw new Error("Return to bottom does not use the shared icon control");
   const bookmarked = await scroll.evaluate(el => el.scrollTop);
-  await advance();
-  await assistant.getByRole("heading", exact("成交量与缺失值")).waitFor();
+  await advance(2, "成交量与缺失值");
   if (Math.abs((await scroll.evaluate(el => el.scrollTop)) - bookmarked) > 2 || !await jump.isVisible()) throw new Error("Incoming text moved the reader from " + bookmarked + " to " + await scroll.evaluate(el => el.scrollTop));
   await page.screenshot({path:output + "reading-history.png"});
   await jump.focus();
@@ -101,14 +105,15 @@ async page => {
   await atLatest();
   if (!await scroll.evaluate(el => document.activeElement === el) || await jump.count()) throw new Error("Return to latest lost keyboard focus");
   await page.setViewportSize({ width:390,height:844 });
-  await advance();
-  await assistant.getByRole("heading",exact("样本比较")).waitFor();
+  await advance(3, "样本比较");
   await atLatest();
   const narrow = await measure();
   const tableLocallyScrollable = await assistant.locator(".table-scroll").evaluate(el => el.scrollWidth > el.clientWidth);
   if (Math.abs(narrow.article - narrow.stream) > 1 || narrow.horizontalOverflow > 1 || !tableLocallyScrollable || narrow.inset !== 16 || Math.abs(narrow.content - (narrow.article - 2 * narrow.inset)) > 1) throw new Error("Narrow width or table failed");
   await page.screenshot({path:output + "narrow.png"});
-  await advance();
+  const cells = await assistant.getByRole("table").locator("tbody td").allTextContents();
+  if (cells.join("|") !== "示例标的|2026-10-23|12.00|100|合成|未复权") throw new Error("Streamed sample values or source changed");
+  await advance(4, "研究结束");
   await assistant.getByText("最后一行 · 合成数据仅供会话体验。",{exact:true}).waitFor();
   await atLatest();
   await page.setViewportSize({width:1440,height:900});
