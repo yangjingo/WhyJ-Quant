@@ -34,7 +34,7 @@ function describe(dir) {
     return { file, lines: lines.length, nonblank: lines.filter(line => line.trim()).length };
   });
   const versions = {};
-  for (const lib of ["vite", "react", "react-dom", "@json-render/react", "react-markdown", "remark-gfm", "echarts"]) {
+  for (const lib of ["vite", "react", "react-dom", "@json-render/react", "react-markdown", "remark-gfm"]) {
     versions[lib] = JSON.parse(readFileSync(join(web, "node_modules", lib, "package.json"), "utf8")).version;
   }
   return { sha: git("rev-parse", "HEAD"), dirty: Boolean(git("status", "--porcelain")), versions, sizes,

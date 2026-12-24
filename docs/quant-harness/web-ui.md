@@ -167,7 +167,7 @@ Canvas 左上角与顶栏的行情概览按钮共用同一个图标，悬停提�
 
 文字追加时复用卡片、工具记录和已格式化的表格。行情修订时保留已选区间与图表类型，用修订后的数据重新计算可见行。
 
-Session 与 Canvas 共用 `json-render` 的 React 注册表。组件只读取 Host 校验过的行情数据。日线卡片和展开视图使用 React SVG 绘制折线、K 线和成交量，图表与逐日数据表使用同一组交易日。将指针移到图上，或聚焦图表后按左右方向键，可查看对应日期和数值。缺失的成交量保留日期位置，读数显示为 `—`。全部缺失时隐藏成交量图。数据设置页复用这些图形和读数操作。隔离报告预览仍使用 ECharts。
+Session 与 Canvas 共用 `json-render` 的 React 注册表。组件只读取 Host 校验过的行情数据。日线卡片和展开视图使用 React SVG 绘制折线、K 线和成交量，图表与逐日数据表使用同一组交易日。将指针移到图上，或聚焦图表后按左右方向键，可查看对应日期和数值。缺失的成交量保留日期位置，读数显示为 `—`。全部缺失时隐藏成交量图。数据设置页复用这些图形和读数操作。
 
 | 场景 | Session | Canvas |
 | --- | --- | --- |
@@ -226,7 +226,7 @@ Host 在工具完成时发布类型化结果，这比等待回复结束更早。
 
 预览通过固定的同源 `report-shell.html` 传递至仅允许脚本的 sandbox Blob iframe。报告没有同源、弹窗、表单或顶层导航权限，也不接收 Host 授权信息。HTML 在网络受限的壳内解析；移除外部脚本、链接、嵌入框架、base 和 http-equiv 元信息，前置限制 CSP。外层壳的 `frame-src blob:` 同时限制报告框架向网络地址跳转。主页面的脚本 CSP 保持独立。报告内部脚本仍可操作自己的 DOM，因此此方式不保证任意报告脚本无错误或不会消耗 CPU。
 
-本地按需加载固定 ECharts 5.6.0，以支持既有报告图表、Chart/Raw、Dashboard/Trajectory 与主题切换；依赖外网的内容可能不可用。预览是受限视图，下载保持已核验原始 HTML 的 UTF-8 字节（含 BOM），不覆盖保存文件。原文件保留自己的脚本和外部引用，用户另行打开时可能访问网络。该入口不发布报告、不提供交易动作，也不将旧报告数字更新为最新行情。
+隔离预览使用原生 Canvas 绘制 WhyJ 报告中的价量、指标、因子、雷达和净值图。聚焦图表后可用方向键读数，支持缩放的图表提供起止位置滑块。Chart/Raw、Dashboard/Trajectory 和主题切换仍由原报告控制。应用不安装 ECharts，也不加载在线脚本。沙箱仅为既有 WhyJ 模板保留调用入口，不保证任意第三方图表可用。预览是受限视图，下载保持已核验原始 HTML 的 UTF-8 字节（含 BOM），不覆盖保存文件。原文件保留自己的脚本和外部引用，用户另行打开时可能访问网络。该入口不发布报告、不提供交易动作，也不将旧报告数字更新为最新行情。
 
 隔离验收可先运行 `bun run web:build`，再启动 `bun run tests/app/dev/report-preview-fixture.ts`。该 fixture 使用独立临时存储、固定 HTML 和本地合成模型，不读取个人配置、不调用真实模型或 TSP。打开其输出的 origin，选中“报告体验 · 合成研究”。`apps/web/dev/report-states-evidence.cjs` 覆盖空文件、读取失败/重试、预览超时、加载中返回和切换会话；`report-interaction-evidence.cjs` 与 `report-security-evidence.cjs` 分别覆盖图表/下载和攻击探针，通过 Playwright CLI `run-code --filename` 在该页面运行。截图留在忽略的 `output/playwright/report-ui/`。Web review CI 使用独立合成 Host 保存报告交互和隔离探针截图，产物权限与有效期由 CI 配置决定。浏览器、Desktop 和真实数据源的验收结果分别记录，合成测试不替代真实集成验收。
 

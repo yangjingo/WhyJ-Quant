@@ -1,18 +1,12 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useMemo, useState } from "react";
 import { defineCatalog, type Spec } from "@json-render/core";
 import { defineRegistry, JSONUIProvider, Renderer } from "@json-render/react";
 import { schema } from "@json-render/react/schema";
-import { PieChart, RadarChart } from "echarts/charts";
-import { TooltipComponent } from "echarts/components";
-import { init, use, type EChartsCoreOption } from "echarts/core";
-import { CanvasRenderer } from "echarts/renderers";
 import { z } from "zod";
 import { WHYJ_THEME } from "../../../src/types/theme-colors";
 import type { ResearchBar } from "../../../src/types/research-market-card";
 import { PriceChart } from "../src/features/research-market/PriceChart";
 import "./session-chart-gallery.css";
-
-use([PieChart, RadarChart, TooltipComponent, CanvasRenderer]);
 
 const periods = ["Daily", "Weekly", "Monthly"] as const;
 type Period = typeof periods[number];
@@ -59,20 +53,6 @@ function Candles() {
   </section>;
 }
 
-function Chart({ label, option }: { label: string; option: EChartsCoreOption }) {
-  const region = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const element = region.current;
-    if (!element) return;
-    const chart = init(element);
-    chart.setOption(option);
-    const observer = new ResizeObserver(() => chart.resize());
-    observer.observe(element);
-    return () => { observer.disconnect(); chart.dispose(); };
-  }, [option]);
-  return <div ref={region} className="showcase-chart" role="img" aria-label={label} />;
-}
-
 const moveColors = ["#D87565", "#75A26F", "#A19A87"];
 function Moves() {
   const rows = useContext(data);
@@ -83,17 +63,20 @@ function Moves() {
       const direction = move > 0 ? 0 : move < 0 ? 1 : 2;
       counts[direction] = counts[direction]! + 1;
     }
-    return ["Up", "Down", "Flat"].map((name, i) => ({ name, value: counts[i]!, itemStyle: { color: moveColors[i] } }));
+    return ["Up", "Down", "Flat"].map((name, i) => ({ name, value: counts[i]!, color: moveColors[i] }));
   }, [rows]);
-  const option = useMemo(() => ({
-    animation: false, tooltip: { trigger: "item", renderMode: "richText", confine: true, formatter: "{b}: {c} days ({d}%)" },
-    series: [{ type: "pie", radius: ["48%", "77%"], center: ["50%", "50%"], label: { show: false }, data: values }],
-  }), [values]);
+  const total = Math.max(1, rows.length - 1);
   return <section className="showcase-moves" aria-label="Closing direction">
     <h3>Closing direction</h3><p className="showcase-note">{rows.length - 1} changes between consecutive closes</p>
-    <Chart label="Closing direction pie chart" option={option} />
+    <svg className="showcase-chart" width="100%" viewBox="0 0 100 100" role="img" aria-label="Closing direction pie chart">
+      {values.map(({ name, value, color }, i) => value > 0 && <circle key={name} cx="50" cy="50" r="31"
+        fill="none" stroke={color} strokeWidth="15" transform="rotate(-90 50 50)" pathLength={total}
+        strokeDasharray={value + " " + (total - value)} strokeDashoffset={-values.slice(0, i).reduce((n, v) => n + v.value, 0)}>
+        <title>{name} · {value} days ({percent(value, total)}%)</title>
+      </circle>)}
+    </svg>
     <ul className="showcase-legend">
-      {values.map(item => <li key={item.name}><i style={{ color: item.itemStyle.color }} />{item.name} <strong>{item.value}</strong></li>)}
+      {values.map(item => <li key={item.name}><i style={{ color: item.color }} />{item.name} <strong>{item.value}</strong></li>)}
     </ul>
   </section>;
 }
@@ -116,22 +99,29 @@ function profile(rows: ResearchBar[]): number[] {
 
 function Profile() {
   const rows = useContext(data);
-  const option = useMemo(() => ({
-    animation: false, color: seriesColors,
-    tooltip: { renderMode: "richText", confine: true },
-    radar: {
-      indicator: metrics.map(name => ({ name, max: 100 })), center: ["50%", "53%"], radius: "60%", splitNumber: 4,
-      axisName: { color: "#a6a293", fontSize: 11 }, axisNameGap: 8,
-      axisLine: { lineStyle: { color: "#39362f" } }, splitLine: { lineStyle: { color: "#39362f" } },
-      splitArea: { show: false },
-    },
-    series: [{ type: "radar", symbolSize: 5, areaStyle: { opacity: 0.12 },
-      data: [{ name: "First 30 days", value: profile(rows.slice(0, 30)) }, { name: "Last 30 days", value: profile(rows.slice(-30)) }] }],
-  }), [rows]);
+  const series = [profile(rows.slice(0, 30)), profile(rows.slice(-30))];
+  function position(i: number, value: number) {
+    const angle = i * Math.PI * 2 / metrics.length;
+    return { x: Math.sin(angle) * value, y: -Math.cos(angle) * value };
+  }
+  const polygon = (values: number[]) => values.map((v, i) => {
+    const { x, y } = position(i, v * .72);
+    return x + "," + y;
+  }).join(" ");
   if (rows.length < 60) return null;
   return <section className="showcase-profile" aria-label="Trading-window profile">
     <h3>Trading-window profile</h3><p className="showcase-note">Share of days meeting each condition · 0–100%</p>
-    <Chart label="Trading-window radar chart" option={option} />
+    <svg className="showcase-chart" role="img" aria-label="Trading-window radar chart" width="100%" viewBox="-151 -97 302 185">
+      {[25, 50, 75, 100].map(v => <polygon key={v} fill="none" stroke="var(--line)" points={polygon(metrics.map(() => v))} />)}
+      {metrics.map((name, i) => <text key={name} {...position(i, 87)} fontSize="10" fill="var(--muted)" textAnchor="middle">{name}</text>)}
+      {series.map((values, index) => <g key={index} fill={seriesColors[index]}>
+        <polygon points={polygon(values)} stroke={seriesColors[index]} fillOpacity=".12" />
+        {values.map((value, i) => {
+          const { x, y } = position(i, value * .72);
+          return <circle key={i} cx={x} cy={y} r="2.5"><title>{metrics[i]} · {value}%</title></circle>;
+        })}
+      </g>)}
+    </svg>
     <ul className="showcase-legend">
       {["First 30 days", "Last 30 days"].map((name, i) => <li key={name}><i style={{ color: seriesColors[i] }} />{name}</li>)}
     </ul>

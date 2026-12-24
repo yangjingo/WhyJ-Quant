@@ -1,6 +1,7 @@
 import { newChineseContext } from "./review-language-evidence.mjs";
 import { spawn } from 'node:child_process';
-import { cp, mkdir, readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 // Synthetic Host and report: no personal workspace, provider or credentials.
@@ -31,7 +32,16 @@ export async function captureReport({ browser, output, root }) {
     await page.locator('.session-select').filter({ hasText: '报告体验 · 合成研究' }).click();
     await page.waitForFunction(() => document.querySelector('#sessionTitle')?.textContent?.includes('报告体验 · 合成研究'));
     const run = async name => (0, eval)(await readFile(join(root, 'apps/web/dev', name), 'utf8'));
-    const interaction = await (await run('report-interaction-evidence.cjs'))(page);
+    const previewRequests = [];
+    const trackPreview = request => {
+      const url = new URL(request.url());
+      if (url.protocol.startsWith('http') && (url.origin !== fixture.origin || /echarts|zrender/i.test(url.pathname)
+        || !request.isNavigationRequest() && request.frame().url().startsWith('blob:'))) previewRequests.push(url.href);
+    };
+    page.on('request', trackPreview);
+    const interaction = await (await run('report-interaction-evidence.cjs'))(page, directory);
+    const original = await readFile(join(local, 'original.html'));
+    if (createHash('sha256').update(original).digest('hex') !== fixture.htmlSha256) throw new Error('Archived HTML bytes changed');
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.frameLocator('iframe[title="隔离交互报告"]').frameLocator('iframe[title="报告正文"]').locator('body').evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({ path: join(directory, '00-report-overview.png'), scale: 'css' });
@@ -65,9 +75,10 @@ export async function captureReport({ browser, output, root }) {
       await page.screenshot({ path: join(directory, '02-report-language-zh.png'), scale: 'css' });
       await report.getByText('版本与内容校验', { exact: true }).click();
     } finally { page.off('request', countRead); }
+    page.off('request', trackPreview);
+    if (previewRequests.length) throw new Error('Unexpected report requests: ' + JSON.stringify(previewRequests));
     const security = await (await run('report-security-evidence.cjs'))(page, directory);
-    for (const name of ['04-wide-chart.png', '05-medium.png', '06-narrow-chart.png']) await cp(join(local, name), join(directory, name));
-    return { synthetic: true, interaction, security, languageSwitchPreservesReport: true };
+    return { synthetic: true, interaction, security, languageSwitchPreservesReport: true, archivedDownloadVerified: true, previewRequests };
   } finally {
     await context?.close();
     if (!exited) child.kill('SIGTERM');

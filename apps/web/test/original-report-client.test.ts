@@ -1,5 +1,8 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import { expect, test } from "bun:test";
+import { DOMParser, parseHTML } from "linkedom";
 import { createDemoClient } from "./fixtures/demo-client";
 import { createHostClient } from "../src/client/host";
 
@@ -35,4 +38,24 @@ for (const [name, change] of [
 ] as const) test(`original report client rejects ${name} before preview or download`, async () => {
   const { client, input, calls } = await fixture(change); await expect(client.readReport!(input)).rejects.toThrow();
   expect(calls.filter(path => path.endsWith("report"))).toHaveLength(1);
+});
+
+test("only the trusted parent can request a report and its legacy chart script payload is never injected", async () => {
+  const asset = (ext: string) => readFileSync(new URL("../public/assets/report-shell." + ext, import.meta.url), "utf8");
+  const { document } = parseHTML(asset("html"));
+  expect(document.getElementById("report")?.getAttribute("sandbox")).toBe("allow-scripts");
+  const window = new EventTarget(), parent = { postMessage() {} }, origin = "http://fixture.test", pages: Blob[] = [];
+  runInNewContext(asset("js"), { window, parent, location: { origin }, document, DOMParser, Blob,
+    URL: { createObjectURL: (page: Blob) => "blob:" + pages.push(page), revokeObjectURL() {} } });
+  const data = { type: "render-report", id: "abc", html: '<html><head><script src="https://cdn.invalid/chart.js"></script></head><body>fixed</body></html>' };
+  const send = (source: object, from: string, payload: object) =>
+    window.dispatchEvent(Object.assign(new Event("message"), { source, origin: from, data: payload }));
+  send({}, origin, data); send(parent, "null", data);
+  expect(pages).toHaveLength(0);
+  send(parent, origin, data); send(parent, origin, { ...data, echarts: "window.untrustedPayload=true" });
+  expect(pages).toHaveLength(2);
+  const preview = await pages[0]!.text();
+  expect(await pages[1]!.text()).toBe(preview);
+  expect(preview).toContain("fixed");
+  expect(preview).not.toMatch(/cdn\.invalid|untrustedPayload/);
 });
