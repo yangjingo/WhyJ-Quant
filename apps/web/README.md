@@ -84,4 +84,10 @@ Set `WHYJ_CHROMIUM` for an existing Chromium executable. Keep the browser, hardw
 
 Each fresh page warms up for ten updates. Pool three rounds of 32 measured updates per case and take rank 92 of 96 for P95. The four columns in each sample are total, parse and validation, store through observed DOM change, and synchronous layout, in milliseconds. The trace build records totals over five separate updates per case. Review the scoped source probes whenever a rendering boundary moves. See the [measurement details](../../docs/quant-harness/web-ui.md#session-stream-benchmark).
 
+The last Markdown block of a running reply uses the existing GFM parser to find closed paragraphs or tables. Completion, cancellation, text replacement and ambiguous syntax fall back to canonical rendering. GenUI remains a separately keyed sibling. Only a test adapter can encode the comparison build's old wire format.
+
+The paired run enforces a threefold reduction in P95 for each of `h180`, `h720` and `long`, a 50 ms limit for `h720`, and a 10% regression budget per remaining control. The counter build checks unchanged rows, blocks, tool activity, numeric formats and chart work. A separate run schedules 200 full snapshots 50 ms apart, combining a long answer and an active price chart. The report includes arrivals, missed visible updates and time from the last arrival to layout. The script records raw samples before failing any threshold. Run on an idle machine with no parallel builds or tests.
+
+Repeat the complete paired run twice on the same clean revision. Save each samples.json before the next run. Record the base and candidate commits, per-run P95s and any failures in the PR. Use the current main as the comparison for the production line budget. See [the measurement details](../../docs/quant-harness/web-ui.md#session-stream-benchmark).
+
 Run `bun run web:dev` and open [the standalone gallery](http://127.0.0.1:4176/dev/session-chart-gallery.html) for synthetic charts without a Host. The isolated Host's `--session-showcase` still exercises a streaming reply. The Web evidence workflow captures both the production Session and the development gallery.
