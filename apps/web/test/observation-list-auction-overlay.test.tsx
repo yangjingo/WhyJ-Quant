@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { parseHTML } from "linkedom";
 import { renderToStaticMarkup } from "./fixtures/render";
 import type { ObservationListAuctionOverlayPreview } from "../src/client/contract";
 import { AuctionOverlayResult, auctionOverlayManifest, ObservationListAuctionOverlay } from "../src/components/ObservationListAuctionOverlay";
@@ -32,6 +33,14 @@ test("projects observed auction prices, exact quantities and independent field r
   const html = renderToStaticMarkup(<AuctionOverlayResult result={preview} />);
   for (const text of ["集合竞价价格曲线", "09:25:00", "价格 10.1234", "匹配量 0", "未匹配量 -5", "卖方剩余",
     "TSP 字段来源", "单位未知", receipt.revision]) expect(html).toContain(text);
+
+  const first = preview.overlay.rows[0]!;
+  const spaced = { ...preview, overlay: { ...preview.overlay, rows: [{ ...first,
+    points: ["09:15:00", "09:15:30", "09:25:00"].map((time, index) => ({ ...first.points[0]!, time, price: 10 + index })),
+  }] } };
+  const { document } = parseHTML(renderToStaticMarkup(<AuctionOverlayResult result={spaced} />));
+  expect(Array.from(document.querySelectorAll("circle"), c => c.getAttribute("cx"))).toEqual(["0%", "5%", "100%"]);
+  expect(document.querySelector("path")?.getAttribute("d")).toBe("M0,100L30,50L600,0h0");
 
   const missing: ObservationListAuctionOverlayPreview = { ...preview, overlay: { ...preview.overlay, rows: [
     { symbol, status: "unavailable-price", ambiguous: [{ role: "matchedQuantity", time: "09:25:00" }], points: [

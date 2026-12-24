@@ -24,6 +24,22 @@ async function captureGallery(browser, output) {
     await plot.locator(":scope > svg").tap({ position: { x: 5, y: 15 } });
     assert.match(await plot.locator("output").innerText(), /2026-06-30/);
     await page.screenshot({ path: join(output, "gallery-touch-inspection.png") });
+    for (const [language, width] of [["zh-CN", 1440], ["en", 390]]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(server.resolvedUrls.local[0] + "dev/session-chart-gallery.html?data=" + language);
+      const plots = page.locator(".market-plot");
+      await plots.nth(3).waitFor();
+      for (const [i, plot] of (await plots.all()).entries()) {
+        await plot.press("ArrowRight");
+        assert.ok(await plot.locator("output").innerText());
+        if (i === 2) {
+          await plot.press("ArrowRight");
+          assert.match(await plot.locator("output").innerText(), /09:15:30/);
+        }
+      }
+      assert.ok(await page.evaluate(() => document.body.scrollWidth <= document.body.clientWidth));
+      await page.screenshot({ path: join(output, "data-plots-" + language + ".png"), fullPage: true });
+    }
     await page.close();
   } finally {
     await server.close();
