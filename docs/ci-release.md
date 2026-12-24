@@ -48,7 +48,7 @@ For an independent coverage comparison run `node .github/scripts/ci-shard.mjs ba
 
 The [CI workflow](../.github/workflows/ci.yml) uses Bun 1.3.14 and Node 24 on Linux and Windows. The gate covers types, dependency boundaries, policy regressions, test organization, tests, CLI build, documentation and `web:check` (React types, client lifecycle/editor/dependency regressions, production build and test fixture exclusion). The Web package has its own frozen lockfile; CI and npm publication install both roots. Browser evidence runs ordinary Web builds against an isolated Host with a controlled provider. A separate preview checks the disconnected state. Linux also builds the website, installs the npm artifact outside the checkout with install scripts disabled, and checks its version. This verifies package startup, not live providers or interactive acceptance.
 
-[Desktop required](../.github/workflows/desktop.yml) runs on every PR and main push, including docs changes. It typechecks, prepares pinned runtimes, packages and exercises the installed application in a disposable Windows runner. This costs more than path filtering, but covers shared CLI dependencies that affect the shipped app. Local root checks do not replace it; manual Desktop publication also reuses the full CI gate.
+[Desktop required](../.github/workflows/desktop.yml) runs on every PR and main push, including docs changes. It checks Desktop package inputs and versions on every run. By default it also typechecks, prepares pinned runtimes, packages and exercises the installed application in a disposable Windows runner. See [Desktop PR checks](#desktop-pr-checks) for the opt-in exceptions. Local root checks do not replace it; manual Desktop publication also reuses the full CI gate.
 
 The shared-Host Desktop smoke uses a synthetic provider and deliberately delays fixture cleanup after each run. After cancelling a follow-up, it checks the stopped UI and reads the same run through the Host before submitting again: the read waits for the cancelled owner to drain. The read has a 30-second deadline and verifies both cancelled state and run identity. A stopped UI label alone does not establish that cleanup has finished; this fixture does not change the product's cancellation semantics.
 
@@ -149,6 +149,19 @@ The full NSIS installer disables `differentialPackage`: there is no automatic up
 After packaging, `node apps/desktop/scripts/package-size.mjs` records the source revision, installer SHA-256/bytes, unpacked file bytes, component totals, Python package totals and largest files in `output/desktop-size/package-size.json`. The workflow retains this as `desktop-size-evidence` and adds totals to the job summary. Unpacked file bytes exclude filesystem allocation overhead and post-launch caches. Compare the same source, lockfiles and toolchain, recording deliberate compression changes; a prior release or an archive alone is not an equivalent installer baseline.
 
 `node apps/desktop/scripts/check-package.mjs` defaults to `release/win-unpacked`; installer acceptance passes the actual installation directory to the same check after reinstall. It exercises that Python with synthetic data: numerical operations, Arrow/Polars conversion, Parquet round-trip, offline Plotly output, MiniRacer, calendar data, and the existing deterministic AKQuant cases. The layout check rejects a bundled Git directory (including stale preparation output) and Git entries in the runtime source manifest. The installed-app smoke downloads one selected Skill from each pinned curated repository using the installed compiled CLI with an empty PATH, validates both receipts and checks that only the requested Skills are selected. This step needs GitHub API/codeload access; it does not download an execution runtime. The installed-app smoke also verifies CLI, shared Host startup, window close/reopen and idle shutdown; first-install/reinstall and user-data checks remain mandatory. These checks do not validate live provider availability or signing policy on another machine. Keep receipts in CI artifacts/PRs; changing payload filters invalidates the affected installation evidence.
+
+### Desktop PR checks
+
+`Desktop required` uses the same revision and [change classifier](../.github/scripts/ci-plan.mjs) as main CI. Each run records the base, head, tested revision and selected checks. It verifies CLI and Desktop version agreement, required packaging inputs and the Web asset replacement tests. Leave the repository variable `WHYJ_CI_TIERED` unset during comparison. The selected checks run alongside full installation acceptance on the same checkout.
+
+| PR scope | Checks when `WHYJ_CI_TIERED=true` |
+| --- | --- |
+| L0 docs or site, L1 npm metadata only | Verify the Desktop boundary. Main CI handles docs, site and npm acceptance. |
+| L1 Web | Build Desktop, compare staged Web files and hashes against the build, then load those assets in Electron through the isolated shared Host. |
+| L1 Quant | Run the staged Windows CLI offline against an archived benchmark. A 20% portfolio return and a 10% benchmark must yield 10 percentage points of excess return. |
+| L2, L3, uncertain inputs, main and manual runs | Run all integration, packaging, installation and reinstall checks. Only an accepted installer may be uploaded as a candidate. |
+
+Mixed Web and Quant changes require both checks. A missing, skipped, failed or cancelled required result blocks success. A lightweight run cannot publish an installer. Compare candidate timings and results against full runs before enabling the variable. Unset it to restore full checks and run again if the limited path misses a regression.
 
 ### Desktop Online Entry
 

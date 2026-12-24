@@ -174,7 +174,7 @@ test("cross-entry validation remains required and the platform aggregate fails c
   assert.match(ci.jobs.required.if, /always\(\)/);
   assert.match(ci.jobs.required.steps[0].run, /CHECK_RESULT.*success/);
   const desktop = parse(readFileSync(new URL("../workflows/desktop.yml", import.meta.url), "utf8"));
-  const bundle = desktop.jobs.windows.steps.find(step => step.name === "Bundle runtimes and installer");
+  const bundle = desktop.jobs.windows.steps.find(step => step.id === "integration");
   assert.match(bundle.run, /bun run test:entry-e2e\s+if \(\$LASTEXITCODE\) \{ exit \$LASTEXITCODE \}/);
   const evidence = desktop.jobs.windows.steps.find(step => step.with?.name === "desktop-evidence");
   assert.match(evidence.with.path, /output\/playwright\/entry-contracts/);
