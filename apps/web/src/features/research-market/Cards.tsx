@@ -1,4 +1,4 @@
-import { createContext, lazy, memo, Suspense, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, memo, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Spec } from "@json-render/core";
 import { JSONUIProvider, Renderer, type ComponentRegistry, type ComponentRenderProps } from "@json-render/react";
 import type { MarketQuote, ToolActivity } from "../../client/contract";
@@ -6,8 +6,8 @@ import { Icon, IconButton } from "../../components/UI";
 import { useText } from "../../i18n";
 import { isResearchMarketCard, researchNewsUrl, type ResearchBar, type ResearchMarketCard } from "../../../../../src/types/research-market-card";
 import { DailyIndicators, type DailyIndicatorGroup } from "./DailyIndicators";
+import { displayNumber, PriceChart } from "./PriceChart";
 
-const PriceChart = lazy(() => import("./PriceChart").then(module => ({ default: module.PriceChart })));
 const plotModes = [["line", "折线"], ["candle", "K 线"]] as const;
 type PlotMode = typeof plotModes[number][0];
 type PriceDisplay = "table" | PlotMode;
@@ -18,8 +18,6 @@ const rowsInRange = (rows: ResearchBar[], range: ChartView["range"]) => range ==
 const labels = { quote: "行情摘要", history: "历史行情", news: "标的新闻", unavailable: "行情资料", "tsp-daily": "TSP 日线指标" };
 const adjustments = new Map([["forward-adjusted", "前复权"], ["unadjusted", "未复权"], ["unit-nav", "单位净值"], ["index-level", "指数点位"]]);
 const originLabels = new Map([["provider", "来源返回"], ["cache", "缓存"], ["stale-cache", "旧缓存"]]);
-const numberFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 6 });
-const displayNumber = (value: number | null) => value === null ? "—" : numberFormat.format(value);
 const headlineTime = new Intl.DateTimeFormat("zh-CN", { dateStyle: "short", timeStyle: "short", timeZone: "UTC" });
 
 type Observation = Pick<ResearchBar, "date" | "close" | "volume"> & {
@@ -66,11 +64,10 @@ const PriceTable = memo(function PriceTable({ rows }: { rows: readonly ResearchB
 
 function PricePlots({ rows, mode }: { rows: ResearchBar[]; mode: PlotMode }) {
   const t = useText();
-  const hasVolume = rows.some(row => row.volume !== null);
-  return <Suspense fallback={<p className="supporting" role="status">{t("图表加载中…")}</p>}>
+  return <>
     <PriceChart rows={rows} candle={mode === "candle"} volume={false} />
-    {hasVolume && <><p className="research-market-source">{t("成交量 · 来源原始单位")}</p><PriceChart rows={rows} candle={false} volume /></>}
-  </Suspense>;
+    {rows.some(row => row.volume !== null) && <><p className="research-market-source">{t("成交量 · 来源原始单位")}</p><PriceChart rows={rows} candle={false} volume /></>}
+  </>;
 }
 
 function PriceHistory() {
