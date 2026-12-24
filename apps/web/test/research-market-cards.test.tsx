@@ -123,3 +123,33 @@ test("a correction refreshes the selected range while a different tool keeps its
     }
   }
 });
+
+test("price SVG keeps single days, flat values and missing volume distinct from zero", () => {
+  const plot = (rows: ResearchBar[]) => parseHTML(render(<ResearchCard card={{ ...history, rows }} changeView={() => {}} />)).document;
+  const flat = plot([bar]);
+  expect(flat.querySelector(".research-market-chart path")?.getAttribute("d")).toBe("M0.5,50h0");
+  expect(flat.querySelector(".research-market-volume")).toBeNull();
+  const tight = plot([33075.01, 33075.02].map((close, i) =>
+    ({ ...bar, date: "2026-01-0" + (i + 1), close, high: close })));
+  const labels = Array.from(tight.querySelectorAll(".research-market-chart text")).map(tick => tick.textContent);
+  expect(labels).toContain("33,075.01");
+  expect(labels).toContain("33,075.02");
+  const zero = plot([{ ...bar, volume: 0 }]);
+  expect(zero.querySelector(".research-market-volume rect")?.getAttribute("height")).toBe("0");
+  const mixed = plot([{ ...bar, volume: 0 }, { ...bar, date: "2026-01-02" }, { ...bar, date: "2026-01-03", volume: 12 }]);
+  const bars = Array.from(mixed.querySelectorAll(".research-market-volume rect"));
+  expect(bars.map(node => node.getAttribute("height"))).toEqual(["0", "100"]);
+  expect(bars.map(node => Number(node.getAttribute("x")) + Number(node.getAttribute("width")) / 2)).toEqual([.5, 2.5]);
+});
+
+test("candle wicks use the full high and low range and flat bodies remain visible", () => {
+  const rows = [bar, { ...bar, date: "2026-01-02", close: 200 }, { ...bar, date: "2026-01-03", close: 50 }];
+  const html = render(<ResearchCard card={{ ...history, rows }} view={{ range: "all", mode: "candle" }} changeView={() => {}} />);
+  const candles = Array.from(parseHTML(html).document.querySelectorAll(".research-market-chart svg g[color]"));
+  expect(candles.map(c => c.getAttribute("color"))).toEqual(["var(--red)", "var(--red)", "var(--green)"]);
+  const wick = candles[0]!.querySelector("line")!;
+  expect([wick.getAttribute("y1"), wick.getAttribute("y2")]).toEqual(["0", "100"]);
+  expect(Number(candles[0]!.querySelector("rect")!.getAttribute("height"))).toBeGreaterThan(0);
+  expect(candles[1]!.querySelector("rect")!.getAttribute("height")).toBe("5");
+  expect(html).not.toMatch(/NaN|Infinity|<canvas/);
+});

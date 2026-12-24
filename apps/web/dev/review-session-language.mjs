@@ -3,11 +3,11 @@ import { join } from "node:path";
 import { createServer } from "vite";
 
 // CI collects this development-only page alongside the production Host captures.
-async function captureGallery(context, output) {
+async function captureGallery(browser, output) {
   const server = await createServer({ root: join(import.meta.dirname, ".."), server: { host: "127.0.0.1", port: 0 } });
   try {
     await server.listen();
-    const page = await context.newPage();
+    const page = await browser.newPage({ hasTouch: true });
     await page.goto(server.resolvedUrls.local[0] + "dev/session-chart-gallery.html");
     await page.getByRole("img", { name: "Trading-window radar chart" }).waitFor();
     for (const [width, height] of [[1440, 900], [390, 844]]) {
@@ -20,6 +20,10 @@ async function captureGallery(context, output) {
         await page.screenshot({ path: join(output, `gallery-${width}-${label}.png`), fullPage: true });
       }
     }
+    const plot = page.getByRole("img", { name: "Monthly candlesticks" });
+    await plot.locator(":scope > svg").tap({ position: { x: 5, y: 15 } });
+    assert.match(await plot.locator("output").innerText(), /2026-06-30/);
+    await page.screenshot({ path: join(output, "gallery-touch-inspection.png") });
     await page.close();
   } finally {
     await server.close();
@@ -231,7 +235,16 @@ export async function captureSessionLanguages(browser, origin, output) {
     await screenshot("session-tool-details");
     await details.click();
     await historyToggle.click();
-    await accentLine(chart.getByRole("img", exact("Daily close trend")));
+    const plot = chart.getByRole("img", exact("Daily close trend"));
+    await accentLine(plot);
+    const readout = plot.locator("output");
+    await plot.locator(":scope > svg").hover({ position: { x: 1, y: 8 } });
+    assert.equal(await readout.innerText(), "2026-06-01 · Close 1,400");
+    await plot.press("ArrowLeft");
+    assert.equal(await readout.innerText(), "2026-06-16 · Close 1,407.19");
+    await screenshot("session-price-keyboard");
+    await plot.press("ArrowRight");
+    assert.equal(await readout.innerText(), "2026-06-01 · Close 1,400");
     const englishDetails = { expand: "Expand price view", collapse: "Collapse price view", title: "Price details · 600519.SH", plot: "Daily close trend", table: "Table" };
     await workspaceDetails(chart, englishDetails, "session-workspace-table-en", { checkOutsideControls: true });
     await chart.getByRole("button", exact("Candlestick")).click();
@@ -359,7 +372,7 @@ export async function captureSessionLanguages(browser, origin, output) {
       await detail.getByRole("button", exact(englishDetails.collapse)).click();
     }
     assert.deepEqual(errors, []);
-    await captureGallery(context, output);
+    await captureGallery(browser, output);
     return { defaultLanguage: "en", switched: ["zh-CN", "en"], sessionAndDraftPreserved: true, readingPositionPreserved: true, chartModePreserved: true, savedLanguagePersisted: true, workspaceOnly: true, singleClickExpand: true, expandedDateRanges: [20, 60, 90], externalControlsUsable: true, goldAccent: true, glyphFocus: true, quoteDetailsOnDemand: true, englishLabelLeak: false };
   } finally {
     await context.close();

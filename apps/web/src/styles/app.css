@@ -416,6 +416,9 @@ details:not([open]) > .watch-heading > .ui-icon { transform: rotate(-90deg); }
 .research-market-controls button:hover { color: var(--text); }
 .research-market-controls button[aria-pressed="true"] { color: var(--interaction-accent); }
 .research-market-range, .research-market-source { margin: 7px 0; }
+.research-market-chart, .research-market-volume { position: relative; padding: 10px 19px 23px 56px; }
+:is(.research-market-chart, .research-market-volume) > svg { display: block; cursor: crosshair; }
+:is(.research-market-chart, .research-market-volume) output { position: absolute; inset: 0 0 auto auto; pointer-events: none; background: var(--panel); padding: 3px 6px; font-size: 12px; }
 .research-market-chart { height: 178px; }
 .research-market-volume { height: 66px; }
 .overview-expanded .research-market-chart { height: clamp(190px, 35vh, 380px); }
