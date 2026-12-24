@@ -20,14 +20,46 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      targets: ${{ toJSON(steps.select.outputs) }}
+      matrix: ${{ steps.schedule.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - id: select
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: node .github/scripts/ci-plan.mjs
+      - id: schedule
+        env:
+          PLAN: ${{ toJSON(steps.select.outputs) }}
+          ENABLED: ${{ vars.WHYJ_CI_TIERED }}
+        run: node .github/scripts/ci-run.mjs matrix
+
   check:
-    name: Release checks (${{ matrix.os }})
+    needs: plan
+    outputs:
+      fast: ${{ steps.receipt.outputs.fast }}
+      linux: ${{ steps.receipt.outputs.linux }}
+      win1: ${{ steps.receipt.outputs.win1 }}
+      win2: ${{ steps.receipt.outputs.win2 }}
+      win3: ${{ steps.receipt.outputs.win3 }}
+    name: Release checks (${{ matrix.lane }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     defaults:
       run:
         shell: pwsh
@@ -48,15 +80,11 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           bun install --cwd apps/web --frozen-lockfile
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - name: Verify Windows resource ACL fixture
-        if: runner.os == 'Windows'
-        run: bun test src/storage/test/resource-leases.test.ts
-      - name: Test Desktop failure comparison
-        run: node --test .github/scripts/desktop-failure-comparison.test.mjs
-      - name: Test Kimi review workflow
-        run: node --test .github/scripts/kimi-pr-review.test.mjs
+      - name: Test CI policies
+        if: runner.os == 'Linux' || matrix.lane == 'win3'
+        run: node --test .github/scripts/ci-*.test.mjs .github/scripts/desktop-*.test.mjs .github/scripts/kimi-pr-review.test.mjs
       - name: Install browser for production Web acceptance
-        if: runner.os == 'Linux'
+        if: matrix.lane == 'linux' || (matrix.lane == 'fast' && fromJSON(needs.plan.outputs.targets).web == 'true')
         run: |
           $browserRuntime = Join-Path $env:RUNNER_TEMP 'whyj-web-acceptance'
           npm install --prefix $browserRuntime --no-save --ignore-scripts --no-audit --no-fund playwright@1.64.1
@@ -64,13 +92,17 @@ jobs:
           node (Join-Path $browserRuntime 'node_modules/playwright/cli.js') install --with-deps chromium
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           "WHYJ_WEB_ACCEPTANCE_BROWSER_ROOT=$browserRuntime" >> $env:GITHUB_ENV
-      - name: Run complete release gate
+      - name: Run selected checks
+        id: selected
+        env:
+          PLAN: ${{ needs.plan.outputs.targets }}
+          LANE: ${{ matrix.lane }}
         run: |
           New-Item -ItemType Directory -Force output/ci | Out-Null
-          bun run check:release 2>&1 | Tee-Object -FilePath output/ci/release.log
+          node .github/scripts/ci-run.mjs $env:LANE 2>&1 | Tee-Object -FilePath output/ci/release.log
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Compare Desktop tests after a matching Windows failure
-        if: ${{ failure() && runner.os == 'Windows' }}
+        if: ${{ failure() && matrix.lane == 'win3' }}
         timeout-minutes: 3
         run: |
           $counts = @{}
@@ -91,14 +123,18 @@ jobs:
           bun run --preload ./apps/cli/dev/preload-rpc-413-comparison.ts ./apps/cli/dev/smoke-host.ts
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Build the localized website
-        if: runner.os == 'Linux'
+        if: matrix.lane == 'linux' || (matrix.lane == 'fast' && fromJSON(needs.plan.outputs.targets).site == 'true')
         run: node site/scripts/build.mjs
       - name: Pack and smoke-test the npm installation
-        if: runner.os == 'Linux'
+        if: matrix.lane == 'linux' || (matrix.lane == 'fast' && fromJSON(needs.plan.outputs.targets).npm == 'true')
         run: |
           $packed = npm pack --ignore-scripts --json
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $tarball = Join-Path $PWD (($packed | ConvertFrom-Json)[0].filename)
+          $manifest = ($packed | ConvertFrom-Json)[0]
+          foreach ($file in @('README.md','CHANGELOG.md','LICENSE','dist/index.js')) {
+            if ($manifest.files.path -cnotcontains $file) { throw "Missing npm file $file" }
+          }
+          $tarball = Join-Path $PWD $manifest.filename
           $expected = (Get-Content package.json -Raw | ConvertFrom-Json).version
           $smokeDir = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
           npm install --prefix $smokeDir --ignore-scripts --no-audit --no-fund $tarball
@@ -110,11 +146,19 @@ jobs:
           if (!$result.ok -or $result.data.version -ne $expected) {
             throw 'Installed CLI version does not match the package'
           }
+      - name: Record the tested revision for this lane
+        id: receipt
+        if: success() && steps.selected.outcome == 'success'
+        env:
+          LANE: ${{ matrix.lane }}
+        run: |
+          if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw "Stale checkout" }
+          "$env:LANE=$env:GITHUB_SHA" >> $env:GITHUB_OUTPUT
       - name: Keep release gate diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ci-${{ matrix.os }}-${{ github.run_attempt }}
+          name: ci-${{ matrix.lane }}-${{ github.run_attempt }}
           path: output/ci
           if-no-files-found: ignore
           retention-days: 14
@@ -122,11 +166,26 @@ jobs:
   required:
     name: CI required
     if: ${{ always() }}
-    needs: check
+    needs: [plan, check]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Require every platform to succeed
         env:
+          PLAN_RESULT: ${{ needs.plan.result }}
           CHECK_RESULT: ${{ needs.check.result }}
-        run: test "$CHECK_RESULT" = success
+          MATRIX: ${{ needs.plan.outputs.matrix }}
+          RECEIPTS: ${{ toJSON(needs.check.outputs) }}
+        run: |
+          test "$PLAN_RESULT" = success && test "$CHECK_RESULT" = success || exit 1
+          node <<'NODE'
+          const { MATRIX, RECEIPTS, GITHUB_SHA } = process.env;
+          const lanes = JSON.parse(MATRIX).include.map(row => row.lane);
+          const receipts = JSON.parse(RECEIPTS);
+          if (!["fast", "linux,win1,win2,win3", "fast,linux,win1,win2,win3"].includes(lanes.join(","))) {
+            throw Error("Incomplete CI matrix");
+          }
+          for (const lane of lanes) {
+            if (!GITHUB_SHA || receipts[lane] !== GITHUB_SHA) throw Error("Missing or stale CI result for " + lane);
+          }
+          NODE
