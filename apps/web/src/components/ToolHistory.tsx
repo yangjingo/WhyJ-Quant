@@ -1,10 +1,8 @@
-import { lazy, memo, Suspense, useMemo } from "react";
+import { memo } from "react";
 import { chineseText, toolContext, useText, type Translate } from "../i18n";
 import type { ToolActivity, Turn } from "../client/contract";
 import { ToolResult } from "./ToolResult";
 import { Icon } from "./UI";
-
-const ToolOutcomeCard = lazy(() => import("../features/research-market/Cards").then(module => ({ default: module.ToolOutcomeCard })));
 
 export const toolStateLabels: Record<ToolActivity["state"], string> = {
   preparing: "准备中", running: "执行中", completed: "已完成", failed: "未成功", cancelled: "已停止", "not-run": "未执行", unconfirmed: "待核对",
@@ -27,6 +25,8 @@ const details: Record<ToolActivity["state"], [icon: string, explanation: string]
 const ToolRecord = memo(function ToolRecord({ item }: { item: ToolActivity }) {
   const t = useText();
   const [icon, explanation] = details[item.state];
+  const line = !item.marketCard && item.result?.text.trimStart().split(/\r?\n/, 1)[0]?.trimEnd();
+  const excerpt = line && Array.from(line);
   return <li className="tool-record" data-state={item.state}>
     <div className="tool-record-heading">
       <span className="tool-record-title">{item.title ? t(item.title) : t("研究工具")}</span>
@@ -35,7 +35,7 @@ const ToolRecord = memo(function ToolRecord({ item }: { item: ToolActivity }) {
         {item.elapsedMs !== undefined && <span>{t("{0} 秒", [(item.elapsedMs / 1000).toFixed(2)])}</span>}
       </span>
     </div>
-    {(item.result || item.marketCard) && <Suspense fallback={null}><ToolOutcomeCard item={item} /></Suspense>}
+    {excerpt && <p className="tool-excerpt"><small>{t("输出节选")}</small> {excerpt.length > 200 ? excerpt.slice(0, 200).join("") + "…" : line}</p>}
     <details className="tool-record-details">
       <summary><span className="session-chevron"><Icon name="chevron-down" /></span>{t("调用详情")}</summary>
       <dl>
@@ -50,18 +50,16 @@ const ToolRecord = memo(function ToolRecord({ item }: { item: ToolActivity }) {
   </li>;
 });
 
-export function ToolHistory({ turn, onEvidence }: { turn: Turn; onEvidence?(): void }) {
+export const ToolHistory = memo(function ToolHistory({ state, activity: items, onEvidence }: Pick<Turn, "state" | "activity"> & { onEvidence?(): void }) {
   const t = useText();
-  const items = turn.activity;
-  const rows = useMemo(() => items?.map(item => <ToolRecord key={item.id} item={item} />), [items]);
   if (!items?.length) return null;
   const records = <>
-      <ol className="tool-records">{rows}</ol>
+      <ol className="tool-records">{items.map(item => <ToolRecord key={item.id} item={item} />)}</ol>
       {onEvidence && <button className="text-action" onClick={onEvidence}>{t("查看本会话研究证据")}</button>}
     </>;
-  return turn.state === "running" ? <section className="process tool-history live-tools" aria-label={t("执行记录")}>{records}</section>
+  return state === "running" ? <section className="process tool-history live-tools" aria-label={t("执行记录")}>{records}</section>
     : <details className="process tool-history">
       <summary><span className="session-chevron"><Icon name="chevron-down" /></span><Icon name="list-tree" /><span>{t("执行记录")}</span><small>{activitySummary(items, t)}</small></summary>
       {records}
     </details>;
-}
+});

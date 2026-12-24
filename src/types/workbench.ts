@@ -244,13 +244,11 @@ export type WorkbenchEvent =
   | { readonly type: "connection"; readonly connected: boolean; readonly error?: string }
   | { readonly type: "session-error"; readonly identity: WorkspaceIdentity; readonly message: string }
   | { readonly type: "snapshot"; readonly identity: WorkspaceIdentity; readonly snapshot: SessionSnapshot }
-  | { readonly type: "turn"; readonly identity: WorkspaceIdentity; readonly turn: Turn }
-  | { readonly type: "state"; readonly identity: WorkspaceIdentity; readonly state: RunState }
   | { readonly type: "market"; readonly identity: WorkspaceIdentity; readonly snapshot: MarketSnapshot };
 
 export interface SessionSnapshot {
   /** Monotonic within one stored conversation; full snapshots resynchronize missed events. */
-  readonly revision?: number;
+  readonly revision: number;
   readonly identity: WorkspaceIdentity;
   readonly summary?: WorkspaceSummary;
   readonly state: RunState;
@@ -404,17 +402,22 @@ export function isMarketSnapshot(value: unknown): value is MarketSnapshot {
 }
 
 function validBlocks(turn: Record<string, unknown>): boolean {
-  const ids = new Set<string>(), calls = new Set<string>();
+  const ids = new Set<string>();
+  let tools: Map<string, ToolActivity | undefined> | undefined;
   return Array.isArray(turn.blocks) && turn.blocks.every(block => {
     if (!summaryObject(block) || !string(block.id) || !block.id || ids.has(block.id)
       || !Number.isSafeInteger(block.revision) || Number(block.revision) < 1 || Object.keys(block).length !== 4) return false;
     ids.add(block.id);
     if (block.type === "markdown") return string(block.text);
     if (block.type !== "genui" || turn.role !== "assistant" || !string(block.toolCallId) || !block.toolCallId
-      || calls.has(block.toolCallId) || !Array.isArray(turn.activity)) return false;
-    calls.add(block.toolCallId);
-    const matches = turn.activity.filter(item => item.id === block.toolCallId);
-    return matches.length === 1 && ["completed", "failed"].includes(matches[0].state) && isResearchMarketCard(matches[0].marketCard);
+      || !Array.isArray(turn.activity)) return false;
+    if (!tools) {
+      tools = new Map();
+      for (const item of turn.activity) tools.set(item.id, tools.has(item.id) ? undefined : item);
+    }
+    const item = tools.get(block.toolCallId);
+    tools.delete(block.toolCallId);
+    return !!item && (item.state === "completed" || item.state === "failed") && isResearchMarketCard(item.marketCard);
   });
 }
 

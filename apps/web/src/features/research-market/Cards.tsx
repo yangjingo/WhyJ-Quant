@@ -27,7 +27,7 @@ type Observation = Pick<ResearchBar, "date" | "close" | "volume"> & {
 };
 type CardContext = {
   observations?: readonly Observation[];
-  card?: ResearchMarketCard; tool?: ToolActivity; chart: ChartView; changeChart(view: ChartView): void;
+  card?: ResearchMarketCard; chart: ChartView; changeChart(view: ChartView): void;
   groups?: Record<string, MarketQuote[]>;
   dailyGroup?: DailyIndicatorGroup; openDailyGroup?(group: DailyIndicatorGroup): void;
 };
@@ -39,37 +39,6 @@ function SourceCaption({ card }: { card: Extract<ResearchMarketCard, { rows: unk
   const origin = originLabels.get(card.origin);
   return <p className="research-market-source">{t("日线")} · {card.source} · {t(adjustments.get(card.adjustment) ?? "复权口径未知")}
     {origin ? ` · ${t(origin)}` : ""}</p>;
-}
-
-function ToolOutcome() {
-  const { tool } = useContext(Context);
-  const t = useText();
-  if (!tool) return null;
-  const market = tool.state === "completed" && isResearchMarketCard(tool.marketCard) ? tool.marketCard : undefined;
-  let content: ReactNode;
-  if (market && "rows" in market) {
-    const last = market.rows.at(-1);
-    content = <dl className="tool-outcome-fields">
-      <div><dt>{t("标的")}</dt><dd>{market.symbol}</dd></div>
-      {last && <div><dt>{t("收盘价")}</dt><dd>{displayNumber(last.close)}</dd></div>}
-      {market.kind === "history" && <div><dt>{t("交易日数")}</dt><dd>{market.rows.length}</dd></div>}
-      {last && <div><dt>{t("数据日期")}</dt><dd><time dateTime={last.date}>{last.date}</time></dd></div>}
-      <div><dt>{t("来源")}</dt><dd>{market.source}{market.origin === "stale-cache" && ` · ${t("旧缓存")}`}</dd></div>
-    </dl>;
-  } else if (market?.kind === "news" && market.status === "available") {
-    content = <p>{market.symbol} · {t("{0} 条", [market.articles.length])}</p>;
-  } else if (market?.kind === "unavailable" || market?.kind === "news") {
-    content = <p>{t(market.kind === "news" && market.status === "empty" ? "这个区间暂无标的新闻。" : "当前数据不可用，可查看工具执行详情。")}</p>;
-  } else {
-    const line = tool.result?.text.trimStart().split(/\r?\n/, 1)[0]?.trimEnd() ?? "";
-    const characters = Array.from(line);
-    const excerpt = characters.length > 200 ? characters.slice(0, 200).join("") + "…" : line;
-    content = excerpt ? <p>{excerpt}</p> : <p>{t("没有可显示的结果。")}</p>;
-  }
-  return <section className="tool-outcome" aria-label={t("工具结果")}>
-    {!market && !!tool.result?.text.trim() && <small>{t("输出节选")}</small>}
-    {content}
-  </section>;
 }
 
 function PriceSummary() {
@@ -168,14 +137,6 @@ const registry = {
     const { card, dailyGroup, openDailyGroup } = useContext(Context);
     return card?.kind === "tsp-daily" ? <DailyIndicators card={card} selectedGroup={dailyGroup} openGroup={openDailyGroup} /> : null;
   },
-  ToolOutcome,
-  PriceDetail: function PriceDetail({ element }: ComponentRenderProps<{ display: PriceDisplay }>) {
-    const { display } = element.props;
-    const { card } = useContext(Context);
-    if (!card || !("rows" in card)) return null;
-    return display === "table" ? <PriceTable rows={card.rows} />
-      : <div className="research-expanded-plots"><PricePlots rows={card.rows} mode={display} /></div>;
-  },
   Notice: function Notice() {
     const t = useText();
     return <p role="status" className="supporting">{t("当前数据不可用，可查看工具执行详情。")}</p>;
@@ -212,19 +173,14 @@ function RenderSpec({ spec, ...context }: { spec: Spec } & Partial<CardContext>)
   </JSONUIProvider>;
 }
 
-type ToolComponent = Exclude<keyof typeof registry, "Stack" | "QuoteGroup" | "PriceDetail">;
-function toolSpec(...[type, props]: [ToolComponent] | ["PriceDetail", { display: PriceDisplay }]): Spec {
-  return { root: "content", elements: { content: { type, props: { dataRef: "tool-result", ...props } } } };
+function toolSpec(type: Exclude<keyof typeof registry, "Stack" | "QuoteGroup">): Spec {
+  return { root: "content", elements: { content: { type, props: {} } } };
 }
 const cardSpecs = {
   quote: toolSpec("PriceSummary"), history: toolSpec("PriceHistory"), news: toolSpec("Headlines"),
   unavailable: toolSpec("Notice"), "tsp-daily": toolSpec("TspDailyIndicators"),
 };
-const toolOutcomeSpec = toolSpec("ToolOutcome");
 const observationSpec = toolSpec("ObservationTable");
-export function ToolOutcomeCard({ item }: { item: ToolActivity }) {
-  return <RenderSpec spec={toolOutcomeSpec} tool={item} />;
-}
 
 export const ResearchObservations = memo(function ResearchObservations({ activity }: { activity: readonly ToolActivity[] }) {
   const rows = new Map<string, Observation>();
@@ -281,7 +237,8 @@ export function ExpandedPriceView({ card, view = defaultChartView, onClose }: {
           <button key={value} type="button" aria-pressed={display === value} onClick={() => setDisplay(value)}>{t(label)}</button>)}
       </div>
     </div>}
-    <RenderSpec spec={toolSpec("PriceDetail", { display })} card={{ ...card, rows }} chart={view} />
+    {display === "table" ? <PriceTable rows={rows} />
+      : <div className="research-expanded-plots"><PricePlots rows={rows} mode={display} /></div>}
   </section>;
 }
 

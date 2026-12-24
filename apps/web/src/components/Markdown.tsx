@@ -4,17 +4,6 @@ import remarkGfm from "remark-gfm";
 import { Fragment, memo, useLayoutEffect, useRef } from "react";
 import type { Root } from "mdast";
 
-const terminalRule = /^[ \t]*[─━═]{8,}[ \t]*$/;
-
-/** Decorate explicit terminal separators only; retain every original character. */
-function legacyContent(text: string) {
-  return text.split(/(\r?\n(?:[ \t]*\r?\n)+)/).map((block, index) => {
-    if (/^\r?\n(?:[ \t]*\r?\n)+$/.test(block)) return <span className="legacy-gap" key={index}>{block}</span>;
-    const lines = block.split(/(?<=\n)/);
-    return lines.map((line, row) => <span key={`${index}:${row}`} className={terminalRule.test(line.trimEnd()) ? "legacy-rule" : terminalRule.test((lines[row + 1] ?? "").trimEnd()) ? "legacy-heading" : undefined}>{line}</span>);
-  });
-}
-
 /** Model prose cannot enable HTML or automatically load external images. */
 const MarkdownPart = memo(function MarkdownPart({ text, inspect }: { text: string; inspect?: (tree: Root) => void }) {
   const t = useText();
@@ -45,11 +34,10 @@ function StreamingMarkdown({ text }: { text: string }) {
 }
 
 export const ResearchMarkdown = memo(function ResearchMarkdown({ text, streaming }: { text: string; streaming?: boolean }) {
-  // Older terminal replies contain whitespace-aligned rows, not Markdown tables.
-  // Keep their original bytes visible without interpreting HTML or guessing columns.
+  // Preserve literal terminal rows without interpreting fenced examples.
   const terminalLayout = /^[ \t]*[─━═]{8,}[ \t]*$/m.test(text);
   const fencedMarkdown = /^[ \t]*(?:`{3,}|~{3,})/m.test(text);
-  if (terminalLayout && !fencedMarkdown) return <pre className="legacy-answer">{legacyContent(text)}</pre>;
+  if (terminalLayout && !fencedMarkdown) return <pre className="terminal-answer">{text}</pre>;
   // References, footnotes, raw HTML and BOM handling can affect other blocks.
   return streaming && !fencedMarkdown && !/[<\[\uFEFF]/.test(text) && /\r?\n\r?\n/.test(text)
     ? <StreamingMarkdown text={text} /> : <MarkdownPart text={text} />;

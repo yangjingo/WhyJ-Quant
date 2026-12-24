@@ -46,6 +46,7 @@ function describe(dir) {
 const probes = {
   "Research.tsx": [['key={turn.id}', 'key={(turn.state === "settled" && turn.id !== "u30" && window.calls.history++, turn.id)}']],
   "ToolHistory.tsx": [['key={item.id}', 'key={(window.calls.tools++, item.id)}']],
+  "Thinking.tsx": [["const preview = thinkingSummary(", "window.calls.thinking++; const preview = thinkingSummary("]],
   "Markdown.tsx": [["const terminalLayout =", "window.calls.markdown++; const terminalLayout ="]],
   "Cards.tsx": [
     ["return <JSONUIProvider", "window.calls.specs++; return <JSONUIProvider"],
@@ -64,7 +65,7 @@ async function bundle(dir, trace) {
   const rows = readFileSync(join(dir, "apps/web/src/components/Research.tsx"), "utf8").includes("function TurnRow(");
   const counters = { ...probes };
   if (rows) counters["Research.tsx"] = [
-    ["const text = turnText(turn);", 'if (turn.state === "settled" && turn.id !== "u30") window.calls.history++; const text = turnText(turn);'],
+    ["const elapsed = assistant &&", 'if (turn.state === "settled" && turn.id !== "u30") window.calls.history++; const elapsed = assistant &&'],
     ['if (block.type === "markdown") return', 'if (block.id !== "m0") window.calls.unchanged++; if (block.type === "markdown") return'],
   ];
   if (readFileSync(join(dir, "apps/web/src/components/ToolHistory.tsx"), "utf8").includes("return <li className=")) {
@@ -72,6 +73,8 @@ async function bundle(dir, trace) {
     counters["Cards.tsx"] = probes["Cards.tsx"].map(pair => pair[0].startsWith("return <tr")
       ? ["rows.map(row => <tr key={row.id}", "rows.map(row => <tr key={(window.calls.observations++, row.id)}"] : pair);
   }
+  const historyGuard = rows ? "if (!items?.length)" : "if (!items.length)";
+  counters["ToolHistory.tsx"] = [...counters["ToolHistory.tsx"], [historyGuard, "window.calls.toolLists++; " + historyGuard]];
   const pending = new Set(Object.keys(counters));
   const web = join(dir, "apps/web");
   const result = await build({ root: web, logLevel: "error", build: { write: false }, plugins: [{
@@ -149,7 +152,7 @@ function mount({ plain, sections = 1, charts = 0, bars, tools = 0, indicators = 
     preferences: async () => ({ model: "test", portfolio: "", source: "none" }), market: async () => market,
     session: async () => structuredClone(snapshot), subscribe(listener) { window.bench.publish = listener; return () => {}; } };
   window.bench.snapshot = snapshot;
-  window.calls = { history: 0, unchanged: 0, tools: 0, markdown: 0, specs: 0, observations: 0, formats: 0, indicatorFormats: 0, inits: 0, updates: 0 };
+  window.calls = { history: 0, unchanged: 0, thinking: 0, toolLists: 0, tools: 0, markdown: 0, specs: 0, observations: 0, formats: 0, indicatorFormats: 0, inits: 0, updates: 0 };
   localStorage.setItem("whyj:client-settings:1", '{"language":"zh-CN"}');
   mountWorkbench(document.querySelector("#root"), client);
 }
@@ -238,7 +241,7 @@ function acceptance({ builds, backlog }) {
     checks[name + "Stable"] = Object.entries(calls).every(([key, value]) => key === "markdown" ? value === 5 : value === 0);
   }
   checks.cap = builds.candidate.results.h720.p95 <= 50;
-  checks.backlog = backlog.pending === 0 && backlog.finalMs <= 100 && backlog.arrivals.length === 200;
+  checks.backlog = backlog.missed.length === 0 && backlog.pending === 0 && backlog.finalMs <= 100 && backlog.arrivals.length === 200;
   return checks;
 }
 

@@ -36,6 +36,9 @@ export async function captureTspDaily(browser, origin, output) {
     await cards.nth(5).waitFor();
     assert.equal(await page.locator("#send").getAttribute("type"), "button", "Cards must render during the reply");
     assert.deepEqual(await cards.evaluateAll(items => items.map(item => item.dataset.indicatorGroup)), Object.keys(groups));
+    assert.deepEqual(await cards.evaluateAll(items => items.map(card => card.querySelectorAll("table [data-indicator]").length)), Object.values(groups));
+    assert.equal(await cards.locator(".tsp-indicator-note").count(), 0);
+    assert.match(await cards.nth(4).innerText(), /成交量单位/);
     const boxes = await checkSize(cards);
     assert.ok(boxes[0].x < boxes[1].x);
     await page.locator(".tsp-daily-cards").last().screenshot({ path: join(output, "tsp-daily-session-wide.png"), scale: "css" });

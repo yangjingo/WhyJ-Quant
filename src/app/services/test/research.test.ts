@@ -304,11 +304,16 @@ test("retains both confirmed comparison instruments and names after a code-only 
   } });
   const identity = await service.client.identity();
   const summary = async () => (await service!.client.workspaces()).find(item => item.sessionId === identity.sessionId);
+  const snapshots: SessionSnapshot[] = [];
+  service.client.subscribe(event => { if (event.type === "snapshot") snapshots.push(event.snapshot); });
   const expected = rows.map(row => ({ ...row, kind: "security" as const }));
   scriptedCalls = [() => [{ name: "search_symbols", args: { keyword: "贵州茅台和平安银行" } }]];
   await service.client.submit(await requestFor(service.client, identity, "比较贵州茅台和平安银行"));
   expect((await terminal(service.client, identity.sessionId)).state).toBe("settled");
   expect((await summary())?.instruments).toEqual(expected);
+  expect(snapshots.every((frame, i) => !i || frame.revision! > snapshots[i - 1]!.revision!)).toBe(true);
+  expect(snapshots.at(-1)?.summary).toEqual(await summary());
+  expect((await service.client.session(identity.sessionId)).summary).toEqual(await summary());
   scriptedCalls = [() => [{ name: "fetch_bars", args: { symbol: "600519.SH" } }]];
   await service.client.submit(await requestFor(service.client, identity, "再看看贵州茅台的行情"));
   const followUp = await terminal(service.client, identity.sessionId);
@@ -449,13 +454,42 @@ test("terminal queue reference work cannot retarget a later run after its origin
     await client.cancel({ ...identity, runId: second.runId });
   } finally { release(); releasePreparation?.(); await queued?.catch(() => {}); spy.mockRestore(); }
 });
+test("renaming during a run publishes the new summary only after the write commits", async () => {
+  mode = "preparing";
+  let entered!: () => void, release!: () => void;
+  const started = new Promise<void>(resolve => { entered = resolve; }), gate = new Promise<void>(resolve => { release = resolve; });
+  const store = createWorkbenchSessionStore();
+  service = createWorkbenchService({ cwd: root, store: { ...store, async save(record, revision) {
+    if (record.manualTitle) { entered(); await gate; }
+    return store.save(record, revision);
+  } } });
+  const client = service.client, identity = await client.identity();
+  await client.submit(await requestFor(client, identity, "Before rename"));
+  await preparing(client, identity.sessionId);
+  const before = await client.session(identity.sessionId), title = "During run";
+  const rename = client.renameSession({ workspaceId: identity.workspaceId, sessionId: identity.sessionId, title, expectedRevision: before.revision! });
+  try {
+    await started;
+    expect((await client.session(identity.sessionId)).summary).toEqual(before.summary);
+    expect((await client.workspaces())[0]).toEqual(before.summary!);
+  } finally { release(); releasePreparation!(); }
+  await rename;
+  const finished = await terminal(client, identity.sessionId);
+  expect(finished.summary?.name).toBe(title);
+  expect(store.load(identity.workspaceId, identity.sessionId).record.name).toBe(title);
+});
+
 test("public automatic and explicit titles redact configured credentials before truncation", async () => {
   const long = KEY + "-long-credential-suffix-123456";
   const settings = readSettings(); settings.providers!.custom!.apiKey = long; saveSettings(settings);
   const { client, identity, submit } = await setup(); await submit(long + " title"); await terminal(client, identity.sessionId);
   expect(JSON.stringify(await client.workspaces())).not.toContain(long.slice(0, 32));
   expect((await client.workspaces())[0]!.name).toContain("[REDACTED]");
+  const snapshots: SessionSnapshot[] = [];
+  client.subscribe(event => { if (event.type === "snapshot") snapshots.push(event.snapshot); });
   await client.renameSession({ workspaceId: identity.workspaceId, sessionId: identity.sessionId, title: long + " renamed", expectedRevision: (await client.session(identity.sessionId)).revision! });
+  expect(snapshots).toHaveLength(1);
+  expect(snapshots[0]).toEqual(await client.session(identity.sessionId));
   expect(JSON.stringify(await client.workspaces())).not.toContain(long);
   expect(JSON.stringify(createWorkbenchSessionStore().load(identity.workspaceId, identity.sessionId).record)).not.toContain(long);
 });
@@ -2155,16 +2189,24 @@ test("shared AppRuntime opens the restored report from its Host cwd and refreshe
   service = createWorkbenchService({ cwd: root, dependencies: () => createDefaultSessionDependencies({ cwd: root }) });
   host = startWorkbenchServer({ service, port: 0, assetsRoot: join(root, "assets") });
   const connection = { ...await host.ready, started: false }, messages: UIMessage[][] = [], directories: Array<string | null> = [], opened: string[] = [];
-  const runtime = new AppRuntime({ onMessages: value => messages.push(value), onActivity() {}, onArtifactCwd: value => directories.push(value) },
+  let observed = -1;
+  const waitForView = async (sessionId: string) => {
+    const saved = await terminal(service!.client, sessionId);
+    for (let n = 0; n < 100 && observed < saved.revision!; n++) await Bun.sleep(10);
+    expect(observed).toBe(saved.revision!);
+    return saved;
+  };
+  const runtime = new AppRuntime({ onMessages: value => messages.push(value), onActivity() {}, onArtifactCwd: value => directories.push(value),
+    onRecoverySnapshot: value => { observed = value.revision!; } },
     async () => [], async () => [], { host: connection }, undefined, undefined, 1000, 0, {}, undefined, path => opened.push(path));
   try {
     phase("app-restore-bootstrap"); await runtime.bootstrap();
     expect(directories.at(-1)).toBe(root);
     phase("app-restore-submit-first"); await runtime.submit("分析 SPY 风险，恢复之前的研究");
     phase("app-restore-wait-first");
-    const id = (await service.client.identity()).sessionId, first = await terminal(service.client, id), report = first.output.artifacts[0]!;
+    const id = (await service.client.identity()).sessionId, first = await waitForView(id), report = first.output.artifacts[0]!;
     phase("app-restore-submit-later"); await runtime.submit("这次后续讨论不属于报告");
-    phase("app-restore-wait-later"); await terminal(service.client, id);
+    phase("app-restore-wait-later"); await waitForView(id);
     const calls = requests.length;
     phase("app-restore-open-report"); await runtime.restoreArtifact(`${report.id}@${report.sha256}`);
     expect(opened).toHaveLength(1); expect(readFileSync(opened[0]!, "utf8")).toBe(loadArtifactSnapshot(`${report.id}@${report.sha256}`)!.html);
@@ -2205,7 +2247,8 @@ test("terminal report restoration rejects a running owner and altered provenance
   try {
     phase("reject-restore-check-provenance"); const rejected = await service.terminal.restoreReport({ ...request, requestId: "altered-report" });
     expect(rejected.result.success).toBe(false); expect(rejected.filePath).toBeUndefined();
-    expect(await client.session(identity.sessionId)).toEqual({ ...targetBefore, revision: targetBefore.revision! + 2 });
+    const revision = targetBefore.revision! + 2;
+    expect(await client.session(identity.sessionId)).toEqual({ ...targetBefore, revision, summary: { ...targetBefore.summary!, revision } });
     expect(await client.session(source.sessionId)).toEqual(beforeSource);
     expect(loadArtifactSnapshot(reportId)).toEqual(fixed);
     expect(requests).toHaveLength(calls);
@@ -3144,7 +3187,9 @@ test("readers see saved artifacts only after the checkpoint commit", async () =>
     release(); const artifact = await saving;
     const current = await client.session(identity.sessionId);
     expect(current.output.artifacts).toEqual([artifact]);
-    expect(store.load(identity.workspaceId, identity.sessionId).record.snapshot).toEqual(current);
+    const { summary, ...checkpoint } = current;
+    expect(summary).toEqual((await client.workspaces())[0]);
+    expect(store.load(identity.workspaceId, identity.sessionId).record.snapshot).toEqual(checkpoint);
   } finally { release(); await saving.catch(() => {}); }
 });
 

@@ -10,8 +10,6 @@ export class ReplyBlocks {
   private closed = 0;
   hasText = false;
 
-  get text() { return this.slots.map(slot => "text" in slot ? slot.text : "").join(""); }
-
   update(content: readonly { type: string; text?: string; id?: string }[], done: boolean) {
     this.slots.length = this.closed;
     let text = "";
@@ -37,10 +35,11 @@ export class ReplyBlocks {
 export function projectBlocks(slots: readonly Slot[], old: Turn, activity: readonly ToolActivity[], secrets: readonly string[], revision: number, streaming = false) {
   const previous = new Map(old.blocks.map(block => [block.id, block]));
   const blocks: ContentBlock[] = [];
-  const raw = slots.map(slot => "text" in slot ? slot.text : "").join("");
-  const visible = redactModelText(raw, secrets, streaming);
+  const raw = secrets.length ? slots.map(slot => "text" in slot ? slot.text : "").join("") : "";
+  const visible = raw && redactModelText(raw, secrets, streaming);
   let offset = 0, written = 0;
-  const tools = new Map(activity.map(item => [item.id, item.marketCard]));
+  const cards = (items?: readonly ToolActivity[]) => new Map(items?.map(item => [item.id, item.marketCard]));
+  const tools = cards(activity), priorCards = old.activity === activity ? undefined : cards(old.activity);
   for (const slot of slots) {
     const { id } = slot, prior = previous.get(id);
     if ("toolCallId" in slot) {
@@ -48,7 +47,7 @@ export function projectBlocks(slots: readonly Slot[], old: Turn, activity: reado
       if (!card) continue;
       tools.delete(toolCallId);
       const unchanged = prior?.type === "genui" && prior.toolCallId === toolCallId &&
-        (old.activity === activity || isDeepStrictEqual(old.activity?.find(item => item.id === toolCallId)?.marketCard, card));
+        (!priorCards || isDeepStrictEqual(priorCards.get(toolCallId), card));
       blocks.push(unchanged ? prior : { id, type: "genui", toolCallId, revision });
     } else {
       let text = slot.text;
