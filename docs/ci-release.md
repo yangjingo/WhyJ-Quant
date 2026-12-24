@@ -304,13 +304,36 @@ gh api repos/yangjingo/WhyJ-Quant/pulls/1035/reviews --jq '.[] | {bot: .user.log
 
 ## Optional Kimi Pull Request Review
 
-[Kimi PR review](../.github/workflows/kimi-pr-review.yml) reviews ready, same-repository PRs targeting `main` on open, re-open, draft-to-ready, and new pushes. It submits an advisory `COMMENT` review containing inline findings when it has a valid line to comment on. See [Main Branch Protection](#main-branch-protection) for the required checks.
+[CI-07](https://github.com/yangjingo/WhyJ-Quant/issues/1097) runs [Kimi PR review](../.github/workflows/kimi-pr-review.yml) independently of the required gates. Automatic reviews cover ready, same-repository PRs targeting `main` on opening, reopening, ready-for-review and push. The read job checks out trusted base code. A PR introducing the entry point cannot use it until it reaches the base. Treat a bootstrap skip as missing coverage and replay after integration.
 
-Set the repository Actions secrets `KIMI_REVIEW_BASE_URL` to the gateway's HTTPS API base including `/v1` where applicable and `KIMI_REVIEW_API_KEY` to the gateway key. The trusted reviewer uses `dashscope/kimi-k3.1-pro` and checks that the gateway returns `kimi-k3.1-pro` with a complete review. Each run sends at most one request, with a 48 KiB UTF-8 diff budget, a 60-second deadline, and a 768-token requested output limit. Diffs within budget are sent in full. For larger diffs, source changes take priority over generated site output and common assets. The reviewer keeps complete file patches where possible and includes complete leading hunks for a source patch that exceeds the remaining budget. The review reports full, partial, and omitted file counts and up to eight incomplete or omitted diff headers. If no complete patch or eligible hunk fits, the Actions summary records a skipped review.
+### Configure models
 
-The model step loads the code review rules in the base revision's `AGENTS.md` and the inspection and findings sections of `review-skill`. The summary records the rules revision. The PR title, bounded description, and selected patches are untrusted inputs. Missing evidence can be reported as a verification gap. The model step receives no PR write token. The separate publishing job attaches its review to the exact head and checks both base and head before posting. It skips closed revisions and heads that already have an inline Kimi review. Kimi reports at most one confirmed P0, P1, or P2 finding per run. A path and new-side line must match an added line in the exact diff sent to the model. Matching findings become GitHub inline threads in **Files changed**. Coverage, unanchored findings, and skipped or no-finding outcomes stay in the Actions run. Required merge checks are independent of advisory coverage.
+1. Set `KIMI_REVIEW_BASE_URL` to the trusted HTTPS API root including `/v1` where applicable. Store the key in `KIMI_REVIEW_API_KEY`. Keep both in Actions secrets.
+2. On trusted `main`, dispatch **Kimi PR review** with **discover** checked. This calls `GET /models` only. The summary lists validated IDs and reported context and output sizes. Unknown capacity stays unknown. A listing alone does not establish that reasoning or generation works.
+3. The default route is `dashscope/kimi-k3.1-pro` with the approved short alias `kimi-k3.1-pro`. To change models, set the repository variable `KIMI_REVIEW_MODELS` to a JSON array of approved profiles. For example, replace the second entry below with an actual supported route before use.
 
-To verify the connection from GitHub, open **Actions → Kimi PR review → Run workflow**, select `main` and enter a PR number. The run summary shows the route, returned model, reviewed SHA, and advisory text. Manual runs support historical PRs targeting `main` and only write the run summary. To stop calls, disable the workflow. To rotate credentials, update the dedicated secret.
+```json
+[
+  {"id":"dashscope/kimi-k3.1-pro","aliases":["kimi-k3.1-pro"],"thinking":"enabled"},
+  {"id":"example/verified-model","thinking":"reasoning_effort","context":1000000}
+]
+```
+
+Automatic runs use the first profile. A manual **model** must match an approved ID. The route or an explicit alias must appear in the catalog. Use `enabled` for `thinking.type=enabled`, `enable_thinking` for a boolean switch, or `reasoning_effort` for high effort. Choose the mode documented by the gateway. The reviewer rejects missing, unapproved or changing response IDs. Confirm unexpected IDs against the gateway before adding aliases. Never approve a replacement solely because a request failed.
+
+### Context, output and publication
+
+The reviewer sends one streamed review request with thinking enabled. It omits client generation limits, stop strings, word limits and finding quotas. The upstream default, model output capacity and shared context window still apply. A 1M context declaration does not guarantee 1M generated tokens. A missing stop reason, truncation, malformed JSON or unsupported priority fails the review. Raw reasoning is discarded. The discovery and generation deadlines are 20 seconds and 12 minutes respectively.
+
+The smaller of advertised and configured context controls input selection. With neither value available the planner assumes 131072 tokens. It conservatively budgets one UTF-8 byte per token and reserves a quarter plus space for instructions and message overhead. Source patches take precedence over generated assets. If necessary, the reviewer retains only complete eligible hunks and reports partial or skipped coverage. Extra context uses regular source blobs at the captured head and base, tests, direct relative imports and caller candidates identified by the trusted checkout. This is a heuristic. Review omission counts and tree truncation before interpreting a clean result. Source and PR text are untrusted data. No PR build, dependency installation or code execution is needed. Only use a gateway approved for the repository source.
+
+Each confirmed P0, P1 or P2 finding has a title, trigger, impact, evidence and proposed fix. Only exact added lines from the supplied diff qualify for inline comments. Gaps and unanchored findings stay in the summary. Formatted comments move between jobs as a three-day artifact. A large summary moves to that artifact as well. The separate publisher uses `COMMENT` reviews on the original head, rechecks both revisions before each batch and skips previously published batches. Delivery chunks preserve long findings.
+
+### Replay and acceptance
+
+Dispatch on `main` with **discover** off, a PR number and optionally a complete **revision** SHA from that PR. Manual runs never publish. Use the [pinned cases](#compare-findings-on-pinned-revisions) above and [#1081](https://github.com/yangjingo/WhyJ-Quant/pull/1081) for the Markdown guard. Inspect the same-commit Codex links. Record the base, head, rules, model, coverage, time, reported token usage and cost if supplied. Treat missing receipts, unmatched revisions, insufficient coverage or missing labels as unscored. Independently verify each trigger on the defective and clean revisions before counting hits, misses and false positives. Do not infer accuracy from comment counts. Verify real inline publication on an eligible open PR and rerun to check deduplication.
+
+Check the failing stage before changing secrets. HTTP 401/403 indicates an access problem, 429 indicates rate limiting, and model identity failures require routing checks. Network, deadline, stream and structured response errors are separate. To roll back, restore the trusted profile or disable only this advisory workflow.
 
 ## Optional Live Provider Evaluation
 

@@ -6,15 +6,24 @@ on:
     types: [opened, reopened, ready_for_review, synchronize]
   workflow_dispatch:
     inputs:
+      discover:
+        description: Only list gateway models and advertised capacities
+        type: boolean
+        default: false
       pr_number:
-        description: PR number to review in the run summary
-        required: true
+        description: PR number for a summary-only review
         type: number
+      model:
+        description: Approved model ID (blank uses the first profile)
+        type: string
+      revision:
+        description: Optional full SHA of a commit in this PR for comparison
+        type: string
 
 permissions: {}
 
 concurrency:
-  group: kimi-review-${{ github.event_name }}-${{ github.event.pull_request.number || inputs.pr_number }}
+  group: kimi-review-${{ github.event_name }}-${{ github.event.pull_request.number || inputs.pr_number }}-${{ inputs.revision }}
   cancel-in-progress: true
 
 jobs:
@@ -25,93 +34,101 @@ jobs:
        github.event.pull_request.head.repo.full_name == github.repository &&
        github.actor != 'dependabot[bot]')
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 20
     permissions:
       contents: read
       pull-requests: read
+      issues: read
     outputs:
       head: ${{ steps.review.outputs.head }}
       base: ${{ steps.review.outputs.base }}
-      comments: ${{ steps.review.outputs.comments }}
     steps:
       - uses: actions/checkout@v6
         with:
-          # Use the base script. The PR contributes only inert diff text.
           ref: ${{ github.event.pull_request.base.sha || github.sha }}
           persist-credentials: false
       - name: Review the requested revision
-        if: hashFiles('.github/scripts/kimi-pr-review.mjs') != ''
         id: review
         uses: actions/github-script@v8
         env:
           KIMI_REVIEW_BASE_URL: ${{ secrets.KIMI_REVIEW_BASE_URL }}
           KIMI_REVIEW_API_KEY: ${{ secrets.KIMI_REVIEW_API_KEY }}
+          KIMI_REVIEW_MODELS: ${{ vars.KIMI_REVIEW_MODELS }}
           MANUAL_PR_NUMBER: ${{ inputs.pr_number }}
+          DISCOVER: ${{ inputs.discover }}
+          MODEL_ID: ${{ inputs.model }}
+          REPLAY_SHA: ${{ inputs.revision }}
         with:
           script: |
-            const { eligiblePullRequest, reviewBody, reviewComments = () => [], reviewDiff } = await import(
-              process.env.GITHUB_WORKSPACE + '/.github/scripts/kimi-pr-review.mjs'
-            );
-            const event = context.payload.pull_request;
-            const number = event?.number ?? Number(process.env.MANUAL_PR_NUMBER);
-            if (!Number.isSafeInteger(number) || number < 1) throw new Error('Use a valid PR number.');
-            const params = { ...context.repo, pull_number: number };
-            const { data: pr } = await github.rest.pulls.get(params);
-            const baseRepo = context.repo.owner + '/' + context.repo.repo;
-            if (!eligiblePullRequest(pr, { baseRepo, head: event?.head.sha, automatic: Boolean(event) })) {
-              core.notice('PR is out of scope or its head has changed.');
+            const fs = require('node:fs');
+            const entry = process.env.GITHUB_WORKSPACE + '/.github/scripts/review-run.mjs';
+            if (!fs.existsSync(entry)) {
+              core.warning('The trusted base predates CI-07. This run cannot validate the new reviewer.');
+              await core.summary.addRaw('Coverage: skipped. Replay from trusted main after integration.').write();
               return;
             }
-            const { data: diff } = await github.rest.pulls.get({ ...params, mediaType: { format: 'diff' } });
-            const { data: current } = await github.rest.pulls.get(params);
-            if (current.head.sha !== pr.head.sha || current.base.sha !== pr.base.sha) {
-              core.notice('PR head or base changed while fetching the diff.');
-              return;
+            const { runReview } = await import(entry);
+            const result = await runReview(github, context, process.env);
+            const large = Buffer.byteLength(result.summary) > 950000;
+            await core.summary.addRaw(large ? 'Full review in the review evidence artifact.' : result.summary).write();
+            if (large || result.comments?.length) {
+              const dir = process.env.RUNNER_TEMP + '/review-evidence';
+              fs.mkdirSync(dir, { recursive: true });
+              if (large) fs.writeFileSync(dir + '/summary.md', result.summary);
+              if (result.comments?.length) {
+                fs.writeFileSync(dir + '/comments.json', JSON.stringify(result.comments));
+                core.setOutput('head', result.head);
+                core.setOutput('base', result.base);
+              }
+              core.setOutput('artifact', 'true');
             }
-            const credentials = { baseUrl: process.env.KIMI_REVIEW_BASE_URL, apiKey: process.env.KIMI_REVIEW_API_KEY };
-            const result = await reviewDiff(diff, { ...credentials, title: pr.title ?? '', description: pr.body ?? '' });
-            const body = reviewBody(result, pr.head.sha, credentials, event?.base?.sha || context.sha);
-            await core.summary.addRaw(body).write();
-            if (result.coverage?.kind === 'skipped') {
-              core.notice(result.coverage.reason);
-              return;
-            }
-            if (!event) return;
-            const comments = reviewComments(result, credentials);
-            if (!comments.length) return;
-            core.setOutput('head', pr.head.sha);
-            core.setOutput('base', pr.base.sha);
-            core.setOutput('comments', JSON.stringify(comments));
+      - uses: actions/upload-artifact@v4
+        if: steps.review.outputs.artifact == 'true'
+        with:
+          name: review-evidence-${{ github.run_id }}
+          path: ${{ runner.temp }}/review-evidence
+          retention-days: 3
+          overwrite: true
+          if-no-files-found: error
 
   publish:
-    if: github.event_name == 'pull_request' && needs.review.outputs.comments != ''
+    if: github.event_name == 'pull_request' && needs.review.outputs.head != ''
     needs: review
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 5
     permissions:
       pull-requests: write
     steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: review-evidence-${{ github.run_id }}
+          path: ${{ runner.temp }}/review-evidence
       - name: Publish inline findings
         uses: actions/github-script@v8
         env:
           REVIEW_HEAD: ${{ needs.review.outputs.head }}
           REVIEW_BASE: ${{ needs.review.outputs.base }}
-          REVIEW_COMMENTS: ${{ needs.review.outputs.comments }}
         with:
           script: |
-            const { REVIEW_HEAD: head, REVIEW_BASE: base, REVIEW_COMMENTS: rawComments } = process.env;
-            const comments = JSON.parse(rawComments);
+            const { REVIEW_HEAD: head, REVIEW_BASE: base, RUNNER_TEMP: temp } = process.env;
+            const comments = JSON.parse(require('node:fs').readFileSync(temp + '/review-evidence/comments.json', 'utf8'));
             if (!comments.length) return;
             const params = { ...context.repo, pull_number: context.payload.pull_request.number };
-            const { data: pr } = await github.rest.pulls.get(params);
-            if (pr.state !== 'open' || pr.draft || pr.base.ref !== 'main' || pr.base.sha !== base || pr.head.sha !== head) {
-              core.notice('PR is closed, out of scope, or its revision has changed.');
-              return;
-            }
-            const marker = '<!-- kimi-pr-review-inline:' + head + ' -->';
+            const sent = new Set();
             for await (const { data } of github.paginate.iterator(github.rest.pulls.listReviews, params)) {
-              if (data.some(review => review.user?.login === 'github-actions[bot]' && review.body?.includes(marker))) return;
+              for (const review of data) if (review.user?.login === 'github-actions[bot]') sent.add(review.body?.trim());
             }
-            await github.rest.pulls.createReview({
-              ...params, commit_id: head, event: 'COMMENT', body: marker, comments
-            });
+            const original = '<!-- kimi-pr-review-inline:' + head + ' -->';
+            if (sent.has(original)) return;
+            for (let i = 0; i < comments.length; i += 20) {
+              const marker = '<!-- ci07:' + base + ':' + head + ':' + i + ' -->';
+              if (sent.has(marker)) continue;
+              const { data: pr } = await github.rest.pulls.get(params);
+              if (pr.state !== 'open' || pr.draft || pr.base.ref !== 'main' || pr.base.sha !== base || pr.head.sha !== head) {
+                core.notice('PR is closed, out of scope, or its revision has changed.');
+                return;
+              }
+              await github.rest.pulls.createReview({
+                ...params, commit_id: head, event: 'COMMENT', body: marker, comments: comments.slice(i, i + 20)
+              });
+            }
