@@ -28,6 +28,7 @@ import { activeResearchSelection, singlePortfolioToolDenial, withSinglePortfolio
 import { annualComparisonFixture } from "../../../research/test/annual-fixture.ts";
 import { accountHistoryFixture } from "../../../performance/test/fixture.ts";
 import { createFixtureLifetime } from "./fixture-lifetime.ts";
+import { createFixtureTiming } from "./fixture-timing.ts";
 
 function structuredTask(): ResearchTaskSpec {
   return { id: "service-task", request: "按固定窗口研究 AAPL，禁止交易", goal: "核验固定研究任务",
@@ -40,10 +41,10 @@ function structuredTask(): ResearchTaskSpec {
 const KEY = "fixture-workbench-secret-101";
 
 const fixtureLifetime = createFixtureLifetime();
-let fixtureName = "", fixturePhase = "body";
-const phase = (value: string) => { fixturePhase = value; };
+let fixtureName = "", timing: ReturnType<typeof createFixtureTiming>;
+const phase = (value: string) => timing.mark(value);
 const test = (name: string, body: () => unknown, timeout?: number) =>
-  bunTest(name, fixtureLifetime.track(async () => { fixtureName = name; fixturePhase = "body"; await body(); }), timeout);
+  bunTest(name, fixtureLifetime.track(async () => { fixtureName = name; phase("body"); await body(); }), timeout);
 let root: string, previous: string | undefined, proxy: string | undefined, previousSkills: string | undefined, previousLeaseRoot: string | undefined;
 let model: ReturnType<typeof Bun.serve>, host: ReturnType<typeof startWorkbenchServer> | undefined;
 let service: ReturnType<typeof createWorkbenchService> | undefined;
@@ -59,6 +60,7 @@ let reply: string | undefined, preface: string | undefined;
 let scriptedCalls: Array<(payload: Record<string, unknown>) => Array<{ name: string; args: unknown }>>;
 let answerText: string;
 beforeEach(() => {
+  timing = createFixtureTiming(); fixtureName = "";
   root = mkdtempSync(join(tmpdir(), "whyj-workbench-")); previous = process.env.OHQUANT_DIR; proxy = process.env.NO_PROXY;
   process.env.OHQUANT_DIR = root; process.env.NO_PROXY = "127.0.0.1,localhost";
   previousSkills = process.env.OHQUANT_SKILLS_DIR; process.env.OHQUANT_SKILLS_DIR = join(root, "skills");
@@ -66,7 +68,7 @@ beforeEach(() => {
   mode = "answer"; requests = []; toolSent = false; reached = undefined; releasePreparation = undefined; releaseThinking = undefined; streamCredential = KEY; gatedAnswer = undefined; scriptedCalls = []; reply = undefined; preface = undefined;
   answerText = `这是同一核心会话的回答，仅作假设计算。${KEY}`;
   model = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
-    const payload = await request.json() as Record<string, unknown>; requests.push(payload); reached?.();
+    const payload = await request.json() as Record<string, unknown>; requests.push(payload); timing.request(); reached?.();
     if (mode === "gated-answer") await gatedAnswer;
     if (mode === "pure-failure" && toolSent) return Response.json({ error: { message: "Controlled model refusal after a pure calculation error", type: "invalid_request_error" } }, { status: 400 });
     if (mode === "hold" || mode === "hold-thinking") return new Response(new ReadableStream({ start(controller) { controller.enqueue(new TextEncoder().encode(mode === "hold" ? ": waiting\n\n" : "data: " + JSON.stringify({id:"hold-thinking",object:"chat.completion.chunk",created:0,model:payload.model,choices:[{index:0,delta:{role:"assistant",reasoning_content:"PRIVATE_REASONING_NOT_FOR_UI"},finish_reason:null}]}) + "\n\n")); } }), { headers: { "Content-Type": "text/event-stream" } });
@@ -119,9 +121,14 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await historySeed?.catch(() => {}); historySeed = undefined;
-  await fixtureLifetime.drain(() => console.error("WHYJ_RESEARCH_PENDING " + JSON.stringify({
-    test: fixtureName, phase: fixturePhase, modelRequests: requests.length,
-  })));
+  let pending = false;
+  await fixtureLifetime.drain(() => {
+    pending = true;
+    console.error("WHYJ_RESEARCH_PENDING " + JSON.stringify({
+      test: fixtureName, ...timing.snapshot(), modelRequests: requests.length,
+    }));
+  });
+  phase("cleanup");
   await host?.close(); await service?.close(); model.stop(true);
   host = undefined; service = undefined;
   if (previous === undefined) delete process.env.OHQUANT_DIR; else process.env.OHQUANT_DIR = previous;
@@ -130,11 +137,18 @@ afterEach(async () => {
   if (previousLeaseRoot === undefined) delete process.env.WHYJ_RESOURCE_LEASE_ROOT; else process.env.WHYJ_RESOURCE_LEASE_ROOT = previousLeaseRoot;
   if (!resolve(root).startsWith(resolve(tmpdir()) + sep)) throw new Error("Unexpected fixture root");
   rmSync(root, { recursive: true, force: true });
+  if (pending || process.env.GITHUB_ACTIONS === "true") {
+    const summary = timing.snapshot();
+    if (pending || "service-setup" in summary.phaseMs || "child-start" in summary.phaseMs) {
+      try { console.log("WHYJ_RESEARCH_TIMING " + JSON.stringify({ test: fixtureName, ...summary, modelRequests: requests.length })); }
+      catch { /* Diagnostics must not change the test result. */ }
+    }
+  }
 }, 30000);
 async function terminal(client: WorkbenchClient, id: string, maxPolls = 250, wait = () => Bun.sleep(10)): Promise<SessionSnapshot> {
   let lastState: SessionSnapshot["state"] | "unobserved" = "unobserved";
   for (let attempts = 0; attempts < maxPolls; attempts++) { const value = await client.session(id); lastState = value.state; if (value.state !== "running") return value; await wait(); }
-  throw new Error(`Expected a terminal run (phase=${fixturePhase}, lastState=${lastState}, modelRequests=${requests.length})`);
+  throw new Error(`Expected a terminal run (phase=${timing.phase}, lastState=${lastState}, modelRequests=${requests.length})`);
 }
 test("terminal fixture respects an explicit bounded polling allowance", async () => {
   let polls = 0;
@@ -683,7 +697,9 @@ test("private annual export waits while the selected shared research is active",
 });
 
 test("idle shared private annual export stays local and prevents a concurrent submission from its own view", async () => {
+  phase("service-setup");
   const { client, identity } = await setup();
+  phase("prepare-export");
   const comparison = (await annualComparisonFixture()).save(), history = accountHistoryFixture();
   const endAt = Date.parse("2025-12-31T23:59:59.999Z");
   history.request.endAt = endAt; history.request.accountRef = "PRIVATE_SHARED_EXPORT_SENTINEL_982";
@@ -691,6 +707,7 @@ test("idle shared private annual export stays local and prevents a concurrent su
   const exportRoot = mkdtempSync(join(tmpdir(), "whyj-private-shared-"));
   const input = join(exportRoot, "private-history.json"), output = join(exportRoot, "private-annual.html");
   writeFileSync(input, JSON.stringify(history));
+  phase("host-start");
   host = startWorkbenchServer({ service, port: 0, assetsRoot: join(root, "assets") });
   const connection = { ...await host.ready, started: false }, statuses: string[] = [], messages: string[] = [];
   const runtime = new AppRuntime({ onMessages: value => messages.push(JSON.stringify(value)), onActivity() {},
@@ -699,19 +716,24 @@ test("idle shared private annual export stays local and prevents a concurrent su
   const gate = new Promise<void>(resolve => { release = resolve; }), started = new Promise<void>(resolve => { entered = resolve; });
   let spy: ReturnType<typeof spyOn> | undefined, operation: Promise<void> | undefined;
   try {
+    phase("bootstrap");
     await runtime.bootstrap(); await Bun.sleep(150);
     const before = await client.session(identity.sessionId);
     const original = service!.client.session.bind(service!.client);
     spy = spyOn(service!.client, "session").mockImplementation(async value => { entered(); await gate; return original(value); });
     const request = { comparisonId: comparison.id, year: 2025, valuationCutoff: "2025-12-31", historyFile: input, output, decisionIds: [] };
+    phase("export-start");
     operation = runtime.exportPrivateAnnual(request);
     await started;
     request.output = join(exportRoot, "changed-after-review.html");
+    phase("check-concurrent-submit");
     await runtime.submit("Do not start research during private export");
     expect(statuses.at(-1)).toContain("Wait for the current operation");
     await expect(runtime.submitResearch(structuredTask())).rejects.toThrow("ready, idle session");
     expect(requests).toHaveLength(0);
+    phase("wait-export");
     release(); await operation;
+    phase("assertions");
     expect(await client.session(identity.sessionId)).toEqual(before);
     expect(statuses.at(-1)).toContain("Private annual HTML written");
     expect(readFileSync(output, "utf8")).toContain("PRIVATE_SHARED_EXPORT_SENTINEL_982");
@@ -721,6 +743,7 @@ test("idle shared private annual export stays local and prevents a concurrent su
     expect(JSON.stringify(await client.session(identity.sessionId))).not.toContain("PRIVATE_SHARED_EXPORT_SENTINEL_982");
     expect(requests).toHaveLength(0);
   } finally {
+    phase("view-cleanup");
     release(); await operation?.catch(() => {}); spy?.mockRestore(); await runtime.shutdown();
     if (!resolve(exportRoot).startsWith(resolve(tmpdir()) + sep + "whyj-private-shared-")) throw new Error("Unexpected private export fixture path");
     rmSync(exportRoot, { recursive: true, force: true });
@@ -965,44 +988,64 @@ test("shared AppRuntime retains management output across context refresh and cle
 });
 
 test("shared AppRuntime skill shutdown leaves the command owned by Host and an explicit interrupt cancels only the selected run", async () => {
+  phase("service-setup");
   mode = "hold-thinking";
   service = createWorkbenchService({ cwd: root, dependencies: skillDependencies });
   const client = service.client, identity = await client.identity();
+  phase("host-start");
   host = startWorkbenchServer({ service, port: 0, assetsRoot: join(root, "assets") });
   const connection = { ...await host.ready, started: false }, seen: UIMessage[][] = [];
   const runtime = new AppRuntime({ onMessages: messages => seen.push(messages), onActivity: () => {} },
     async () => [], async () => [], { host: connection }, undefined, undefined, 1000, 0);
   let pending: Promise<unknown> | undefined;
   try {
-    await runtime.bootstrap(); pending = runtime.submit("/skill run host-fixture Keep the Host alive");
+    phase("bootstrap");
+    await runtime.bootstrap();
+    phase("skill-submit");
+    pending = runtime.submit("/skill run host-fixture Keep the Host alive");
     for (let n = 0; n < 200 && !JSON.stringify(seen.at(-1)).includes("PRIVATE_REASONING_NOT_FOR_UI"); n++) await Bun.sleep(10);
+    phase("assertions");
     expect(JSON.stringify(seen.at(-1))).toContain("PRIVATE_REASONING_NOT_FOR_UI");
     const run = (await client.session(identity.sessionId)).identity;
+    phase("shutdown");
     await Promise.race([runtime.shutdown(), Bun.sleep(2000).then(() => { throw new Error("View shutdown cancelled or waited for a skill"); })]);
     expect((await client.session(identity.sessionId)).state).toBe("running");
+    phase("submit-concurrent");
     const other = await client.createSession(), independent = await client.submit(await requestFor(client, other, "A different active run"));
     const observer = new AppRuntime({ onMessages: () => {}, onActivity: () => {} }, async () => [], async () => [], { host: connection }, undefined, undefined, 1000, 0);
     try {
-      await observer.bootstrap(); expect(await observer.interruptResearch()).toBe(true); await pending;
+      phase("attach");
+      await observer.bootstrap();
+      phase("interrupt");
+      expect(await observer.interruptResearch()).toBe(true); await pending;
+      phase("assertions");
       expect((await client.session(identity.sessionId)).state).toBe("cancelled");
       expect((await client.session(other.sessionId)).state).toBe("running");
       expect((await client.session(identity.sessionId)).identity.runId).toBe(run.runId);
+      phase("view-cleanup");
       await client.cancel({ workspaceId: connection.workspaceId, ...independent });
     } finally { await observer.shutdown(); }
   } finally { await runtime.shutdown(); await service.close(); await pending; }
 });
 
 test("terminal clear stops only its source run, selects a fresh view and preserves the old journal", async () => {
+  phase("service-setup");
   mode = "hold";
   const { client, identity } = await setup();
+  phase("host-start");
   host = startWorkbenchServer({ service, port: 0, assetsRoot: join(root, "assets") });
   const remote = createTerminalClient({ ...await host.ready, started: false });
+  phase("terminal-submit");
   const run = await remote.submit(await requestFor(remote, identity, "Original research retained after clear"));
+  phase("wait-first-request");
   for (let n = 0; n < 200 && requests.length === 0; n++) await Bun.sleep(10);
+  phase("submit-concurrent");
   const other = await remote.createSession(), independent = await remote.submit(await requestFor(remote, other, "Another view keeps its run"));
   const oldCore = createWorkbenchSessionStore().load(identity.workspaceId, identity.sessionId).record.coreSessionId;
   const input = await requestFor(remote, identity, '/"clear"');
+  phase("clear");
   const receipt = await remote.command(input);
+  phase("assertions");
   expect(receipt.result.success).toBe(true); expect(receipt.selectedSessionId).not.toBe(identity.sessionId);
   expect(await remote.command(input)).toEqual(receipt); expect(await remote.workspaces()).toHaveLength(3);
   expect((await remote.session(identity.sessionId)).state).toBe("cancelled");
@@ -1013,9 +1056,13 @@ test("terminal clear stops only its source run, selects a fresh view and preserv
   expect(createWorkbenchSessionStore().load(identity.workspaceId, identity.sessionId).record.coreSessionId).toBe(oldCore);
   expect(JSON.stringify((await remote.context(identity)).messages)).toContain("Original research retained");
   mode = "answer";
+  phase("terminal-submit");
   await remote.submit(await requestFor(remote, next.identity, "A genuinely new conversation"));
+  phase("terminal-wait");
   expect((await terminal(client, next.identity.sessionId)).state).toBe("settled");
+  phase("assertions");
   expect(JSON.stringify(requests.at(-1)?.messages)).not.toContain("Original research retained");
+  phase("cancel");
   await remote.cancel({ workspaceId: identity.workspaceId, ...independent });
 });
 
@@ -2435,54 +2482,73 @@ test("terminal answer review is committed by the Host with no view attached", as
 });
 
 test("default terminal environment retains built-in system tools while a later browser run remains restricted", async () => {
+  phase("service-setup");
   service = createWorkbenchService({ cwd: root });
   const client = service.client, identity = await client.identity();
+  phase("terminal-submit");
   await service.terminal.submit(await requestFor(client, identity, "只回答文字，不执行系统工具"));
+  phase("terminal-wait");
   expect((await terminal(client, identity.sessionId)).state).toBe("settled");
+  phase("assertions");
   const terminalTools = (requests[0]!.tools as Array<{ function: { name: string } }>).map(tool => tool.function.name);
   expect(terminalTools).toContain("bash");
   expect(terminalTools).not.toContain("compare_portfolios");
   const count = requests.length;
+  phase("browser-submit");
   await client.submit(await requestFor(client, identity, "浏览器回答仍然受限"));
+  phase("browser-wait");
   expect((await terminal(client, identity.sessionId)).state).toBe("settled");
+  phase("assertions");
   const browserTools = (requests[count]!.tools as Array<{ function: { name: string } }>).map(tool => tool.function.name);
   expect(browserTools).not.toContain("bash");
 });
 
 test("terminal view detaches during execution, reconnects to the completed run and cancels only its selected run", async () => {
+  phase("service-setup");
   mode = "preparing";
   service = createWorkbenchService({ cwd: root, dependencies: () => createDefaultSessionDependencies({ cwd: root }) });
+  phase("host-start");
   host = startWorkbenchServer({ service, port: 0, assetsRoot: join(root, "assets") });
   const connection = { ...await host.ready, started: false };
   const seen: SessionSnapshot[] = [];
+  phase("attach");
   const first = await openTerminalSession(connection, { onSnapshot: snapshot => seen.push(snapshot) });
   const second = await openTerminalSession(connection, { onSnapshot: snapshot => seen.push(snapshot) });
   try {
+    phase("terminal-submit");
     const accepted = await first.submit("断开后仍应完成的真实核心调用");
+    phase("wait-preparation");
     await preparing(service.client, accepted.sessionId);
+    phase("detach");
     await first.detach();
+    phase("assertions");
     await expect(first.submit("不能从已断开的视图提交")).rejects.toThrow("detached");
     expect((await service.client.session(accepted.sessionId)).state).toBe("running");
+    phase("terminal-wait");
     releasePreparation!();
     expect((await terminal(service.client, accepted.sessionId)).state).toBe("settled");
     for (let n = 0; n < 100 && second.snapshot?.state !== "settled"; n++) await Bun.sleep(10);
+    phase("assertions");
     expect(second.snapshot?.identity.runId).toBe(accepted.runId);
     expect(second.snapshot?.state).toBe("settled");
     expect(turnText(second.snapshot?.turns[1])).toContain("同一核心会话");
+    phase("submit-concurrent");
     mode = "hold";
     const target = await second.submit("只取消这一轮");
     const remote = createTerminalClient(connection), other = await remote.createSession();
     const independent = await remote.submit(await requestFor(remote, other, "另一个视图的运行"));
+    phase("cancel-and-assert");
     await expect(remote.cancel({ workspaceId: connection.workspaceId, sessionId: target.sessionId, runId: independent.runId })).rejects.toThrow("未找到");
     expect((await remote.session(target.sessionId)).state).toBe("running");
     expect(await second.cancel()).toBe(true);
     expect((await remote.session(target.sessionId)).state).toBe("cancelled");
     expect((await remote.session(independent.sessionId)).state).toBe("running");
     await remote.cancel({ workspaceId: connection.workspaceId, ...independent });
-  } finally { await first.detach(); await second.detach(); }
+  } finally { phase("detach"); await first.detach(); await second.detach(); }
 });
 
 test("terminal capability shares run identity but cannot be selected or replayed by browser RPC", async () => {
+  phase("service-setup");
   let skillReads = 0, dynamicReads = 0, executions = 0;
   service = createWorkbenchService({ cwd: root, dependencies: () => {
     const dependencies = createDefaultSessionDependencies({ cwd: root });
@@ -2496,9 +2562,12 @@ test("terminal capability shares run identity but cannot be selected or replayed
     };
   } });
   const client = service.client, identity = await client.identity();
+  phase("host-start");
   host = startWorkbenchServer({ service, port: 0, assetsRoot: join(root, "assets") });
   const registration = await host.ready;
+  phase("bootstrap");
   const bootstrap = await (await fetch(host.server.url + "api/workbench/bootstrap")).json() as Record<string, unknown>;
+  phase("check-rejections");
   expect(bootstrap.controlToken).toBeUndefined();
   const input = await requestFor(client, identity, "终端明确授权的运行");
   const remote = (control?: string, instanceId = registration.instanceId) => fetch(host!.server.url + "api/host/terminal", {
@@ -2513,17 +2582,23 @@ test("terminal capability shares run identity but cannot be selected or replayed
   expect(requests).toHaveLength(0);
   scriptedCalls = [() => [{ name: "terminal_fixture", args: { shares: 100, costPerShare: 10, observedClose: 12,
     observationDate: "2026-10-23", currency: "CNY", changes: [-0.1, 0, 0.1] } }]];
+  phase("terminal-submit");
   const response = await remote(registration.controlToken); expect(response.status).toBe(200);
   const receipt = (await response.json() as { result: { runId: string; sessionId: string } }).result;
   expect(await service.terminal.submit(input)).toEqual(receipt);
   await expect(client.submit(input)).rejects.toMatchObject({ code: "REQUEST_CONFLICT" });
+  phase("terminal-wait");
   const finished = await terminal(client, identity.sessionId);
+  phase("assertions");
   expect(finished.state).toBe("settled");
   expect(finished.identity).toEqual({ ...identity, runId: receipt.runId });
   expect(executions).toBe(1); expect(skillReads).toBeGreaterThan(0); expect(dynamicReads).toBeGreaterThan(0);
   const counts = { skillReads, dynamicReads, executions }, before = requests.length;
+  phase("browser-submit");
   await client.submit(await requestFor(client, identity, "随后从浏览器继续同一会话"));
+  phase("browser-wait");
   expect((await terminal(client, identity.sessionId)).state).toBe("settled");
+  phase("assertions");
   expect({ skillReads, dynamicReads, executions }).toEqual(counts);
   const toolNames = (requests[before]!.tools as Array<{ function: { name: string } }>).map(tool => tool.function.name);
   expect(toolNames).not.toContain("terminal_fixture");
@@ -2599,8 +2674,13 @@ test("clarification stops later tools in the same batch without bypassing the ex
 
 test("blank clarification fails validation without inventing a waiting user question", async () => {
   scriptedCalls = [() => [{ name: "ask_user", args: { question: "   " } }]];
-  const { client, identity, submit } = await setup(); await submit("需要一个真实问题");
+  phase("service-setup");
+  const { client, identity, submit } = await setup();
+  phase("browser-submit");
+  await submit("需要一个真实问题");
+  phase("terminal-wait");
   const finished = await terminal(client, identity.sessionId);
+  phase("assertions");
   expect(finished.state).toBe("settled");
   expect(finished.turns[1]?.activity?.[0]).toMatchObject({ name: "ask_user", state: "failed" });
   expect(finished.recovery).toBeUndefined();
@@ -3730,6 +3810,7 @@ test("restart restores names and tool history without requests, then opens the o
 
 for (const phase of ["waiting", "thinking", "tool", "completed-effect"] as const) test(`actual Host kill/restart preserves ${phase} without replay`, async () => {
   const spawn = async (hold: boolean, effect = false) => {
+    timing.mark("child-start");
     const child = Bun.spawn([process.execPath, join(import.meta.dir, "../../workbench/test/fixtures/host-process.ts")], {
       env: { ...process.env, WHYJ_TEST_HOLD_TOOL: hold ? "1" : "", WHYJ_TEST_EFFECT_TOOL: effect ? "1" : "" }, stdout: "pipe", stderr: "pipe",
     });
@@ -3738,6 +3819,7 @@ for (const phase of ["waiting", "thinking", "tool", "completed-effect"] as const
     try {
       while (!text.includes("\n")) { const chunk = await reader.read(); if (chunk.done) throw new Error("Host exited: " + await new Response(child.stderr).text()); text += new TextDecoder().decode(chunk.value); }
       const { url } = JSON.parse(text.split("\n").find(line => line.startsWith("{"))!);
+      timing.mark("host-rpc");
       return { child, url: url as string };
     } catch (error) { child.kill("SIGKILL"); await child.exited; throw error; }
     finally { clearTimeout(timeout); reader.releaseLock(); }

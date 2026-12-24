@@ -307,3 +307,9 @@ The [optional live workflow](../.github/workflows/live-provider-evaluation.yml) 
 A maintainer can dispatch the workflow on `main` with `run_live=true`. With `WHYJ_LIVE_ON_MAIN=true`, a push to `main` also runs the probe when `.github/workflows/live-provider-evaluation.yml` or `src/runtime/dev/live-provider-eval.ts` changes. Both entry points share one concurrency group. The workflow has no PR or scheduled trigger.
 
 Each run verifies two cases, a fixed text reply and a round trip through a fixed local addition tool. It sends at most three requests, each requesting 64 output tokens and a 30-second deadline. The provider enforces the token limit. Use the provider's subscription quota or a provider-side spending cap for metered credentials. Missing configuration produces an unavailable receipt and fails the optional job. The redacted artifact retains status, identity and timing for 14 days. Set `WHYJ_LIVE_ON_MAIN` to `false` or remove it to disable automatic runs. Remove the dedicated secret when the integration is retired.
+
+## Research fixture timing
+
+For [#1043](https://github.com/yangjingo/WhyJ-Quant/issues/1043), inspect `WHYJ_RESEARCH_PENDING` before the fixture drains. `currentMs` measures the current phase, while `phaseMs` totals repeated visits. All times start at fixture setup, including the first and last controlled model request offsets. The seven affected tests use an in-process Host. Only the separate kill/restart tests measure child startup to readiness.
+
+Actions logs `WHYJ_RESEARCH_TIMING` after cleanup for those cases and any drained timeout. Compare the same test on the same platform and revision. The total includes setup and cleanup outside the test body. These records contain only the fixed test name, phase labels, timings and request count. They do not change the five-second deadlines or imply a specific cause.
