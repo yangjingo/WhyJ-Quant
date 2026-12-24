@@ -27,7 +27,8 @@ test("shadow, opt-in and malformed plans select the expected matrix", () => {
 test("module commands preserve callers, Web acceptance and mixed documentation", () => {
   const fast = (...paths) => commands("fast", targets(...paths)).map(x => x.join(" "));
   assert.deepEqual(fast("docs/prd.md"), ["run check:quality","run docs:build","run check:docs","test ./src/source/tests/public-inventory.test.ts"]);
-  assert.deepEqual(fast("README.md"), ["run check:quality","test ./src/cli/test/registry.test.ts","run build"]);
+  assert.deepEqual(fast("README.md"), ["run check:quality","run docs:build","run check:docs","test ./src/source/tests/public-inventory.test.ts","test ./src/cli/test/registry.test.ts","run build"]);
+  assert.ok(fast("apps/web/README.md").includes("run check:docs"));
   const article = targets("docs/blog/agentic/vibe-repo-ops-merged-draft.md");
   assert.equal(article.site, "true");
   assert.equal(article.docs, "true");
