@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
+import { parseHTML } from "linkedom";
 import { renderToStaticMarkup } from "./fixtures/render";
 import type { ObservationListRowsPreview } from "../src/client/contract";
+import { ObservationCandleChart } from "../src/components/ObservationCandleChart";
+import { ObservationListIntradayChart } from "../src/components/ObservationListIntradayChart";
 import { listRowsManifest, ObservationListResult, ObservationListRows } from "../src/components/ObservationListRows";
 
 const date = "2024-03-04";
@@ -280,6 +283,15 @@ test("presents provider data and WHYJ metrics with distinct zero and missing val
     coverage: "unknown", finality: "unknown", volumeUnit: "unknown", amountUnit: "unknown",
     rows: [{ tradeDate: date, sourceTimestamp: 1709535600000, open: 10, high: 12, low: 9, close: 11, volume: 0, amount: null }],
   };
+  const candle = candleRows.rows[0]!;
+  const { document } = parseHTML(renderToStaticMarkup(<ObservationCandleChart rows={[
+    candle, { ...candle, tradeDate: "2024-03-05", open: 11, close: 10 },
+  ]} />));
+  const bodies = document.querySelectorAll(".observation-list-candle-chart g[color]");
+  expect(Array.from(bodies, g => g.getAttribute("color"))).toEqual(["var(--red)", "var(--green)"]);
+  const wick = bodies[0]!.querySelector("line")!;
+  expect([wick.getAttribute("y1"), wick.getAttribute("y2")]).toEqual(["0", "100"]);
+  expect(document.querySelector(".observation-list-candle-chart")?.textContent).toContain("03-05");
   const candleResult = { ...result, rows: result.rows.map(row => ({
     ...row, observations: { ...row.observations, dailyCandles: candleRows },
   })) };
@@ -384,4 +396,18 @@ test("presents provider data and WHYJ metrics with distinct zero and missing val
   expect(renderToStaticMarkup(<ObservationListRows read={async () => result} />)).not.toContain("读取当日报价");
   expect(renderToStaticMarkup(<ObservationListRows read={async () => result}
     readQuotes={async () => ({ fixed: result, quotes: { status: "outside-current-day" } })} />)).toContain("读取当日报价");
+});
+
+test("intraday plots preserve 240 slots, lunch, gaps, a zero value and the optional benchmark", () => {
+  const points = ["09:30", "11:29", "13:00", "14:59"].map((minute, index) => ({
+    minute, sourceTimestamp: index, close: index * 2, averageClose: index, previousCloseReturnFraction: null,
+  }));
+  const plot = (baseline?: number) => parseHTML(renderToStaticMarkup(
+    <ObservationListIntradayChart points={points} baseline={baseline} />, "en")).document;
+  const paths = plot(10).querySelectorAll("path");
+  expect(paths[0]!.getAttribute("d")).toBe("M0,100h0M119,80L120,60h0M239,40h0");
+  expect(paths[1]!.getAttribute("d")).toBe("M0,100h0M119,90L120,80h0M239,70h0");
+  expect(paths[2]!.getAttribute("stroke-dasharray")).toBeTruthy();
+  expect(plot().querySelectorAll("path")).toHaveLength(2);
+  expect(plot(0).querySelectorAll("path")).toHaveLength(3);
 });

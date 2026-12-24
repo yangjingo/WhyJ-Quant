@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { parseHTML } from "linkedom";
 import { renderToStaticMarkup } from "./fixtures/render";
 import type { ObservationMarketRegimePreview } from "../src/client/contract";
 import { ObservationMarketRegime, ObservationMarketRegimeResult } from "../src/components/ObservationMarketRegime";
@@ -54,6 +55,20 @@ test("shows both windows, selectable dates, daily missingness and phase evidence
   expect(html).toContain("阶段区间与主导概念");
   expect(html).toContain('<option selected="">2025-03-04</option>');
   expect(renderToStaticMarkup(<ObservationMarketRegimeResult result={{ ...result, rows: [] }} />)).toContain("当前窗口没有可绘制");
+});
+
+test("regime score and integer breadth have independent scales and preserve missing sessions", () => {
+  const row = result.rows[0]!;
+  const sample = { ...result, rows: [
+    { ...row, tradingDate: "2025-02-28", daily: { ...row.daily!, breadth: { ...row.daily!.breadth, advances: 3 } } },
+    { ...row, tradingDate: "2025-03-03", daily: null, regime: null }, row,
+  ] };
+  const { document } = parseHTML(renderToStaticMarkup(<ObservationMarketRegimeResult result={sample} />, "en"));
+  const chart = document.querySelector(".observation-regime-chart")!;
+  expect(Array.from(chart.querySelectorAll("text[dx]"), t => t.textContent)).toEqual(["0", "2", "4"]);
+  expect(Array.from(chart.querySelectorAll("path"), p => p.getAttribute("d"))).toEqual([
+    "M0,50h0M2,50h0", "M0,25h0M2,100h0", "M0,75h0M2,75h0",
+  ]);
 });
 
 test("localizes missing observations and keeps zero in the English replay", () => {

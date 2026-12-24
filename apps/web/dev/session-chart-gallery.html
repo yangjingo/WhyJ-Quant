@@ -21,9 +21,9 @@
       import { createElement } from "react";
       import { createRoot } from "react-dom/client";
       import { sessionBars } from "../../../tests/app/dev/session-bars.ts";
-      import SessionChartGallery from "./SessionChartGallery.tsx";
+      const { default: Gallery } = await (new URLSearchParams(location.search).has("data") ? import("./ObservationChartGallery.jsx") : import("./SessionChartGallery.tsx"));
 
-      createRoot(document.getElementById("gallery")).render(createElement(SessionChartGallery, { rows: sessionBars() }));
+      createRoot(document.getElementById("gallery")).render(createElement(Gallery, { rows: sessionBars() }));
     </script>
   </body>
 </html>
