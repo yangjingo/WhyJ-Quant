@@ -722,7 +722,6 @@
   "未连接": "Not connected",
   "未配置自定义地址。": "No custom address configured.",
   "未配置自定义连接地址。": "No custom connection address configured.",
-  "本地图表资源无法加载，仍可下载已核验的原始报告。": "Local chart assets failed to load. The verified original report is available for download.",
   "本机 Agent 已连接。可以先用给定数据验证工具；真实行情来源需要单独配置。": "The local agent is connected. Try a tool with the sample inputs. Configure a data source to use market quotes.",
   "本机密钥已移除。当前数据源未改变；环境变量如有凭据仍会生效。": "Local key removed. The data source is unchanged and environment credentials may still work.",
   "本机密钥已移除，环境变量或其他认证方式仍可能生效。": "Local key removed. Another sign-in method or environment credentials may still work.",

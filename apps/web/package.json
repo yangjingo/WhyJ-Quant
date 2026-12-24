@@ -15,7 +15,6 @@
   "dependencies": {
     "@json-render/core": "0.23.2",
     "@json-render/react": "0.23.2",
-    "echarts": "5.6.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-markdown": "10.1.0",

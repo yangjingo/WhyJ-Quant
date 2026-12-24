@@ -47,11 +47,13 @@ async (page) => {
   await open();
   await page.getByRole('status').filter({ hasText: '隔离交互预览' }).waitFor();
   // Switching sessions unmounts the old report and restores the session workspace.
-  await page.getByTitle('展开会话侧栏', { exact: true }).click();
+  const expand = page.getByTitle('展开会话侧栏', { exact: true });
+  if (await expand.isVisible()) await expand.click();
   await page.locator('.session-select').filter({ hasText: '新研究' }).click();
   await page.getByRole('combobox', { name: '研究问题', exact: true }).waitFor();
   if (await page.locator('.report-view').count()) throw new Error('Previous session report leaked into new session');
   await page.locator('.session-select').filter({ hasText: '报告体验 · 合成研究' }).click();
+  await page.locator('#sessionTitle').filter({ hasText: '报告体验 · 合成研究' }).waitFor();
   await draft.waitFor();
   if (await draft.inputValue() !== '保留这条未发送草稿') throw new Error('Session switch lost draft');
   return { empty: true, readErrorRetry: true, shellTimeout: true, loadingReturn: true, sessionSwitch: true, draftPreserved: true };
