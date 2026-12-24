@@ -32,11 +32,6 @@ function runningPhase(turn: Turn): keyof typeof runningPhases {
   return turn.phase ?? (turn.blocks.some(block => block.type === "markdown" && block.text) ? "answering" : "waiting");
 }
 
-export function runStatusLabel(turn: Turn, t: Translate = chineseText): string {
-  if (turn.state !== "running") return t(runLabels[turn.state]);
-  return t(runningPhases[runningPhase(turn)].label);
-}
-
 export function elapsedLabel(turn: Turn, now: number, t: Translate = chineseText): string | null {
   const start = Date.parse(turn.at), end = turn.state === "running" ? now : Date.parse(turn.endedAt ?? "");
   if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
@@ -59,7 +54,7 @@ export function RunStatus({ turn }: { turn: Turn }) {
   const phase = running ? runningPhase(turn) : null;
   const icon = phase ? runningPhases[phase].icon : sessionStateIcons[turn.state];
   const toolPhase = phase === "preparing" || phase === "tool";
-  const label = runStatusLabel(turn, t);
+  const label = t(phase ? runningPhases[phase].label : runLabels[turn.state]);
   return <div className={"agent-status" + (running ? " is-running" : "")} title={toolPhase ? label : undefined}>
     <Icon name={icon} />
     <span role="status" className={toolPhase ? "agent-status-label sr-only" : "agent-status-label"}>{label}</span>

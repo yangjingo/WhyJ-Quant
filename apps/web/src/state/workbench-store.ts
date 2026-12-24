@@ -1,5 +1,5 @@
 import { browserViewStorage, draftKey, selectionKey, type ViewStorage } from "./view-persistence";
-import type { ArtifactSummary, MarketSnapshot, Preferences, RunState, SessionSnapshot, Turn, WorkbenchClient, WorkspaceIdentity, WorkspaceSummary } from "../client/contract";
+import type { ArtifactSummary, MarketSnapshot, Preferences, RunState, SessionSnapshot, Turn, WorkbenchClient, WorkspaceSummary } from "../client/contract";
 import { isWorkspaceSummary } from "../client/contract";
 
 export interface ViewState {
@@ -50,7 +50,7 @@ function reconcileTurn(old: Turn, next: Turn): Turn {
 }
 
 function reconcile(old: SessionSnapshot | null, next: SessionSnapshot): SessionSnapshot {
-  if (!old || (old.revision ?? 0) > (next.revision ?? 0) || old.identity.workspaceId !== next.identity.workspaceId || old.identity.sessionId !== next.identity.sessionId
+  if (!old || old.revision > next.revision || old.identity.workspaceId !== next.identity.workspaceId || old.identity.sessionId !== next.identity.sessionId
     || old.identity.runId !== next.identity.runId) return next;
   return { ...next, turns: byId(old.turns, next.turns, reconcileTurn) };
 }
@@ -63,17 +63,17 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
   };
   const listeners = new Set<() => void>();
   let generation = 0;
-  let reading: { id: string; latest?: SessionSnapshot; retry?: boolean } | undefined;
+  let reading: { id: string; latest?: SessionSnapshot } | undefined;
   let release: (() => void) | undefined;
-  const runs = new Map<string, { id: string | null; state: RunState; revision?: number; retired: Set<string> }>();
-  const acceptRun = ({ sessionId, runId }: WorkspaceIdentity, state: RunState, revision?: number) => {
+  const runs = new Map<string, { id: string | null; state: RunState; revision: number; retired: Set<string> }>();
+  const acceptRun = ({ identity: { sessionId, runId }, state, revision }: SessionSnapshot) => {
     const prior = runs.get(sessionId);
-    if (revision !== undefined && revision < (prior?.revision ?? -1)) return false;
+    if (prior && revision < prior.revision) return false;
     if (prior?.id && (!runId || prior.retired.has(runId) ||
       (prior.id === runId && prior.state !== "running" && prior.state !== "idle" && prior.state !== state))) return false;
     const retired = prior?.retired ?? new Set<string>();
     if (prior?.id && prior.id !== runId) retired.add(prior.id);
-    runs.set(sessionId, { id: runId, state, revision: revision ?? prior?.revision, retired });
+    runs.set(sessionId, { id: runId, state, revision, retired });
     return true;
   };
   const publish = (patch: Partial<ViewState>) => {
@@ -96,21 +96,13 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
     persistence(() => { if (text) storage?.setItem(key, text); else storage?.removeItem(key); });
     if (scope === workspace && view.selected === id) publish({ draft: text });
   };
-  // A post-flush frame may supply instruments at the same revision exactly once.
-  const provisional = new WeakSet<WorkspaceSummary>();
   const sessionsWithSnapshot = ({ identity, revision, state, summary }: SessionSnapshot) => {
-    if (identity.workspaceId !== workspace || revision === undefined || !Number.isSafeInteger(revision)) return view.sessions;
-    const index = view.sessions.findIndex(row => row.workspaceId === workspace && row.sessionId === identity.sessionId);
+    const index = view.sessions.findIndex(row => row.workspaceId === identity.workspaceId && row.sessionId === identity.sessionId);
     const row = view.sessions[index];
-    if (!row || revision < (row.revision ?? -1)) return view.sessions;
-    const valid = isWorkspaceSummary(summary) && summary.workspaceId === workspace && summary.sessionId === identity.sessionId
-      && summary.revision === revision && summary.state === state;
-    if (revision === row.revision && (!valid || !provisional.has(row) || state !== row.state
-      || runs.get(identity.sessionId)?.id !== identity.runId)) return view.sessions;
+    if (!row || revision <= (row.revision ?? -1)) return view.sessions;
     const sessions = [...view.sessions];
-    const updated = valid ? summary : { ...row, state, revision };
-    if (!valid) provisional.add(updated);
-    sessions[index] = updated;
+    sessions[index] = isWorkspaceSummary(summary) && summary.workspaceId === identity.workspaceId && summary.sessionId === identity.sessionId
+      && summary.revision === revision && summary.state === state ? summary : { ...row, state, revision };
     return sessions;
   };
   const select = async (id: string) => {
@@ -119,16 +111,11 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
     reading = request;
     publish({ phase: view.snapshot ? "ready" : "loading", error: null });
     try {
-      // Prefer a newer full frame. Only unversioned partial events require another read.
-      let snapshot: SessionSnapshot;
-      do {
-        request.retry = false;
-        snapshot = await client.session(id);
-        if (ticket !== generation) return;
-      } while (request.retry);
-      if (request.latest && request.latest.revision! >= (snapshot.revision ?? -1)) snapshot = request.latest;
+      const read = await client.session(id);
+      if (ticket !== generation) return;
+      const snapshot = request.latest && request.latest.revision >= read.revision ? request.latest : read;
       if (snapshot.identity.sessionId !== id || (workspace && snapshot.identity.workspaceId !== workspace)
-        || !acceptRun(snapshot.identity, snapshot.state, snapshot.revision)) throw new Error("会话已变化，请重新读取后再操作。");
+        || !acceptRun(snapshot)) throw new Error("会话已变化，请重新读取后再操作。");
       publish({ selected: id, snapshot: reconcile(view.snapshot, snapshot), sessions: sessionsWithSnapshot(snapshot), draft: draft(id), phase: "ready" });
       persistence(() => storage?.setItem(selectionKey(workspace), id));
     } catch (error) {
@@ -194,46 +181,23 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
         if (identity.workspaceId !== workspace) return;
         const snapshot = view.snapshot;
         const active = snapshot?.identity.sessionId === identity.sessionId && snapshot.identity.workspaceId === workspace;
-        if (event.type === "snapshot") {
-          const next = event.snapshot;
-          if (next.identity.workspaceId !== workspace || next.identity.sessionId !== identity.sessionId ||
-              next.identity.runId !== identity.runId || !Number.isSafeInteger(next.revision) ||
-              (active && next.revision! < (snapshot.revision ?? -1))) return;
-          const sessions = sessionsWithSnapshot(next);
-          if (active && next.revision === snapshot.revision) {
-            if (sessions !== view.sessions && identity.runId === snapshot.identity.runId && next.state === snapshot.state) publish({ sessions });
-            return;
-          }
-          if ((!active && sessions === view.sessions) || !acceptRun(identity, next.state, next.revision)) return;
-          if (reading?.id === identity.sessionId) reading.latest = next;
-          if (active) publish({ snapshot: reconcile(snapshot, next), sessions });
-          else publish({ sessions });
-          return;
-        }
-        if (!active) return;
         if (event.type === "session-error") {
-          if (identity.runId === snapshot.identity.runId) report(new Error(event.message));
+          if (active && identity.runId === snapshot.identity.runId) report(new Error(event.message));
           return;
         }
-        const previousRun = snapshot.identity.runId;
-        if (previousRun && identity.runId === null && event.type === "state") {
+        const next = event.snapshot;
+        if (next.identity.workspaceId !== workspace || next.identity.sessionId !== identity.sessionId ||
+            next.identity.runId !== identity.runId || !Number.isSafeInteger(next.revision) ||
+            (active && next.revision <= snapshot.revision)) return;
+        if (active && snapshot.identity.runId && identity.runId === null) {
           report(new Error("收到缺少运行标识的状态，当前研究状态未改变。请重新连接以核对。"));
           return;
         }
-        if (identity.runId !== previousRun && (event.type !== "state" || event.state !== "running")) return;
-        if (event.type === "turn") {
-          if (snapshot.state !== "running") return;
-          const turns = [...snapshot.turns];
-          const index = turns.findIndex(turn => turn.id === event.turn.id);
-          if (index < 0) turns.push(event.turn);
-          else turns[index] = reconcileTurn(turns[index]!, event.turn);
-          if (reading?.id === identity.sessionId) reading.retry = true;
-          publish({ snapshot: { ...snapshot, turns } });
-        } else if (acceptRun(identity, event.state)) {
-          if (reading?.id === identity.sessionId) reading.retry = true;
-          publish({ snapshot: { ...snapshot, identity, state: event.state }, sessions: view.sessions.map(s =>
-            s.workspaceId === workspace && s.sessionId === identity.sessionId ? { ...s, state: event.state } : s) });
-        }
+        const sessions = sessionsWithSnapshot(next);
+        if ((!active && sessions === view.sessions) || !acceptRun(next)) return;
+        if (reading?.id === identity.sessionId) reading.latest = next;
+        if (active) publish({ snapshot: reconcile(snapshot, next), sessions });
+        else publish({ sessions });
       });
       void load();
       return () => { generation++; marketRequest++; release?.(); release = undefined; };
@@ -249,7 +213,7 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
       const snapshot = view.snapshot;
       if (!id || !snapshot) throw new Error("请先选择会话。");
       try {
-        await client.renameSession({ workspaceId: snapshot.identity.workspaceId, sessionId: id, expectedRevision: snapshot.revision ?? 0, title });
+        await client.renameSession({ workspaceId: snapshot.identity.workspaceId, sessionId: id, expectedRevision: snapshot.revision, title });
         publish({ sessions: await client.workspaces() });
         if (view.selected === id) await select(id);
       }
@@ -259,7 +223,7 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
       const snapshot = view.snapshot, id = view.selected, ticket = generation;
       if (!snapshot?.identity.runId || snapshot.state !== "settled" || !client.save) throw new Error("当前研究不能保存，请先完成研究并检查服务连接。");
       const prior = snapshot.output.artifacts.filter(a => a.id === `workbench-${id}`).at(-1);
-      await client.save({ ...snapshot.identity, runId: snapshot.identity.runId, expectedRevision: snapshot.revision ?? 0, expectedArtifactRevision: prior?.sha256 ?? null });
+      await client.save({ ...snapshot.identity, runId: snapshot.identity.runId, expectedRevision: snapshot.revision, expectedArtifactRevision: prior?.sha256 ?? null });
       if (view.selected === id && generation === ticket) await select(id!);
     },
     async openReport(artifact: ArtifactSummary) {
@@ -271,7 +235,7 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
       const snapshot = view.snapshot, selected = view.selected, ticket = generation, scope = workspace;
       if (!snapshot || !client.review || !text.trim()) throw new Error("请填写复核问题并检查服务连接。");
       const result = await client.review({ workspaceId: snapshot.identity.workspaceId, sessionId: snapshot.identity.sessionId,
-        artifactId: artifact.id, sha256: artifact.sha256, expectedRevision: snapshot.revision ?? 0, requestId: crypto.randomUUID(), text: text.trim() });
+        artifactId: artifact.id, sha256: artifact.sha256, expectedRevision: snapshot.revision, requestId: crypto.randomUUID(), text: text.trim() });
       try { const sessions = await client.workspaces(); if (workspace === scope && generation === ticket) publish({ sessions }); } catch { /* The review was accepted; reconnect can refresh the list. */ }
       if (workspace === scope && generation === ticket && view.selected === selected) { await select(result.sessionId); return view.selected === result.sessionId; }
       return false;
@@ -280,7 +244,7 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
       const snapshot = view.snapshot, id = view.selected, ticket = generation;
       if (!snapshot?.identity.runId || !client.continue || snapshot.recovery?.acknowledgementRequired) throw new Error("请先核对中断的研究并检查服务连接。");
       await client.continue({ workspaceId: snapshot.identity.workspaceId, sessionId: snapshot.identity.sessionId, previousRunId: snapshot.identity.runId,
-        expectedRevision: snapshot.revision ?? 0, requestId: crypto.randomUUID() });
+        expectedRevision: snapshot.revision, requestId: crypto.randomUUID() });
       if (view.selected === id && generation === ticket) await select(id!);
     },
     async archiveSession(target: WorkspaceSummary, archived: boolean) {
@@ -314,7 +278,7 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
       const id = view.selected, scope = workspace;
       try {
         const request = { workspaceId: snapshot.identity.workspaceId, sessionId: snapshot.identity.sessionId,
-          requestId: crypto.randomUUID(), expectedRevision: snapshot.revision ?? 0, text };
+          requestId: crypto.randomUUID(), expectedRevision: snapshot.revision, text };
         if (snapshot.state === "needs_input" || (snapshot.state === "settled" && snapshot.identity.runId && client.followup)) {
           if (!client.followup || !snapshot.identity.runId) throw new Error("当前服务不能接收澄清回答，请重新连接。");
           await client.followup({ ...request, previousRunId: snapshot.identity.runId });
@@ -334,7 +298,7 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
     async acknowledgeInterruption() {
       const id = view.selected, snapshot = view.snapshot, run = snapshot?.recovery?.runId;
       if (!run || !snapshot || !client.acknowledgeInterruption) return;
-      try { await client.acknowledgeInterruption({ ...snapshot.identity, runId: run, expectedRevision: snapshot.revision ?? 0 }); if (view.selected === id) await select(id!); }
+      try { await client.acknowledgeInterruption({ ...snapshot.identity, runId: run, expectedRevision: snapshot.revision }); if (view.selected === id) await select(id!); }
       catch (error) { if (view.selected === id) report(error); }
     },
     async cancel() {

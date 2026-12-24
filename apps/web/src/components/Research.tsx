@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { turnText, type ContentBlock, type MarketSnapshot, type SessionSnapshot, type ToolActivity, type Turn } from "../client/contract";
 import { isResearchMarketCard } from "../../../../src/types/research-market-card";
 import type { ChartView } from "../features/research-market/Cards";
@@ -57,30 +57,30 @@ export const MessageBody = memo(function MessageBody({ block, turnId, card, view
 type RowsProps = { views?: ChartViews; actions?: TurnActions; onCopy(status: string): void };
 const TurnRow = memo(function TurnRow({ turn, charts, actions, onCopy }: Omit<RowsProps, "views"> & { turn: Turn; charts?: Record<string, ChartView> }) {
   const t = useText();
-  const text = turnText(turn);
+  const cards = useMemo(() => turn.activity?.length ? new Map(turn.activity.map(item => [item.id, item.marketCard])) : undefined, [turn.activity]);
   const assistant = turn.role === "assistant";
   const elapsed = assistant && turn.state === "settled" && elapsedLabel(turn, 0, t);
   const copy = async () => {
     onCopy("");
-    try { await navigator.clipboard.writeText(text); onCopy(t("已复制")); }
+    try { await navigator.clipboard.writeText(turnText(turn)); onCopy(t("已复制")); }
     catch { onCopy(t("无法复制，请手动选择文本")); }
   };
   return <article className={"turn turn-" + turn.role} data-state={turn.state}>
-    {!assistant ? <div className="question"><span className="prompt">›</span><p>{text}</p></div> : <>
+    {!assistant ? <div className="question"><span className="prompt">›</span><p>{turnText(turn)}</p></div> : <>
       {turn.state !== "settled" && <RunStatus turn={turn} />}
-      <Thinking turn={turn} />
-      <ToolHistory turn={turn} onEvidence={actions?.evidence} />
+      <Thinking state={turn.state} phase={turn.phase} thinking={turn.thinking} />
+      <ToolHistory state={turn.state} activity={turn.activity} onEvidence={actions?.evidence} />
       <span className="assistant-label">WhyJ</span>
       <div className="answer">{turn.blocks.length ? turn.blocks.map(block => {
         const id = block.type === "genui" ? block.toolCallId : undefined;
         return <MessageBody key={block.id} block={block} turnId={turn.id} actions={id ? actions : undefined}
-          card={id ? turn.activity?.find(item => item.id === id)?.marketCard : undefined} view={id ? charts?.[id] : undefined} />;
+          card={id ? cards?.get(id) : undefined} view={id ? charts?.[id] : undefined} />;
       }) : <p className="waiting-message">{turn.state === "running" ? t("Agent 正在处理，你可以继续写下一条草稿。") : t("本轮未返回文字内容。")}</p>}</div>
       {turn.activity?.some(item => item.marketCard?.kind === "history") && <Suspense fallback={null}><ResearchObservations activity={turn.activity} /></Suspense>}
     </>}
     <div className="turn-meta">
       <span><time dateTime={turn.at} title={turn.at}>{t(displayMessageTime(turn.at))}</time>{elapsed && <span>{t(" · 用时 {0}", [elapsed])}</span>}</span>
-      {text && <IconButton name="copy" label={assistant ? t("复制回答") : t("复制问题")} onClick={copy} />}
+      {turn.blocks.some(block => block.type === "markdown" && block.text) && <IconButton name="copy" label={assistant ? t("复制回答") : t("复制问题")} onClick={copy} />}
     </div>
   </article>;
 });

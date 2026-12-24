@@ -64,7 +64,7 @@ async function bundle(dir, trace) {
   const rows = readFileSync(join(dir, "apps/web/src/components/Research.tsx"), "utf8").includes("function TurnRow(");
   const counters = { ...probes };
   if (rows) counters["Research.tsx"] = [
-    ["const text = turnText(turn);", 'if (turn.state === "settled" && turn.id !== "u30") window.calls.history++; const text = turnText(turn);'],
+    ["const elapsed = assistant &&", 'if (turn.state === "settled" && turn.id !== "u30") window.calls.history++; const elapsed = assistant &&'],
     ['if (block.type === "markdown") return', 'if (block.id !== "m0") window.calls.unchanged++; if (block.type === "markdown") return'],
   ];
   const pending = new Set(Object.keys(counters));
