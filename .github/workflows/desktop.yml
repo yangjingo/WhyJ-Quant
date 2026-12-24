@@ -23,6 +23,10 @@ jobs:
     name: Desktop required
     runs-on: windows-latest
     timeout-minutes: 40
+    env:
+      PR_BASE: ${{ github.event.pull_request.base.sha }}
+      PR_HEAD: ${{ github.event.pull_request.head.sha }}
+      WHYJ_CI_TIERED: ${{ vars.WHYJ_CI_TIERED }}
     defaults:
       run:
         shell: pwsh
@@ -30,6 +34,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.3.14
@@ -37,8 +42,22 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
+      - name: Classify the complete change
+        id: plan
+        run: node .github/scripts/ci-plan.mjs
+      - name: Verify Desktop package inputs and select checks
+        id: scope
+        env:
+          PLAN: ${{ toJSON(steps.plan.outputs) }}
+        run: node .github/scripts/desktop-gate.mjs
+      - name: Test Desktop policy and asset replacement
+        id: policy
+        run: node --test .github/scripts/desktop-gate.test.mjs apps/desktop/test/web-assets.test.mjs apps/desktop/test/package-layout.test.mjs
       - uses: astral-sh/setup-uv@v6
+        if: steps.scope.outputs.full == 'true'
       - name: Install dependencies
+        id: dependencies
+        if: steps.scope.outputs.build == 'true'
         run: |
           bun install --frozen-lockfile
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -52,41 +71,68 @@ jobs:
           node node_modules/playwright/cli.js install chromium
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Check desktop
+        id: desktop
+        if: steps.scope.outputs.build == 'true'
         run: |
           bun run --cwd apps/desktop typecheck
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           bun run --cwd apps/desktop test
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Verify online download failures and cancellation
+        id: online
+        if: steps.scope.outputs.full == 'true'
         run: |
           bun run --cwd apps/desktop test:online
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - name: Bundle runtimes and installer
+      - name: Prepare bundled runtimes
+        id: prepare
+        if: steps.scope.outputs.full == 'true'
+        run: ./apps/desktop/scripts/prepare-runtime.ps1
+      - name: Build staged Desktop
+        id: build
+        if: steps.scope.outputs.build == 'true'
+        run: bun run desktop:build
+      - name: Load staged Web assets in Electron
+        id: render
+        if: steps.scope.outputs.render == 'true'
         run: |
-          ./apps/desktop/scripts/prepare-runtime.ps1
-          bun run desktop:build
+          node .github/scripts/desktop-gate.mjs assets
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:WHYJ_REVIEW_WEB_ROOT = Join-Path $PWD 'apps/desktop/runtime/web'
           bun run --cwd apps/desktop test:shared-host
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          bun run dev:desktop:smoke
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          bun run dev:tui:evidence
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           bun run test:entry-e2e
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           bun run --cwd apps/desktop test:crash-recovery
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Replay the backtest benchmark with the compiled CLI
+        id: replay
+        if: steps.scope.outputs.replay == 'true'
+        run: bun .github/scripts/desktop-quant.mjs
+      - name: Desktop integration
+        id: integration
+        if: steps.scope.outputs.full == 'true'
+        run: |
+          bun run dev:desktop:smoke
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          bun run dev:tui:evidence
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           bun run --cwd apps/desktop test:host-conflicts
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           bun run --cwd apps/desktop test:tray-events
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Package Windows installers
+        id: installer
+        if: steps.scope.outputs.full == 'true'
+        run: |
           bun run --cwd apps/desktop dist:win
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node apps/desktop/scripts/package-size.mjs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          bun run --cwd apps/desktop dist:online
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # test-online-install builds the production downloader from this exact payload.
       - name: Install and exercise the shipped application
+        id: install
+        if: steps.scope.outputs.full == 'true'
         run: |
           node apps/desktop/scripts/test-online-install.mjs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -95,7 +141,16 @@ jobs:
             [pscustomobject]@{ name = $_.Name; sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(); status = (Get-AuthenticodeSignature -LiteralPath $_.FullName).Status.ToString() }
           })
           $signatures | ConvertTo-Json | Set-Content output/desktop-size/signatures.json -Encoding utf8
+      - name: Validate all selected steps before candidate upload
+        id: accepted
+        if: always()
+        env:
+          PLAN: ${{ toJSON(steps.plan.outputs) }}
+          STEPS: ${{ toJSON(steps) }}
+        run: node .github/scripts/desktop-gate.mjs before-upload
       - uses: actions/upload-artifact@v4
+        id: candidate
+        if: steps.scope.outputs.full == 'true' && steps.install.outcome == 'success' && steps.accepted.outcome == 'success'
         with:
           name: windows-installer
           path: |
@@ -132,6 +187,12 @@ jobs:
           name: desktop-size-evidence
           path: output/desktop-size/*.json
           if-no-files-found: ignore
+      - name: Require every selected Desktop check
+        if: always()
+        env:
+          PLAN: ${{ toJSON(steps.plan.outputs) }}
+          STEPS: ${{ toJSON(steps) }}
+        run: node .github/scripts/desktop-gate.mjs verify
   publish:
     if: github.event_name == 'workflow_dispatch' && inputs.publish_release
     needs: [checks, windows]
