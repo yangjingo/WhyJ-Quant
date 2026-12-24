@@ -88,7 +88,11 @@ test("only main supplies publisher code, both required gates stay read-only", ()
   assert.equal(report.concurrency.queue, "max");
   assert.equal(report.jobs.report.steps[0].with.ref, "${{ github.sha }}");
   assert.equal(report.jobs.report.steps[0].with["persist-credentials"], false);
-  assert.deepEqual(Object.keys(report.permissions).filter(k => report.permissions[k] === "write"), ["issues"]);
+  assert.deepEqual(report.permissions, {});
+  assert.deepEqual(report.jobs.report.permissions, {
+    contents: "read", actions: "read", "pull-requests": "write", issues: "write"
+  });
+  assert.match(report.jobs.report.if, /github\.ref == 'refs\/heads\/main'/);
   for (const name of ["ci","desktop"]) {
     const w = workflow(name);
     assert.ok(Object.values(w.permissions).every(v => v === "read"));
