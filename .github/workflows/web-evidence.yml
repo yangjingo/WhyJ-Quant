@@ -33,6 +33,7 @@ jobs:
         run: |
           bun install --frozen-lockfile
           bun install --cwd apps/web --frozen-lockfile
+          bun install --cwd ../before --frozen-lockfile
           bun install --cwd ../before/apps/web --frozen-lockfile
           npm install --prefix "$RUNNER_TEMP/whyj-review-browser" --no-save --ignore-scripts --no-audit --no-fund playwright@1.64.1
           node "$RUNNER_TEMP/whyj-review-browser/node_modules/playwright/cli.js" install --with-deps chromium

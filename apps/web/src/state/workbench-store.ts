@@ -50,7 +50,7 @@ function reconcileTurn(old: Turn, next: Turn): Turn {
 }
 
 function reconcile(old: SessionSnapshot | null, next: SessionSnapshot): SessionSnapshot {
-  if (!old || old.identity.workspaceId !== next.identity.workspaceId || old.identity.sessionId !== next.identity.sessionId
+  if (!old || (old.revision ?? 0) > (next.revision ?? 0) || old.identity.workspaceId !== next.identity.workspaceId || old.identity.sessionId !== next.identity.sessionId
     || old.identity.runId !== next.identity.runId) return next;
   return { ...next, turns: byId(old.turns, next.turns, reconcileTurn) };
 }
@@ -96,14 +96,21 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
     persistence(() => { if (text) storage?.setItem(key, text); else storage?.removeItem(key); });
     if (scope === workspace && view.selected === id) publish({ draft: text });
   };
+  // A post-flush frame may supply instruments at the same revision exactly once.
+  const provisional = new WeakSet<WorkspaceSummary>();
   const sessionsWithSnapshot = ({ identity, revision, state, summary }: SessionSnapshot) => {
     if (identity.workspaceId !== workspace || revision === undefined || !Number.isSafeInteger(revision)) return view.sessions;
     const index = view.sessions.findIndex(row => row.workspaceId === workspace && row.sessionId === identity.sessionId);
     const row = view.sessions[index];
-    if (!row || revision <= (row.revision ?? -1)) return view.sessions;
+    if (!row || revision < (row.revision ?? -1)) return view.sessions;
+    const valid = isWorkspaceSummary(summary) && summary.workspaceId === workspace && summary.sessionId === identity.sessionId
+      && summary.revision === revision && summary.state === state;
+    if (revision === row.revision && (!valid || !provisional.has(row) || state !== row.state
+      || runs.get(identity.sessionId)?.id !== identity.runId)) return view.sessions;
     const sessions = [...view.sessions];
-    sessions[index] = isWorkspaceSummary(summary) && summary.workspaceId === workspace && summary.sessionId === identity.sessionId
-      && summary.revision === revision && summary.state === state ? summary : { ...row, state, revision };
+    const updated = valid ? summary : { ...row, state, revision };
+    if (!valid) provisional.add(updated);
+    sessions[index] = updated;
     return sessions;
   };
   const select = async (id: string) => {
@@ -171,7 +178,11 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
       release?.();
       release = client.subscribe(event => {
         if (event.type === "connection") {
-          if (event.connected) void load();
+          if (event.connected) {
+            // A restarted Host may resume from an earlier durable checkpoint.
+            runs.clear();
+            void load();
+          }
           else publish({ phase: "error", error: event.error ?? "研究服务连接已中断，请重新连接。" });
           return;
         }
@@ -187,8 +198,12 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
           const next = event.snapshot;
           if (next.identity.workspaceId !== workspace || next.identity.sessionId !== identity.sessionId ||
               next.identity.runId !== identity.runId || !Number.isSafeInteger(next.revision) ||
-              (active && next.revision! <= (snapshot.revision ?? -1))) return;
+              (active && next.revision! < (snapshot.revision ?? -1))) return;
           const sessions = sessionsWithSnapshot(next);
+          if (active && next.revision === snapshot.revision) {
+            if (sessions !== view.sessions && identity.runId === snapshot.identity.runId && next.state === snapshot.state) publish({ sessions });
+            return;
+          }
           if ((!active && sessions === view.sessions) || !acceptRun(identity, next.state, next.revision)) return;
           if (reading?.id === identity.sessionId) reading.latest = next;
           if (active) publish({ snapshot: reconcile(snapshot, next), sessions });

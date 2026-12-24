@@ -13,9 +13,9 @@ if (!runtime) throw new Error('Set WHYJ_BROWSER_RUNTIME to the isolated Playwrig
 const { chromium } = createRequire(join(resolve(runtime), 'package.json'))('playwright');
 await mkdir(output, { recursive: true });
 const children = [];
-const startHost = (assets, argumentsList = [], entry = 'tests/app/dev/review-host-fixture.ts') => new Promise((resolve, reject) => {
+const startHost = (assets, argumentsList = [], entry = 'tests/app/dev/review-host-fixture.ts', cwd = root) => new Promise((resolve, reject) => {
   const child = spawn('bun', ['run', entry, ...argumentsList], {
-    cwd: root, env: { ...process.env, WHYJ_REVIEW_WEB_ROOT: assets }, stdio: ['ignore', 'pipe', 'pipe'],
+    cwd, env: { ...process.env, WHYJ_REVIEW_WEB_ROOT: assets }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   let text = '', logs = '';
   const timer = setTimeout(() => reject(new Error('Host fixture timeout: ' + logs)), 30_000);
@@ -56,7 +56,7 @@ try {
   const baseline = process.env.WHYJ_REVIEW_BASE_ROOT;
   const [currentHost, baselineHost] = await Promise.all([
     startHost(join(web, 'dist')),
-    baseline ? startHost(resolve(baseline, 'apps/web/dist')) : null,
+    baseline ? startHost(resolve(baseline, 'apps/web/dist'), [], undefined, baseline) : null,
     start(web, 'dist', 4177)(),
   ]);
   browser = await chromium.launch({ headless: true });

@@ -114,3 +114,50 @@ test("a newer full snapshot wins during selection without repeating the read on 
     expect(store.getSnapshot().draft).toBe("still here");
   } finally { detach(); }
 });
+
+test("a post-flush summary enriches an active or background row once, without replacing the transcript", async () => {
+  const base = createDemoClient(), initial = await base.session("sample"), row = (await base.workspaces())[0]!;
+  const identity = { ...initial.identity, runId: "current" };
+  let emit!: (event: WorkbenchEvent) => void;
+  const store = createWorkbenchStore({ ...base, subscribe(listener) { emit = listener; return () => {}; } });
+  const detach = store.connect();
+  try {
+    await store.load();
+    for (const revision of [3, 4]) {
+      if (revision === 4) await store.select("empty");
+      const snapshot = { ...initial, identity, revision, state: "running" as const };
+      const summary = { ...row, state: snapshot.state, revision, code: "ABC" + revision };
+      emit({ type: "snapshot", identity, snapshot });
+      const before = store.getSnapshot();
+      const late = { ...identity, runId: "elsewhere" };
+      emit({ type: "snapshot", identity: late, snapshot: { ...snapshot, identity: late, summary } });
+      expect(store.getSnapshot()).toBe(before);
+      emit({ type: "snapshot", identity, snapshot: { ...snapshot, summary } });
+      expect(store.getSnapshot().sessions[0]).toEqual(summary);
+      expect(store.getSnapshot().snapshot).toBe(before.snapshot);
+      const enriched = store.getSnapshot();
+      emit({ type: "snapshot", identity, snapshot: { ...snapshot, summary: { ...summary, code: "duplicate" } } });
+      expect(store.getSnapshot()).toBe(enriched);
+    }
+  } finally { detach(); }
+});
+
+test("reconnecting after Host restart accepts an interrupted checkpoint behind the last live frame", async () => {
+  const base = createDemoClient(), initial = await base.session("sample");
+  const identity = { ...initial.identity, runId: "lost" };
+  let emit!: (event: WorkbenchEvent) => void, saved: SessionSnapshot = { ...initial, identity, state: "running", revision: 10 };
+  const store = createWorkbenchStore({ ...base, session: async () => saved,
+    subscribe(listener) { emit = listener; return () => {}; } });
+  const detach = store.connect();
+  try {
+    await store.load();
+    store.setDraft("kept");
+    emit({ type: "connection", connected: false });
+    saved = { ...saved, revision: 8, state: "interrupted", recovery: { runId: "lost", acknowledgementRequired: true, unconfirmedTools: 1 } };
+    emit({ type: "connection", connected: true });
+    await Bun.sleep(0);
+    expect(store.getSnapshot()).toMatchObject({ draft: "kept", error: null, snapshot: { state: "interrupted", revision: 8 } });
+    emit({ type: "snapshot", identity, snapshot: { ...saved, state: "running", revision: 11 } });
+    expect(store.getSnapshot().snapshot!.state).toBe("interrupted");
+  } finally { detach(); }
+});
