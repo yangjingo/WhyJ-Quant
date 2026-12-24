@@ -47,7 +47,7 @@ import { ComposerReferences } from "./runtime/workspace/composer-references.ts";
 import { researchTaskLines } from "./runtime/workspace/research-task-view.ts";
 import type { HostConnection } from "./app/bootstrap.ts";
 import { openTerminalSession } from "./app/host/terminal-session.ts";
-import type { RunRevisionRequest, SessionSnapshot } from "./types/workbench.ts";
+import { turnText, type RunRevisionRequest, type SessionSnapshot } from "./types/workbench.ts";
 import type { DoctorResult } from "./types/doctor.ts";
 import type { CommandResult } from "./types/commands.ts";
 import type { PrivateAnnualExportRequest } from "./types/private-annual-export.ts";
@@ -260,7 +260,7 @@ export class AppRuntime {
       if (this.disposed) return;
       const finished = await this.terminal.waitResearch({ workspaceId: this.sharedConnection.workspaceId, ...accepted }, signal);
       if (!this.disposed && ["failed", "interrupted"].includes(finished.state))
-        throw new Error(finished.turns.at(-1)?.text || "Research task did not finish; inspect the session.");
+        throw new Error(turnText(finished.turns.at(-1)) || "Research task did not finish; inspect the session.");
       return;
     }
     if (!this.agent || this.slashRunning || isAgentTurnActive(this.agent)) throw new Error("Research requires a ready, idle session.");
@@ -685,7 +685,7 @@ export class AppRuntime {
       this.hud.turnCount = context.turnCount;
       this.emitHud();
       if (["failed", "cancelled", "needs_input", "interrupted"].includes(context.session.state)) {
-        const text = context.session.turns.at(-1)?.text;
+        const text = turnText(context.session.turns.at(-1));
         if (text) this.setStatus({ kind: context.session.state === "failed" ? "error" : "info", text });
       }
     } catch (error) {

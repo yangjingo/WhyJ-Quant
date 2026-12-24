@@ -1,5 +1,5 @@
 import { HOST_PROTOCOL_VERSION, HOST_SERVICE_CONTRACT_VERSION } from "../../types/workbench-host.ts";
-import { isWorkbenchSnapshot, isMarketSnapshot, type Preferences, type WorkbenchClient, type WorkbenchEvent } from "../../types/workbench.ts";
+import { isWorkbenchTurns, isWorkbenchSnapshot, isMarketSnapshot, type Preferences, type WorkbenchClient, type WorkbenchEvent } from "../../types/workbench.ts";
 import { terminalRequestConnection } from "./request-body.ts";
 
 const failure = "研究服务连接已中断，请重新连接核对当前会话。关闭页面不会停止服务中的研究。";
@@ -140,7 +140,12 @@ export function createHostClient(options: { baseUrl: string; fetch?: HostFetch; 
     session: async id => { const value: unknown = await rpc("session", [id]);
       if (!isWorkbenchSnapshot(value) || value.identity.sessionId !== id
         || options.connection && value.identity.workspaceId !== options.connection.workspaceId) throw new Error("研究服务会话无效。"); return value; },
-    transcript: id => rpc("transcript", [id]), output: id => rpc("output", [id]), createSession: () => rpc("createSession"),
+    transcript: async id => {
+      const turns = await rpc("transcript", [id]);
+      if (!isWorkbenchTurns(turns)) throw new Error("研究服务会话无效。");
+      return turns;
+    },
+    output: id => rpc("output", [id]), createSession: () => rpc("createSession"),
     renameSession: value => rpc("renameSession", [value]), references: (id, query) => rpc("references", [id, query]),
     updatePreferences: (next: Preferences) => rpc("updatePreferences", [{ revision: next.revision, model: next.model, source: next.source, portfolio: next.portfolio, ...(next.researchSource === undefined ? {} : { researchSource: next.researchSource }), ...(next.thinkingLevel === undefined ? {} : { thinkingLevel: next.thinkingLevel }) }]),
     startDataDraft: () => rpc("startDataDraft"), editDataDraft: input => rpc("editDataDraft", [input]),

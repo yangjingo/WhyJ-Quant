@@ -13,10 +13,11 @@ const formatError = () => Object.assign(new Error("Workbench conversation is dam
 const conflict = () => Object.assign(new Error("Workbench conversation changed on disk; reload before continuing."), { code: "ESTORAGECONFLICT" });
 const decode = (bytes: Uint8Array) => new TextDecoder("utf-8", { fatal: true }).decode(bytes);
 type Envelope = WorkbenchSessionHeader & { digest: string };
-function envelope(text: string, workspaceId: string, sessionId: string): Envelope {
-  let value: Envelope;
-  try { value = JSON.parse(text); } catch { throw formatError(); }
-  if (!value || ![1, 2].includes(value.version) || value.workspaceId !== workspaceId || value.sessionId !== sessionId || !idPattern.test(sessionId)
+function parse(text: string) {
+  try { return JSON.parse(text); } catch { throw formatError(); }
+}
+function envelope(value: Envelope, workspaceId: string, sessionId: string): Envelope {
+  if (!value || value.version !== 3 || value.workspaceId !== workspaceId || value.sessionId !== sessionId || !idPattern.test(sessionId)
     || typeof value.name !== "string" || value.name.length > 100 || typeof value.cwd !== "string" || !isAbsolute(value.cwd)
     || value.manualTitle !== undefined && typeof value.manualTitle !== "boolean"
     || value.titleAttempted !== undefined && typeof value.titleAttempted !== "boolean"
@@ -42,14 +43,12 @@ export function createWorkbenchSessionStore(root = resolveWorkbenchSessionsDir()
     try { text = decode(readFileSync(file)); } catch { throw formatError(); }
     const newline = text.indexOf("\n");
     if (newline < 0 || newline > 65536) throw formatError();
-    const { digest: storedDigest, ...header } = envelope(text.slice(0, newline), workspaceId, id);
+    const { digest: storedDigest, ...header } = envelope(parse(text.slice(0, newline)), workspaceId, id);
     const payload = text.slice(newline + 1);
     if (digest(JSON.stringify(header) + "\n" + payload) !== storedDigest) throw formatError();
-    let snapshot: unknown;
-    try { snapshot = JSON.parse(payload); } catch { throw formatError(); }
+    const snapshot: unknown = parse(payload);
     if (!isWorkbenchSnapshot(snapshot) || snapshot.identity.workspaceId !== workspaceId || snapshot.identity.sessionId !== id
-      || snapshot.identity.runId !== header.runId || snapshot.revision !== header.revision || snapshot.state !== header.state
-      || header.version === 1 && snapshot.state !== "interrupted" && snapshot.recovery !== undefined) throw formatError();
+      || snapshot.identity.runId !== header.runId || snapshot.revision !== header.revision || snapshot.state !== header.state) throw formatError();
     const { state: _, runId: __, revision: ___, ...metadata } = header;
     return { record: { ...metadata, snapshot } as WorkbenchSessionRecord, revision: digest(text) };
   };
@@ -66,7 +65,7 @@ export function createWorkbenchSessionStore(root = resolveWorkbenchSessionsDir()
     },
     list(workspaceId: string): WorkbenchSessionListing[] {
       if (!existsSync(root)) return [];
-      return readdirSync(root).filter(name => idPattern.test(name.slice(0, -5)) && name.endsWith(".json")).map(name => {
+      return readdirSync(root).filter(name => idPattern.test(name.slice(0, -5)) && name.endsWith(".json")).flatMap<WorkbenchSessionListing>(name => {
         const sessionId = name.slice(0, -5), file = path(sessionId);
         let fd: number | undefined;
         try {
@@ -79,7 +78,9 @@ export function createWorkbenchSessionStore(root = resolveWorkbenchSessionsDir()
             bytes = Buffer.concat([bytes, block.subarray(0, count)]); newline = bytes.indexOf(10);
           }
           if (newline < 0 || newline > 65536) throw formatError();
-          const { digest: _, ...header } = envelope(decode(bytes.subarray(0, newline)), workspaceId, sessionId);
+          const decoded = parse(decode(bytes.subarray(0, newline)));
+          if (decoded?.version === 1 || decoded?.version === 2) return [];
+          const { digest: _, ...header } = envelope(decoded, workspaceId, sessionId);
           return { header, sessionId };
         } catch { return { header: null, sessionId, problem: "会话记录无法读取或版本不受支持，原文件已保留。" }; }
         finally { if (fd !== undefined) closeSync(fd); }
@@ -90,10 +91,8 @@ export function createWorkbenchSessionStore(root = resolveWorkbenchSessionsDir()
       const { snapshot, ...metadata } = record;
       const header: WorkbenchSessionHeader = { ...metadata, state: snapshot.state, runId: snapshot.identity.runId, revision: snapshot.revision! };
       const payload = JSON.stringify(snapshot), hash = digest(JSON.stringify(header) + "\n" + payload);
-      const text = JSON.stringify({ ...header, digest: hash }) + "\n" + payload;
-      envelope(JSON.stringify({ ...header, digest: hash }), record.workspaceId, record.sessionId);
-      if (!isWorkbenchSnapshot(snapshot) || snapshot.identity.workspaceId !== record.workspaceId || snapshot.identity.sessionId !== record.sessionId
-        || record.version === 1 && snapshot.state !== "interrupted" && snapshot.recovery !== undefined) throw formatError();
+      const text = JSON.stringify(envelope({ ...header, digest: hash }, record.workspaceId, record.sessionId)) + "\n" + payload;
+      if (!isWorkbenchSnapshot(snapshot) || snapshot.identity.workspaceId !== record.workspaceId || snapshot.identity.sessionId !== record.sessionId) throw formatError();
       mkdirSync(root, { recursive: true });
       return withFileLockAsync(file, async () => {
         if (existsSync(file)) {
@@ -102,8 +101,7 @@ export function createWorkbenchSessionStore(root = resolveWorkbenchSessionsDir()
           if (current === text && expectedRevision !== null) return digest(current);
           if (expectedRevision === null || digest(current) !== expectedRevision) throw conflict();
           // Never replace a corrupt/unsupported generation merely because its byte revision is known.
-          const prior = load(record.workspaceId, record.sessionId);
-          if (prior.record.version === 2 && record.version === 1) throw formatError();
+          load(record.workspaceId, record.sessionId);
         } else if (expectedRevision !== null) throw conflict();
         await atomicWriteTextAsync(file, text);
         emitFileEvent({ operation: "WRITE", path: file, bytes: Buffer.byteLength(text), detail: "workbench checkpoint" });

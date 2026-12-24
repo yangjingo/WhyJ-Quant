@@ -53,7 +53,7 @@ HTTP 绑定 `127.0.0.1`，拒绝错误 Host、非白名单 Origin、缺失/错�
 
 浏览器沿用 #102 的同源 bootstrap 获取短期 Host capability，入口须先验证固定 Host 标识；bootstrap 同样校验 Host/Origin/Fetch Metadata，不开放跨域读取，也不返回模型凭证。页面重载可重新握手，Host 重启轮换 token；业务请求和流式 fetch 用请求头携带 token，不通过 URL 或公开状态传递。CLI/Electron 启动连接经受控管道或受限登记传递，不放在可见命令行参数。#75 验证认证，#47 验证 preload 和导航限制；本机 HTTP 不承担同账户恶意程序隔离。
 
-Host 使用 service contract v4，支持受控制能力保护的终端调用、用户级资源租约和未知副作用核对；v1/v2/v3 Host 会被明确拒绝复用，升级前应使用原版本显式停止它。浏览器连接器也在研究 RPC 前校验协议与服务契约版本。普通浏览器 RPC 不因此获得终端权限。
+Host 使用 service contract v5，以有序内容块传输会话正文，支持受控制能力保护的终端调用、用户级资源租约和未知副作用核对；v1/v2/v3/v4 Host 会被明确拒绝复用，升级前应使用原版本显式停止它。浏览器连接器也在研究 RPC 前校验协议与服务契约版本。普通浏览器 RPC 不因此获得终端权限。
 
 HTTP/SSE 实现在 `src/app/host/client.ts`，Web 文件仅选择页面 origin。终端客户端固定 workspace/instance 与已认证 token；失联不自动领取新实例凭证，不重复提交未确认的请求。视图切换按 session 和修订过滤快照，退订后旧连接不向新观察者发布尾部事件。`terminal-session.ts` 管选中会话、presence 续期和订阅；detach 只释放它们，取消先固定完整 run 身份再发送。
 

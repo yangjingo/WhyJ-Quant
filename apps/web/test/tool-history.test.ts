@@ -7,7 +7,7 @@ import { runStatusLabel } from "../src/components/RunStatus";
 import { ToolOutcomeCard } from "../src/features/research-market/Cards";
 
 test("empty histories disappear and live tools keep input in folded details", () => {
-  const turn = { id: "a", role: "assistant" as const, state: "running" as const, text: "", at: "2026-10-27" };
+  const turn = { id: "a", role: "assistant" as const, state: "running" as const, blocks: [], at: "2026-10-27" };
   expect(renderToStaticMarkup(createElement(ToolHistory, { turn }))).toBe("");
   const activity = [{ id: "call-1", name: "fetch_bars", title: "查询历史行情", context: "宁波华翔 · 日线", state: "running" as const }];
   const html = renderToStaticMarkup(createElement(ToolHistory, { turn: { ...turn, activity } }));
@@ -25,7 +25,7 @@ test("mixed execution history keeps preparation, failure and unexecuted calls di
   const states: ToolActivity["state"][] = ["preparing", "running", "completed", "failed", "not-run"];
   const activity = states.map((state, index) => ({ id: String(index), name: "registered_tool", title: "计算持仓情景", state }));
   expect(activitySummary(activity)).toBe("执行中 1 · 准备中 1 · 已完成 1 · 未成功 1 · 未执行 1");
-  const turn = { id: "a", role: "assistant" as const, state: "running" as const, text: "", at: "2026-10-26T09:00:00Z", activity };
+  const turn = { id: "a", role: "assistant" as const, state: "running" as const, blocks: [], at: "2026-10-26T09:00:00Z", activity };
   expect(runStatusLabel(turn)).toBe("正在调用工具");
   expect(runStatusLabel({ ...turn, activity: activity.slice(0, 1) })).toBe("准备调用工具");
   const html = renderToStaticMarkup(createElement(ToolHistory, { turn }));
@@ -40,7 +40,7 @@ test("every tool state keeps its meaning in live and folded history presentation
     ["failed", "未成功"], ["cancelled", "已停止"], ["not-run", "未执行"], ["unconfirmed", "待核对"],
   ] as const;
   for (const [state, label] of cases) for (const running of [true, false]) {
-    const turn = { id: "a", role: "assistant" as const, state: running ? "running" as const : "settled" as const, text: "", at: "2026-10-27",
+    const turn = { id: "a", role: "assistant" as const, state: running ? "running" as const : "settled" as const, blocks: [], at: "2026-10-27",
       activity: [{ id: "synthetic-call", name: "registered_tool", title: "受控工具", context: "假设输入", state }] };
     const html = renderToStaticMarkup(createElement(ToolHistory, { turn }));
     expect(html).toContain(`data-state="${state}"`); expect(html).toContain(label);
@@ -52,7 +52,7 @@ test("every tool state keeps its meaning in live and folded history presentation
 
 
 test("result details escape HTML, expose truncation and keep historical gaps honest", () => {
-  const turn = { id: "a", role: "assistant" as const, state: "settled" as const, text: "", at: "2026-10-28",
+  const turn = { id: "a", role: "assistant" as const, state: "settled" as const, blocks: [], at: "2026-10-28",
     activity: [{ id: "call", name: "fetch_bars", state: "failed" as const, result: { text: "<script>evil()</script>\nprice: 0", capturedAt: "2026-10-28T01:00:00Z", truncated: true, omittedBlocks: 1 } }] };
   const html = renderToStaticMarkup(createElement(ToolHistory, { turn, onEvidence() {} }));
   expect(html).toContain("&lt;script&gt;"); expect(html).not.toContain("<script>");

@@ -2,7 +2,7 @@ import type { SessionInstrument, SessionSnapshot } from "./workbench.ts";
 
 /** Versioned private presentation checkpoint; the Quant journal owns model context. */
 export interface WorkbenchSessionRecord {
-  version: 1 | 2;
+  version: 3;
   workspaceId: string;
   sessionId: string;
   name: string;
@@ -12,7 +12,7 @@ export interface WorkbenchSessionRecord {
   archivedAt?: string;
   cwd: string;
   coreSessionId: string | null;
-  /** Private journal leaf committed by the terminal run; absent on older checkpoints. */
+  /** Private journal leaf committed by the terminal run. */
   coreLeafId?: string | null;
   runCount: number;
   updatedAt: string;

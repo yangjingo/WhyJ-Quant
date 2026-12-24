@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type { Turn } from "../src/client/contract";
 import { elapsedLabel, runStatusLabel } from "../src/components/RunStatus";
 
-const turn: Turn = { id: "run", role: "assistant", state: "running", text: "", at: "2026-10-26T09:00:00Z" };
+const turn: Turn = { id: "run", role: "assistant", state: "running", blocks: [], at: "2026-10-26T09:00:00Z" };
 test("waiting is honest without reasoning events, and actual running tools override a text phase", () => {
   expect(runStatusLabel(turn)).toBe("等待模型响应");
   expect(runStatusLabel({ ...turn, phase: "thinking" })).toBe("思考中");

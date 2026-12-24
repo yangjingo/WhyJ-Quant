@@ -20,6 +20,15 @@ function bar(value: unknown): ResearchBar | undefined {
   return { date, open, high, low, close, volume: typeof volume === "number" && Number.isFinite(volume) && volume >= 0 ? volume : null };
 }
 
+/** A later tool can identify a protected path in an earlier card. Never rewrite a URL or a source identifier. */
+export function redactResearchMarketCard(card: ResearchMarketCard, secrets: readonly string[]): ResearchMarketCard {
+  if (!secrets.length || card.kind === "unavailable") return card;
+  const protectedField = (value: unknown): boolean => typeof value === "string"
+    ? secrets.some(secret => !!secret && value.includes(secret))
+    : value !== null && typeof value === "object" && Object.values(value).some(protectedField);
+  return protectedField(card) ? { kind: "unavailable", label: card.kind } : card;
+}
+
 export function projectResearchMarketCard(
   tool: string, result: unknown, secrets: readonly string[], failed: boolean,
 ): ResearchMarketCard | undefined {

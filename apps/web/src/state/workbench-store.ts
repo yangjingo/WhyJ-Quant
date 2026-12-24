@@ -1,5 +1,5 @@
 import { browserViewStorage, draftKey, selectionKey, type ViewStorage } from "./view-persistence";
-import type { ArtifactSummary, MarketSnapshot, Preferences, SessionSnapshot, WorkbenchClient, WorkspaceSummary } from "../client/contract";
+import type { ArtifactSummary, MarketSnapshot, Preferences, RunState, SessionSnapshot, Turn, WorkbenchClient, WorkspaceSummary } from "../client/contract";
 import { isWorkspaceSummary } from "../client/contract";
 
 export interface ViewState {
@@ -15,6 +15,46 @@ export interface ViewState {
   marketError: string | null;
 }
 
+// Full snapshots may skip any number of SSE frames. Match by ID, keeping the common append path linear.
+function byId<T extends { id: string }>(before: readonly T[], after: readonly T[], merge: (old: T, next: T) => T): readonly T[] {
+  let index: Map<string, T> | undefined;
+  const items = after.map((item, i) => {
+    if (i >= before.length && !index) return item;
+    const old = before[i]?.id === item.id ? before[i] : (index ??= new Map(before.map(value => [value.id, value]))).get(item.id);
+    return old ? merge(old, item) : item;
+  });
+  return items.length === before.length && items.every((item, i) => item === before[i]) ? before : items;
+}
+
+function share<T extends object>(old: T, next: T): T {
+  for (const key in old) if (old[key] !== next[key]) return next;
+  for (const key in next) if (next[key] !== old[key]) return next;
+  return old;
+}
+
+function reconcileTurn(old: Turn, next: Turn): Turn {
+  let stableCards: Set<string> | undefined;
+  const blocks = byId(old.blocks, next.blocks, (before, after) => {
+    if (before.revision !== after.revision || before.type !== after.type) return after;
+    if (after.type === "genui") {
+      if (before.type !== "genui" || before.toolCallId !== after.toolCallId) return after;
+      (stableCards ??= new Set()).add(after.toolCallId);
+    }
+    return before;
+  });
+  const activity = old.activity && next.activity ? byId(old.activity, next.activity, (before, after) => share(before, {
+    ...after, result: before.result && after.result ? share(before.result, after.result) : after.result,
+    marketCard: before.marketCard && after.marketCard && stableCards?.has(after.id) ? before.marketCard : after.marketCard,
+  })) : next.activity;
+  return share(old, { ...next, blocks, activity });
+}
+
+function reconcile(old: SessionSnapshot | null, next: SessionSnapshot): SessionSnapshot {
+  if (!old || old.revision > next.revision || old.identity.workspaceId !== next.identity.workspaceId || old.identity.sessionId !== next.identity.sessionId
+    || old.identity.runId !== next.identity.runId) return next;
+  return { ...next, turns: byId(old.turns, next.turns, reconcileTurn) };
+}
+
 /** Projection owner only. Services/client own runs; views own drafts and selection. */
 export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStorage | undefined = client.mode === "host" ? browserViewStorage() : undefined) {
   let view: ViewState = {
@@ -23,9 +63,19 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
   };
   const listeners = new Set<() => void>();
   let generation = 0;
-  let eventRevision = 0;
+  let reading: { id: string; latest?: SessionSnapshot } | undefined;
   let release: (() => void) | undefined;
-  const retiredRuns = new Set<string>();
+  const runs = new Map<string, { id: string | null; state: RunState; revision: number; retired: Set<string> }>();
+  const acceptRun = ({ identity: { sessionId, runId }, state, revision }: SessionSnapshot) => {
+    const prior = runs.get(sessionId);
+    if (prior && revision < prior.revision) return false;
+    if (prior?.id && (!runId || prior.retired.has(runId) ||
+      (prior.id === runId && prior.state !== "running" && prior.state !== "idle" && prior.state !== state))) return false;
+    const retired = prior?.retired ?? new Set<string>();
+    if (prior?.id && prior.id !== runId) retired.add(prior.id);
+    runs.set(sessionId, { id: runId, state, revision, retired });
+    return true;
+  };
   const publish = (patch: Partial<ViewState>) => {
     view = { ...view, ...patch };
     listeners.forEach(listener => listener());
@@ -46,28 +96,27 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
     persistence(() => { if (text) storage?.setItem(key, text); else storage?.removeItem(key); });
     if (scope === workspace && view.selected === id) publish({ draft: text });
   };
-  const sessionsWithSnapshot = ({ identity, revision, state }: SessionSnapshot) => {
-    if (identity.workspaceId !== workspace || revision === undefined || !Number.isSafeInteger(revision)) return view.sessions;
-    const index = view.sessions.findIndex(row => row.workspaceId === workspace && row.sessionId === identity.sessionId);
+  const sessionsWithSnapshot = ({ identity, revision, state, summary }: SessionSnapshot) => {
+    const index = view.sessions.findIndex(row => row.workspaceId === identity.workspaceId && row.sessionId === identity.sessionId);
     const row = view.sessions[index];
     if (!row || revision <= (row.revision ?? -1)) return view.sessions;
     const sessions = [...view.sessions];
-    sessions[index] = { ...row, state, revision };
+    sessions[index] = isWorkspaceSummary(summary) && summary.workspaceId === identity.workspaceId && summary.sessionId === identity.sessionId
+      && summary.revision === revision && summary.state === state ? summary : { ...row, state, revision };
     return sessions;
   };
   const select = async (id: string) => {
     const ticket = ++generation;
+    const request: NonNullable<typeof reading> = { id };
+    reading = request;
     publish({ phase: view.snapshot ? "ready" : "loading", error: null });
     try {
-      // A subscription event during the read invalidates that response.
-      let snapshot: SessionSnapshot;
-      let revision: number;
-      do {
-        revision = eventRevision;
-        snapshot = await client.session(id);
-        if (ticket !== generation) return;
-      } while (revision !== eventRevision);
-      publish({ selected: id, snapshot, sessions: sessionsWithSnapshot(snapshot), draft: draft(id), phase: "ready" });
+      const read = await client.session(id);
+      if (ticket !== generation) return;
+      const snapshot = request.latest && request.latest.revision >= read.revision ? request.latest : read;
+      if (snapshot.identity.sessionId !== id || (workspace && snapshot.identity.workspaceId !== workspace)
+        || !acceptRun(snapshot)) throw new Error("会话已变化，请重新读取后再操作。");
+      publish({ selected: id, snapshot: reconcile(view.snapshot, snapshot), sessions: sessionsWithSnapshot(snapshot), draft: draft(id), phase: "ready" });
       persistence(() => storage?.setItem(selectionKey(workspace), id));
     } catch (error) {
       if (ticket === generation) {
@@ -76,7 +125,7 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
           message: "切换会话“{0}”失败：{1}", values: [target, error instanceof Error ? error.message : String(error)],
         } });
       }
-    }
+    } finally { if (reading === request) reading = undefined; }
   };
   const load = async () => {
     const ticket = ++generation;
@@ -86,6 +135,7 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
         client.workspaces(), client.preferences(), client.identity(),
       ]);
       if (ticket !== generation) return;
+      if (workspace !== identity.workspaceId) runs.clear();
       workspace = identity.workspaceId;
       const saved = view.selected ?? persistence(() => storage?.getItem(selectionKey(workspace)));
       publish({ sessions, preferences });
@@ -115,7 +165,11 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
       release?.();
       release = client.subscribe(event => {
         if (event.type === "connection") {
-          if (event.connected) void load();
+          if (event.connected) {
+            // A restarted Host may resume from an earlier durable checkpoint.
+            runs.clear();
+            void load();
+          }
           else publish({ phase: "error", error: event.error ?? "研究服务连接已中断，请重新连接。" });
           return;
         }
@@ -123,65 +177,27 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
           if (event.identity.workspaceId === workspace) { marketRequest++; publish({ market: event.snapshot, marketError: null }); }
           return;
         }
-        if (event.type === "snapshot") {
-          const { snapshot: next, identity } = event;
-          if (identity.workspaceId !== workspace || next.identity.workspaceId !== identity.workspaceId ||
-              next.identity.sessionId !== identity.sessionId || next.identity.runId !== identity.runId ||
-              !Number.isSafeInteger(next.revision)) return;
-          const summary = next.summary;
-          if (isWorkspaceSummary(summary) && summary.workspaceId === workspace && summary.sessionId === identity.sessionId) {
-            publish({ sessions: view.sessions.map(row => row.workspaceId === workspace && row.sessionId === summary.sessionId
-              && (row.revision ?? -1) <= summary.revision! ? summary : row) });
-          }
-          if (identity.sessionId !== view.selected) {
-            const sessions = sessionsWithSnapshot(next);
-            if (sessions !== view.sessions) publish({ sessions });
-            return;
-          }
-        }
-        if (event.identity.sessionId !== view.selected) return;
-        eventRevision++;
+        const { identity } = event;
+        if (identity.workspaceId !== workspace) return;
         const snapshot = view.snapshot;
-        if (!snapshot) return;
-        if (event.identity.workspaceId !== snapshot.identity.workspaceId) return;
+        const active = snapshot?.identity.sessionId === identity.sessionId && snapshot.identity.workspaceId === workspace;
         if (event.type === "session-error") {
-          if (event.identity.runId === snapshot.identity.runId) report(new Error(event.message));
+          if (active && identity.runId === snapshot.identity.runId) report(new Error(event.message));
           return;
         }
-        if (event.type === "snapshot") {
-          const next = event.snapshot;
-          if (next.revision! <= (snapshot.revision ?? -1)) return;
-          const oldRun = snapshot.identity.runId, newRun = next.identity.runId;
-          const key = (run: string) => JSON.stringify([event.identity.workspaceId, event.identity.sessionId, run]);
-          if (newRun && retiredRuns.has(key(newRun))) return;
-          if (oldRun === newRun && oldRun && ["cancelled", "failed", "settled", "needs_input", "interrupted"].includes(snapshot.state) && next.state !== snapshot.state) return;
-          if (oldRun && oldRun !== newRun) retiredRuns.add(key(oldRun));
-          publish({ snapshot: next, sessions: sessionsWithSnapshot(next) });
-          return;
-        }
-        const previousRun = snapshot.identity.runId;
-        const eventRun = event.identity.runId;
-        if (previousRun && eventRun === null && event.type === "state") {
+        const next = event.snapshot;
+        if (next.identity.workspaceId !== workspace || next.identity.sessionId !== identity.sessionId ||
+            next.identity.runId !== identity.runId || !Number.isSafeInteger(next.revision) ||
+            (active && next.revision <= snapshot.revision)) return;
+        if (active && snapshot.identity.runId && identity.runId === null) {
           report(new Error("收到缺少运行标识的状态，当前研究状态未改变。请重新连接以核对。"));
           return;
         }
-        const runKey = (run: string) => JSON.stringify([event.identity.workspaceId, event.identity.sessionId, run]);
-        if (eventRun && retiredRuns.has(runKey(eventRun))) return;
-        if (eventRun !== previousRun) {
-          if (event.type !== "state" || event.state !== "running") return;
-          if (previousRun) retiredRuns.add(runKey(previousRun));
-        } else if (["cancelled", "failed", "settled", "needs_input", "interrupted"].includes(snapshot.state) && eventRun !== null) return;
-        if (event.type === "turn") {
-          if (snapshot.state === "cancelled" && event.identity.runId === snapshot.identity.runId) return;
-          if (snapshot.identity.runId && event.identity.runId !== snapshot.identity.runId) return;
-          const turns = snapshot.turns.filter(turn => turn.id !== event.turn.id);
-          const oldIndex = snapshot.turns.findIndex(turn => turn.id === event.turn.id);
-          turns.splice(oldIndex < 0 ? turns.length : oldIndex, 0, event.turn);
-          publish({ snapshot: { ...snapshot, turns } });
-        } else if (event.type === "state") {
-          if (snapshot.state === "cancelled" && event.identity.runId === snapshot.identity.runId) return;
-          publish({ snapshot: { ...snapshot, identity: event.identity, state: event.state }, sessions: view.sessions.map(s => s.sessionId === view.selected ? { ...s, state: event.state } : s) });
-        }
+        const sessions = sessionsWithSnapshot(next);
+        if ((!active && sessions === view.sessions) || !acceptRun(next)) return;
+        if (reading?.id === identity.sessionId) reading.latest = next;
+        if (active) publish({ snapshot: reconcile(snapshot, next), sessions });
+        else publish({ sessions });
       });
       void load();
       return () => { generation++; marketRequest++; release?.(); release = undefined; };
@@ -197,7 +213,7 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
       const snapshot = view.snapshot;
       if (!id || !snapshot) throw new Error("请先选择会话。");
       try {
-        await client.renameSession({ workspaceId: snapshot.identity.workspaceId, sessionId: id, expectedRevision: snapshot.revision ?? 0, title });
+        await client.renameSession({ workspaceId: snapshot.identity.workspaceId, sessionId: id, expectedRevision: snapshot.revision, title });
         publish({ sessions: await client.workspaces() });
         if (view.selected === id) await select(id);
       }
@@ -207,7 +223,7 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
       const snapshot = view.snapshot, id = view.selected, ticket = generation;
       if (!snapshot?.identity.runId || snapshot.state !== "settled" || !client.save) throw new Error("当前研究不能保存，请先完成研究并检查服务连接。");
       const prior = snapshot.output.artifacts.filter(a => a.id === `workbench-${id}`).at(-1);
-      await client.save({ ...snapshot.identity, runId: snapshot.identity.runId, expectedRevision: snapshot.revision ?? 0, expectedArtifactRevision: prior?.sha256 ?? null });
+      await client.save({ ...snapshot.identity, runId: snapshot.identity.runId, expectedRevision: snapshot.revision, expectedArtifactRevision: prior?.sha256 ?? null });
       if (view.selected === id && generation === ticket) await select(id!);
     },
     async openReport(artifact: ArtifactSummary) {
@@ -219,7 +235,7 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
       const snapshot = view.snapshot, selected = view.selected, ticket = generation, scope = workspace;
       if (!snapshot || !client.review || !text.trim()) throw new Error("请填写复核问题并检查服务连接。");
       const result = await client.review({ workspaceId: snapshot.identity.workspaceId, sessionId: snapshot.identity.sessionId,
-        artifactId: artifact.id, sha256: artifact.sha256, expectedRevision: snapshot.revision ?? 0, requestId: crypto.randomUUID(), text: text.trim() });
+        artifactId: artifact.id, sha256: artifact.sha256, expectedRevision: snapshot.revision, requestId: crypto.randomUUID(), text: text.trim() });
       try { const sessions = await client.workspaces(); if (workspace === scope && generation === ticket) publish({ sessions }); } catch { /* The review was accepted; reconnect can refresh the list. */ }
       if (workspace === scope && generation === ticket && view.selected === selected) { await select(result.sessionId); return view.selected === result.sessionId; }
       return false;
@@ -228,7 +244,7 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
       const snapshot = view.snapshot, id = view.selected, ticket = generation;
       if (!snapshot?.identity.runId || !client.continue || snapshot.recovery?.acknowledgementRequired) throw new Error("请先核对中断的研究并检查服务连接。");
       await client.continue({ workspaceId: snapshot.identity.workspaceId, sessionId: snapshot.identity.sessionId, previousRunId: snapshot.identity.runId,
-        expectedRevision: snapshot.revision ?? 0, requestId: crypto.randomUUID() });
+        expectedRevision: snapshot.revision, requestId: crypto.randomUUID() });
       if (view.selected === id && generation === ticket) await select(id!);
     },
     async archiveSession(target: WorkspaceSummary, archived: boolean) {
@@ -262,7 +278,7 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
       const id = view.selected, scope = workspace;
       try {
         const request = { workspaceId: snapshot.identity.workspaceId, sessionId: snapshot.identity.sessionId,
-          requestId: crypto.randomUUID(), expectedRevision: snapshot.revision ?? 0, text };
+          requestId: crypto.randomUUID(), expectedRevision: snapshot.revision, text };
         if (snapshot.state === "needs_input" || (snapshot.state === "settled" && snapshot.identity.runId && client.followup)) {
           if (!client.followup || !snapshot.identity.runId) throw new Error("当前服务不能接收澄清回答，请重新连接。");
           await client.followup({ ...request, previousRunId: snapshot.identity.runId });
@@ -282,7 +298,7 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
     async acknowledgeInterruption() {
       const id = view.selected, snapshot = view.snapshot, run = snapshot?.recovery?.runId;
       if (!run || !snapshot || !client.acknowledgeInterruption) return;
-      try { await client.acknowledgeInterruption({ ...snapshot.identity, runId: run, expectedRevision: snapshot.revision ?? 0 }); if (view.selected === id) await select(id!); }
+      try { await client.acknowledgeInterruption({ ...snapshot.identity, runId: run, expectedRevision: snapshot.revision }); if (view.selected === id) await select(id!); }
       catch (error) { if (view.selected === id) report(error); }
     },
     async cancel() {

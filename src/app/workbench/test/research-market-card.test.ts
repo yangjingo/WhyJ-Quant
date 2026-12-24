@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { projectResearchMarketCard } from "../research-market-card.ts";
+import { projectResearchMarketCard, redactResearchMarketCard } from "../research-market-card.ts";
 import { isResearchMarketCard, type ResearchTspDaily } from "../../../types/research-market-card.ts";
 import { TSP_DAILY_INDICATOR_FIELDS } from "../../../types/tsp-daily-indicators.ts";
 
@@ -28,6 +28,16 @@ test("headline projection uses bounded display fields and drops unsafe or creden
   } } }, ["secret"], false);
   expect(dto).toEqual({ kind: "news", symbol: "AAPL", status: "available",
     articles: [{ title: "Title", publishedAt, publisher: "Publisher", url: "https://example.com/public" }] });
+});
+
+test("later path discovery hides affected cards and retains unaffected references", () => {
+  const path = String.raw`C:\private\report.html`;
+  const article = { title: "Report " + path, publishedAt: "2026-10-23T07:00:00Z", origins: [{ publisher: "Source", url: "https://example.org/news" }] };
+  const card = projectResearchMarketCard("research_news", { details: { symbol: "AAPL", news: { status: "available", articles: [article] } } }, [], false)!;
+  expect(card.kind).toBe("news");
+  expect(redactResearchMarketCard(card, ["/unrelated/report.html"])).toBe(card);
+  expect(redactResearchMarketCard(card, [path])).toEqual({ kind: "unavailable", label: "news" });
+  expect(card.kind).toBe("news");
 });
 
 test("TSP daily card preserves all fields and rejects partial or malformed replays", () => {

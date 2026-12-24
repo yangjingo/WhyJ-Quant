@@ -240,7 +240,7 @@ try {
   await rpc('cancel', [running.identity]);
   const cancelled = await waitFor(snapshot, value => value.state === 'cancelled', 'cancelled research');
   assert.equal(cancelled.identity.runId, runId);
-  assert(cancelled.turns.some(turn => turn.text.includes(question)), 'Synthetic research history was lost');
+  assert(cancelled.turns.some(turn => turn.role === 'user' && turn.blocks.some(block => block.type === 'markdown' && block.text.includes(question))), 'Synthetic research history was lost');
   assert.equal((await providerState()).requests, 1);
   result.checks.push('incompatible CLI leaves the owner intact and explicit cancellation keeps the original history');
   if (desktop) {

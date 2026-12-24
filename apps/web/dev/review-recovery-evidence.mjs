@@ -17,8 +17,8 @@ export async function captureRecovery({ browser, output }) {
           const market = { refreshedAt: '', quotes: [], source: { provider: null, updatedAt: null, available: 0, total: 0 } };
           const output = { conclusion: { statement: null, confidence: null, boundary: null, settled: false }, evidence: [], artifacts: [] };
           const snapshot = { identity, revision: 2, state: initialState, turns: [
-            { id: 'fixture-run-user', role: 'user', text: '这是隔离验证的示例问题。', state: 'settled', at: '2026-10-29T00:00:00Z' },
-            { id: 'fixture-run-assistant', role: 'assistant', text: '之前的部分回答已保存。', state: initialState, at: '2026-10-29T00:00:00Z' },
+            { id: 'fixture-run-user', role: 'user', blocks: [{ type: 'markdown', id: 'm0', revision: 1, text: '这是隔离验证的示例问题。' }], state: 'settled', at: '2026-10-29T00:00:00Z' },
+            { id: 'fixture-run-assistant', role: 'assistant', blocks: [{ type: 'markdown', id: 'm0', revision: 1, text: '之前的部分回答已保存。' }], state: initialState, at: '2026-10-29T00:00:00Z' },
           ], recovery: { runId: identity.runId, unconfirmedTools: initialState === 'interrupted' ? 0 : 1, acknowledgementRequired: true }, market, output };
           window.fixtureCalls = { submits: 0, acknowledgements: 0 };
           window.fetch = async (input, init = {}) => {

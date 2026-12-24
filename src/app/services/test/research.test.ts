@@ -7,8 +7,9 @@ import { DEFAULT_SETTINGS } from "../../../types/config.ts";
 import { acquireResourceLeases, createWorkbenchSessionStore, listArtifacts, loadArtifactSnapshot, readSettings, saveSettings, resolveWorkbenchSessionsDir } from "../../../storage/index.ts";
 import { createDefaultSessionDependencies } from "../../../runtime/session-dependencies.ts";
 import { createResearchService as createWorkbenchService } from "../research.ts";
+import { projectBlocks, ReplyBlocks } from "../reply-blocks.ts";
 import { startWorkbenchServer, WORKBENCH_ASSETS_ROOT } from "../../workbench/server.ts";
-import type { ArtifactSummary, SavedResearch, SessionSnapshot, WorkbenchClient } from "../../../types/workbench.ts";
+import { markdownBlocks, turnText, type ArtifactSummary, type SavedResearch, type SessionSnapshot, type ToolActivity, type Turn, type WorkbenchClient } from "../../../types/workbench.ts";
 import { openTerminalSession } from "../../host/terminal-session.ts";
 import { createTerminalClient } from "../../host/terminal-client.ts";
 import { createQuantResearchAgent } from "../../../runtime/quant-harness.ts";
@@ -54,7 +55,7 @@ let releaseThinking: (() => void) | undefined;
 let streamCredential = KEY;
 let syntheticReportPath = "";
 let historySeed: Promise<void> | undefined;
-let reply: string | undefined;
+let reply: string | undefined, preface: string | undefined;
 let scriptedCalls: Array<(payload: Record<string, unknown>) => Array<{ name: string; args: unknown }>>;
 let answerText: string;
 beforeEach(() => {
@@ -62,7 +63,7 @@ beforeEach(() => {
   process.env.OHQUANT_DIR = root; process.env.NO_PROXY = "127.0.0.1,localhost";
   previousSkills = process.env.OHQUANT_SKILLS_DIR; process.env.OHQUANT_SKILLS_DIR = join(root, "skills");
   previousLeaseRoot = process.env.WHYJ_RESOURCE_LEASE_ROOT; process.env.WHYJ_RESOURCE_LEASE_ROOT = join(root, "lease-registry");
-  mode = "answer"; requests = []; toolSent = false; reached = undefined; releasePreparation = undefined; releaseThinking = undefined; streamCredential = KEY; gatedAnswer = undefined; scriptedCalls = []; reply = undefined;
+  mode = "answer"; requests = []; toolSent = false; reached = undefined; releasePreparation = undefined; releaseThinking = undefined; streamCredential = KEY; gatedAnswer = undefined; scriptedCalls = []; reply = undefined; preface = undefined;
   answerText = `这是同一核心会话的回答，仅作假设计算。${KEY}`;
   model = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
     const payload = await request.json() as Record<string, unknown>; requests.push(payload); reached?.();
@@ -94,7 +95,7 @@ beforeEach(() => {
     const call = !!scripted || ["tool", "preparing", "bad-tool", "pure-failure", "tool-thinking"].includes(mode) && !toolSent;
     if (call) toolSent = true;
     const args = JSON.stringify({ shares: mode === "bad-tool" || mode === "pure-failure" ? KEY : 100, costPerShare: 10, observedClose: 12, observationDate: "2026-10-23", currency: "CNY", changes: [-0.1, 0, 0.1] });
-    const delta = scripted ? { role: "assistant", tool_calls: scripted.map((item, index) => ({ index, id: `service-step-${requests.length}-${index}`, type: "function", function: { name: item.name, arguments: JSON.stringify(item.args) } })) }
+    const delta = scripted ? { role: "assistant", content: preface, tool_calls: scripted.map((item, index) => ({ index, id: `service-step-${requests.length}-${index}`, type: "function", function: { name: item.name, arguments: JSON.stringify(item.args) } })) }
       : call ? { role: "assistant", tool_calls: [{ index: 0, id: "core-tool-101", type: "function", function: { name: "calculate_position_scenarios", arguments: args } }] }
       : mode === "empty" ? { role: "assistant", content: "" } : { role: "assistant", content: reply ?? answerText };
     const chunk = { id: "fixture", object: "chat.completion.chunk", created: 0, model: String(payload.model) };
@@ -211,6 +212,82 @@ test("keeps fallback and manual session titles when optional naming fails or arr
   expect((await service.client.workspaces()).find(item => item.sessionId === second.sessionId)?.name).toBe("My manual title");
   expect(calls).toBe(2);
 });
+test("ordered streaming slots survive reverse completion, duplicate calls, corrections and split secrets", () => {
+  const reply = new ReplyBlocks();
+  const text = (text: string) => ({ type: "text", text });
+  const tool = (id: string) => ({ type: "toolCall", id });
+  const completed = (id: string, symbol: string): ToolActivity => ({ id, name: "research_news", state: "completed",
+    marketCard: { kind: "news", symbol, articles: [], status: "empty" } });
+  let turn: Turn = { id: "answer", role: "assistant", blocks: [], state: "running", at: "2026-01-01", activity: [] };
+  const publish = (revision: number, activity: readonly ToolActivity[] = turn.activity!) => {
+    const blocks = projectBlocks(reply.slots, turn, activity, [KEY], revision, true);
+    turn = { ...turn, blocks, activity };
+    return blocks;
+  };
+  reply.update([text("A"), tool("B")], false);
+  const [a] = publish(1);
+  reply.update([text("A"), tool("B"), text("C"), tool("D"), tool("B")], false);
+  const [, c] = publish(2);
+  const d = completed("D", "000300.SH"), b = completed("B", "600519.SH");
+  const partial = publish(3, [d]);
+  expect(partial.map(block => block.type)).toEqual(["markdown", "markdown", "genui"]);
+  const full = publish(4, [d, b]);
+  expect(full.map(block => block.type === "markdown" ? block.text : block.toolCallId)).toEqual(["A", "B", "C", "D"]);
+  expect(full[0]).toBe(a); expect(full[2]).toBe(c); expect(full[3]).toBe(partial[2]);
+  expect(publish(5, structuredClone([d, b]))).toBe(full);
+  reply.update([text("A"), tool("B"), text("Corrected"), tool("D")], true);
+  const corrected = publish(6, [d, completed("B", "000001.SZ")]);
+  expect(corrected.map(block => block.id)).toEqual(full.map(block => block.id));
+  expect(corrected.map(block => block.revision)).toEqual([1, 6, 6, 3]);
+  reply.update([text(KEY.slice(0, 9)), tool("E"), text(KEY.slice(9))], true);
+  publish(7, [d, b, completed("E", "600519.SH")]);
+  expect(turnText(turn)).toBe("ACorrected\n\n[REDACTED]");
+  expect(JSON.stringify(turn)).not.toContain(KEY.slice(0, 9));
+});
+
+test("Host publishes only ordered blocks and preserves late redaction through checkpoint and reconnect", async () => {
+  const path = "/reports/deferred.html";
+  preface = "Before " + path;
+  reply = "After";
+  scriptedCalls = [() => [{ name: "fetch_bars", args: { symbol: "600519.SH" } }]];
+  service = createWorkbenchService({ cwd: root, dependencies: () => {
+    const deps = createDefaultSessionDependencies({ cwd: root });
+    return { ...deps, tools: deps.tools.map(tool => tool.name !== "fetch_bars" ? tool : { ...tool, async execute() {
+      return { content: [{ type: "text" as const, text: "HTML: " + path }], details: { symbol: "600519.SH" } };
+    } }) };
+  } });
+  const { client } = service, identity = await client.identity();
+  const snapshots: SessionSnapshot[] = [];
+  const detach = client.subscribe(event => { if (event.type === "snapshot") snapshots.push(event.snapshot); });
+  await client.submit(await requestFor(client, identity, "Read market data"));
+  const latest = await terminal(client, identity.sessionId), turn = latest.turns.at(-1)!;
+  detach();
+  expect(latest.state).toBe("settled");
+  expect(turn.blocks.map(block => block.type)).toEqual(["markdown", "genui", "markdown"]);
+  expect(turn.blocks[1]).toMatchObject({ toolCallId: turn.activity![0]!.id });
+  expect(turnText(turn)).toBe("Before [REDACTED]\n\nAfter");
+  const first = snapshots.find(snapshot => snapshot.turns.at(-1)?.activity?.[0]?.state === "running")!.turns.at(-1)!;
+  expect(first.blocks[0]!.id).toBe(turn.blocks[0]!.id);
+  expect(first.blocks[0]!.revision).toBeLessThan(turn.blocks[0]!.revision);
+  expect(JSON.stringify(latest)).not.toContain(path);
+  expect(latest.turns.every(turn => !("text" in turn))).toBe(true);
+  await service.close();
+  service = createWorkbenchService({ cwd: root });
+  expect(await service.client.transcript(identity.sessionId)).toEqual(latest.turns);
+});
+
+test("cancelling an open answer keeps the published text without releasing a withheld secret prefix", async () => {
+  mode = "stream-report"; syntheticReportPath = KEY; toolSent = true;
+  const { client, identity, submit } = await setup();
+  const run = await submit("Stop an open answer");
+  for (let i = 0; i < 150 && !turnText((await client.session(identity.sessionId)).turns.at(-1)).includes("Report: "); i++) await Bun.sleep(10);
+  await client.cancel({ workspaceId: identity.workspaceId, ...run });
+  const stopped = await client.session(identity.sessionId);
+  expect(stopped.state).toBe("cancelled");
+  expect(turnText(stopped.turns.at(-1))).toContain("Report: ");
+  expect(JSON.stringify(stopped)).not.toContain(KEY.slice(0, 12));
+});
+
 test("retains both confirmed comparison instruments and names after a code-only follow-up and restart", async () => {
   const rows = [{ code: "600519.SH", name: "贵州茅台" }, { code: "000001.SZ", name: "平安银行" }];
   service = createWorkbenchService({ cwd: root, dependencies: () => {
@@ -227,11 +304,16 @@ test("retains both confirmed comparison instruments and names after a code-only 
   } });
   const identity = await service.client.identity();
   const summary = async () => (await service!.client.workspaces()).find(item => item.sessionId === identity.sessionId);
+  const snapshots: SessionSnapshot[] = [];
+  service.client.subscribe(event => { if (event.type === "snapshot") snapshots.push(event.snapshot); });
   const expected = rows.map(row => ({ ...row, kind: "security" as const }));
   scriptedCalls = [() => [{ name: "search_symbols", args: { keyword: "贵州茅台和平安银行" } }]];
   await service.client.submit(await requestFor(service.client, identity, "比较贵州茅台和平安银行"));
   expect((await terminal(service.client, identity.sessionId)).state).toBe("settled");
   expect((await summary())?.instruments).toEqual(expected);
+  expect(snapshots.every((frame, i) => !i || frame.revision! > snapshots[i - 1]!.revision!)).toBe(true);
+  expect(snapshots.at(-1)?.summary).toEqual(await summary());
+  expect((await service.client.session(identity.sessionId)).summary).toEqual(await summary());
   scriptedCalls = [() => [{ name: "fetch_bars", args: { symbol: "600519.SH" } }]];
   await service.client.submit(await requestFor(service.client, identity, "再看看贵州茅台的行情"));
   const followUp = await terminal(service.client, identity.sessionId);
@@ -372,13 +454,42 @@ test("terminal queue reference work cannot retarget a later run after its origin
     await client.cancel({ ...identity, runId: second.runId });
   } finally { release(); releasePreparation?.(); await queued?.catch(() => {}); spy.mockRestore(); }
 });
+test("renaming during a run publishes the new summary only after the write commits", async () => {
+  mode = "preparing";
+  let entered!: () => void, release!: () => void;
+  const started = new Promise<void>(resolve => { entered = resolve; }), gate = new Promise<void>(resolve => { release = resolve; });
+  const store = createWorkbenchSessionStore();
+  service = createWorkbenchService({ cwd: root, store: { ...store, async save(record, revision) {
+    if (record.manualTitle) { entered(); await gate; }
+    return store.save(record, revision);
+  } } });
+  const client = service.client, identity = await client.identity();
+  await client.submit(await requestFor(client, identity, "Before rename"));
+  await preparing(client, identity.sessionId);
+  const before = await client.session(identity.sessionId), title = "During run";
+  const rename = client.renameSession({ workspaceId: identity.workspaceId, sessionId: identity.sessionId, title, expectedRevision: before.revision! });
+  try {
+    await started;
+    expect((await client.session(identity.sessionId)).summary).toEqual(before.summary);
+    expect((await client.workspaces())[0]).toEqual(before.summary!);
+  } finally { release(); releasePreparation!(); }
+  await rename;
+  const finished = await terminal(client, identity.sessionId);
+  expect(finished.summary?.name).toBe(title);
+  expect(store.load(identity.workspaceId, identity.sessionId).record.name).toBe(title);
+});
+
 test("public automatic and explicit titles redact configured credentials before truncation", async () => {
   const long = KEY + "-long-credential-suffix-123456";
   const settings = readSettings(); settings.providers!.custom!.apiKey = long; saveSettings(settings);
   const { client, identity, submit } = await setup(); await submit(long + " title"); await terminal(client, identity.sessionId);
   expect(JSON.stringify(await client.workspaces())).not.toContain(long.slice(0, 32));
   expect((await client.workspaces())[0]!.name).toContain("[REDACTED]");
+  const snapshots: SessionSnapshot[] = [];
+  client.subscribe(event => { if (event.type === "snapshot") snapshots.push(event.snapshot); });
   await client.renameSession({ workspaceId: identity.workspaceId, sessionId: identity.sessionId, title: long + " renamed", expectedRevision: (await client.session(identity.sessionId)).revision! });
+  expect(snapshots).toHaveLength(1);
+  expect(snapshots[0]).toEqual(await client.session(identity.sessionId));
   expect(JSON.stringify(await client.workspaces())).not.toContain(long);
   expect(JSON.stringify(createWorkbenchSessionStore().load(identity.workspaceId, identity.sessionId).record)).not.toContain(long);
 });
@@ -388,7 +499,7 @@ test("supported data-source credentials are redacted in actual-core public answe
   reply = "Visible " + tokens.join(" / "); const { client, identity, submit } = await setup();
   await submit("Report synthetic fixture text"); const snapshot = await terminal(client, identity.sessionId);
   for (const token of tokens) expect(JSON.stringify(snapshot)).not.toContain(token);
-  expect(snapshot.turns[1]?.text).toContain("Visible");
+  expect(turnText(snapshot.turns[1])).toContain("Visible");
 });
 test("unavailable explicit references are rejected before a provider call but literal text is allowed", async () => {
   const { client, identity, submit } = await setup();
@@ -920,7 +1031,7 @@ test("terminal references expand in the Host while browser references are reject
   expect(completed.state).toBe("settled"); expect(requests).toHaveLength(1);
   expect(JSON.stringify(requests[0]?.messages)).toContain("PRIVATE_REFERENCE_CONTENT");
   expect(JSON.stringify(requests[0]?.messages).length).toBeGreaterThan(16000);
-  expect(completed.turns[0]?.text).toBe(text); expect(JSON.stringify(completed)).not.toContain("PRIVATE_REFERENCE_CONTENT");
+  expect(turnText(completed.turns[0])).toBe(text); expect(JSON.stringify(completed)).not.toContain("PRIVATE_REFERENCE_CONTENT");
   const context = await remote.context(identity);
   expect(context.messages).toContainEqual({ role: "user", text });
   expect(JSON.stringify(context.messages)).not.toContain("PRIVATE_REFERENCE_CONTENT");
@@ -957,7 +1068,7 @@ test("terminal skill images use the original handler and journal without replayi
   expect(JSON.stringify(requests[0])).toContain(`data:image/png;base64,${pixels}`);
   expect(JSON.stringify(requests[0])).toContain("Explain the fixture");
   const snapshot = await remote.session(identity.sessionId), context = await remote.context(identity);
-  expect(snapshot.state).toBe("settled"); expect(snapshot.turns[0]?.text).toBe("SKILL.host-fixture");
+  expect(snapshot.state).toBe("settled"); expect(turnText(snapshot.turns[0])).toBe("SKILL.host-fixture");
   expect(JSON.stringify(snapshot)).not.toContain(pixels); expect(JSON.stringify(context)).not.toContain(pixels);
   const files = readdirSync(join(root, "sessions"), { recursive: true }).filter(name => String(name).endsWith(".jsonl"));
   expect(files).toHaveLength(1);
@@ -1111,7 +1222,7 @@ test("terminal resume imports the original legacy journal once, excludes private
   await service.client.deleteSession!({ workspaceId: identity.workspaceId, sessionId: last.identity.sessionId, expectedRevision: last.revision! });
   const reopened = await service.terminal.command(await requestFor(service.client, identity, `/resume ${legacy.metadata.id}`));
   expect(reopened.selectedSessionId).not.toBe(last.identity.sessionId);
-  expect((await service.client.session(reopened.selectedSessionId!)).turns.map(turn => turn.text).join("\n")).toContain("明确继续旧上下文");
+  expect((await service.client.session(reopened.selectedSessionId!)).turns.map(turnText).join("\n")).toContain("明确继续旧上下文");
   expect(requests).toHaveLength(calls);
 });
 
@@ -1293,7 +1404,7 @@ test("structured terminal research declares its task and prompts once in the ori
   const old = inspected.result.data as ResearchTaskSnapshot;
   const next = await remote.submitResearch({ ...input, requestId: "structured-stale", expectedRevision: completed.revision!, expectedTaskRevision: "obsolete" });
   const failed = await terminal(client, next.sessionId);
-  expect(failed.state).toBe("failed"); expect(failed.turns.at(-1)?.text).toContain("Stale or invalid task revision");
+  expect(failed.state).toBe("failed"); expect(turnText(failed.turns.at(-1))).toContain("Stale or invalid task revision");
   expect(requests).toHaveLength(1);
   expect((await service.terminal.command(await requestFor(client, identity, "/resume --task"))).result.data).toMatchObject({ task: { revision: old.task!.revision } });
   expect(readdirSync(join(root, "sessions"), { recursive: true }).filter(name => String(name).endsWith(".jsonl"))).toHaveLength(1);
@@ -1346,7 +1457,7 @@ test("structured declaration remains inspectable when reference expansion fails 
   const input = { workspaceId: identity.workspaceId, sessionId: identity.sessionId, requestId: "task-reference-failure",
     expectedRevision: (await client.session(identity.sessionId)).revision!, expectedTaskRevision: null, task };
   const run = await service.terminal.submitResearch(input), failed = await terminal(client, identity.sessionId);
-  expect(failed.state).toBe("failed"); expect(failed.turns.at(-1)?.text).toContain("引用无法读取"); expect(requests).toHaveLength(0);
+  expect(failed.state).toBe("failed"); expect(turnText(failed.turns.at(-1))).toContain("引用无法读取"); expect(requests).toHaveLength(0);
   const current = await service.terminal.command(await requestFor(client, identity, "/resume --task"));
   expect(current.result.data).toMatchObject({ task: { spec: task } });
   const deps = createDefaultSessionDependencies({ cwd: root });
@@ -1928,7 +2039,7 @@ test("terminal automatic reports survive detach and restart, preserving fixed ve
   await view.detach(); releasePreparation!();
   phase("auto-report-wait-first"); const first = await terminal(service.client, firstRun.sessionId);
   expect(first.state).toBe("settled"); expect(first.output.artifacts).toHaveLength(1);
-  expect(first.turns.at(-1)?.text).toContain("自动报告已保存");
+  expect(turnText(first.turns.at(-1))).toContain("自动报告已保存");
   const report = first.output.artifacts[0]!;
   expect(report).toMatchObject({ runId: firstRun.runId, version: 1 });
   const saved = loadArtifactSnapshot(`${report.id}@${report.sha256}`);
@@ -2078,16 +2189,24 @@ test("shared AppRuntime opens the restored report from its Host cwd and refreshe
   service = createWorkbenchService({ cwd: root, dependencies: () => createDefaultSessionDependencies({ cwd: root }) });
   host = startWorkbenchServer({ service, port: 0, assetsRoot: join(root, "assets") });
   const connection = { ...await host.ready, started: false }, messages: UIMessage[][] = [], directories: Array<string | null> = [], opened: string[] = [];
-  const runtime = new AppRuntime({ onMessages: value => messages.push(value), onActivity() {}, onArtifactCwd: value => directories.push(value) },
+  let observed = -1;
+  const waitForView = async (sessionId: string) => {
+    const saved = await terminal(service!.client, sessionId);
+    for (let n = 0; n < 100 && observed < saved.revision!; n++) await Bun.sleep(10);
+    expect(observed).toBe(saved.revision!);
+    return saved;
+  };
+  const runtime = new AppRuntime({ onMessages: value => messages.push(value), onActivity() {}, onArtifactCwd: value => directories.push(value),
+    onRecoverySnapshot: value => { observed = value.revision!; } },
     async () => [], async () => [], { host: connection }, undefined, undefined, 1000, 0, {}, undefined, path => opened.push(path));
   try {
     phase("app-restore-bootstrap"); await runtime.bootstrap();
     expect(directories.at(-1)).toBe(root);
     phase("app-restore-submit-first"); await runtime.submit("分析 SPY 风险，恢复之前的研究");
     phase("app-restore-wait-first");
-    const id = (await service.client.identity()).sessionId, first = await terminal(service.client, id), report = first.output.artifacts[0]!;
+    const id = (await service.client.identity()).sessionId, first = await waitForView(id), report = first.output.artifacts[0]!;
     phase("app-restore-submit-later"); await runtime.submit("这次后续讨论不属于报告");
-    phase("app-restore-wait-later"); await terminal(service.client, id);
+    phase("app-restore-wait-later"); await waitForView(id);
     const calls = requests.length;
     phase("app-restore-open-report"); await runtime.restoreArtifact(`${report.id}@${report.sha256}`);
     expect(opened).toHaveLength(1); expect(readFileSync(opened[0]!, "utf8")).toBe(loadArtifactSnapshot(`${report.id}@${report.sha256}`)!.html);
@@ -2128,7 +2247,8 @@ test("terminal report restoration rejects a running owner and altered provenance
   try {
     phase("reject-restore-check-provenance"); const rejected = await service.terminal.restoreReport({ ...request, requestId: "altered-report" });
     expect(rejected.result.success).toBe(false); expect(rejected.filePath).toBeUndefined();
-    expect(await client.session(identity.sessionId)).toEqual({ ...targetBefore, revision: targetBefore.revision! + 2 });
+    const revision = targetBefore.revision! + 2;
+    expect(await client.session(identity.sessionId)).toEqual({ ...targetBefore, revision, summary: { ...targetBefore.summary!, revision } });
     expect(await client.session(source.sessionId)).toEqual(beforeSource);
     expect(loadArtifactSnapshot(reportId)).toEqual(fixed);
     expect(requests).toHaveLength(calls);
@@ -2215,9 +2335,9 @@ test("automatic report failure preserves the answer and damaged report without c
   await service.terminal.submit(await requestFor(client, identity, "分析 SPY 风险"));
   const finished = await terminal(client, identity.sessionId);
   expect(finished.state).toBe("settled");
-  expect(finished.turns.at(-1)?.text).toContain("同一核心会话的回答");
-  expect(finished.turns.at(-1)?.text).toContain("自动报告生成失败");
-  expect(finished.turns.at(-1)?.text).not.toContain("自动报告已保存");
+  expect(turnText(finished.turns.at(-1))).toContain("同一核心会话的回答");
+  expect(turnText(finished.turns.at(-1))).toContain("自动报告生成失败");
+  expect(turnText(finished.turns.at(-1))).not.toContain("自动报告已保存");
   expect(finished.output.artifacts).toHaveLength(0);
   expect(readFileSync(damaged, "utf8")).toBe("preserve damaged report");
 });
@@ -2291,7 +2411,7 @@ test("cancellation after automatic report storage retains the report and cannot 
     expect(cancelled.state).toBe("cancelled");
     expect(cancelled.output.artifacts).toHaveLength(1);
     expect(cancelled.output.artifacts[0]?.runId).toBe(run.runId);
-    expect(cancelled.turns.at(-1)?.text).not.toContain("自动报告已保存");
+    expect(turnText(cancelled.turns.at(-1))).not.toContain("自动报告已保存");
     await service.close(); service = createWorkbenchService({ cwd: root });
     expect(await service.client.session(identity.sessionId)).toEqual(cancelled);
     expect(requests).toHaveLength(1);
@@ -2306,8 +2426,8 @@ test("terminal answer review is committed by the Host with no view attached", as
   await service.terminal.submit(await requestFor(client, identity, "分析 SPY 风险并解释绩效口径"));
   const finished = await terminal(client, identity.sessionId);
   expect(finished.state).toBe("settled");
-  expect(finished.turns.at(-1)?.text).toContain(answerText);
-  expect(finished.turns.at(-1)?.text).toContain("绩效口径回答需要复核");
+  expect(turnText(finished.turns.at(-1))).toContain(answerText);
+  expect(turnText(finished.turns.at(-1))).toContain("绩效口径回答需要复核");
   expect(finished.output.artifacts).toHaveLength(0); expect(listArtifacts()).toHaveLength(0);
   await service.close(); service = createWorkbenchService({ cwd: root });
   expect(await service.client.session(identity.sessionId)).toEqual(finished);
@@ -2348,7 +2468,7 @@ test("terminal view detaches during execution, reconnects to the completed run a
     for (let n = 0; n < 100 && second.snapshot?.state !== "settled"; n++) await Bun.sleep(10);
     expect(second.snapshot?.identity.runId).toBe(accepted.runId);
     expect(second.snapshot?.state).toBe("settled");
-    expect(second.snapshot?.turns[1]?.text).toContain("同一核心会话");
+    expect(turnText(second.snapshot?.turns[1])).toContain("同一核心会话");
     mode = "hold";
     const target = await second.submit("只取消这一轮");
     const remote = createTerminalClient(connection), other = await remote.createSession();
@@ -2420,7 +2540,7 @@ test("explicit clarification survives restart without replay and an HTTP answer 
   const asked = await client.submit(original);
   const waiting = await terminal(client, identity.sessionId);
   expect(waiting.state).toBe("needs_input");
-  expect(waiting.turns[1]).toMatchObject({ state: "needs_input", text: "请补充研究范围？[REDACTED]" });
+  expect(waiting.turns[1]).toMatchObject({ state: "needs_input", blocks: [{ type: "markdown", text: "请补充研究范围？[REDACTED]" }] });
   expect(waiting.turns[1]?.endedAt).toBeTruthy();
   expect(waiting.turns[1]?.activity?.[0]).toMatchObject({ name: "ask_user", state: "completed", title: "澄清研究问题" });
   expect(requests).toHaveLength(1);
@@ -2453,7 +2573,7 @@ test("explicit clarification survives restart without replay and an HTTP answer 
   expect(result.sessionId).toBe(identity.sessionId); expect(result.runId).not.toBe(asked.runId);
   const answered = await terminal(service.client, identity.sessionId);
   expect(answered.state).toBe("settled"); expect(answered.turns[1]).toEqual(waiting.turns[1]);
-  expect(answered.turns[2]).toMatchObject({ operation: "followup", previousRunId: asked.runId, text: input.text });
+  expect(answered.turns[2]).toMatchObject({ operation: "followup", previousRunId: asked.runId, blocks: markdownBlocks(input.text) });
   expect(JSON.stringify(requests.at(-1)?.messages)).toContain("请补充研究范围");
   expect(JSON.stringify(requests.at(-1)?.messages)).toContain(input.text);
   expect(requests).toHaveLength(2);
@@ -2472,7 +2592,7 @@ test("clarification stops later tools in the same batch without bypassing the ex
   const client = service.client, identity = await client.identity();
   await client.submit(await requestFor(client, identity, "先询问再计算"));
   const waiting = await terminal(client, identity.sessionId);
-  expect(waiting.state).toBe("needs_input"); expect(waiting.turns[1]?.text).toBe("先确认范围。");
+  expect(waiting.state).toBe("needs_input"); expect(turnText(waiting.turns[1])).toBe("先确认范围。");
   expect(policyCalls).toEqual(["ask_user"]); expect(calculations).toBe(0); expect(requests).toHaveLength(1);
   expect(waiting.turns[1]?.activity?.find(item => item.name === "calculate_position_scenarios")?.state).not.toBe("completed");
 });
@@ -2484,7 +2604,7 @@ test("blank clarification fails validation without inventing a waiting user ques
   expect(finished.state).toBe("settled");
   expect(finished.turns[1]?.activity?.[0]).toMatchObject({ name: "ask_user", state: "failed" });
   expect(finished.recovery).toBeUndefined();
-  expect(finished.turns[1]?.text).toContain("同一核心会话的回答");
+  expect(turnText(finished.turns[1])).toContain("同一核心会话的回答");
 });
 
 test("cancelling a delayed clarification prevents a late needs_input state", async () => {
@@ -2505,7 +2625,7 @@ test("cancelling a delayed clarification prevents a late needs_input state", asy
     await cancelled; release(); await cancelling;
     const stopped = await client.session(identity.sessionId);
     expect(stopped.state).toBe("cancelled"); expect(states).not.toContain("needs_input");
-    expect(stopped.turns[1]?.text).not.toContain("迟到的问题");
+    expect(turnText(stopped.turns[1])).not.toContain("迟到的问题");
   } finally { release(); detach(); }
 });
 
@@ -2669,11 +2789,14 @@ test("continue rejects incomplete or ambiguous prior activity without changing t
   const first = await submit("检查历史工具记录"); await terminal(client, identity.sessionId); await service!.close();
   const store = createWorkbenchSessionStore(), template = store.load(identity.workspaceId, identity.sessionId).record;
   const assistant = template.snapshot.turns.find(turn => turn.role === "assistant")!;
+  const saved = store.load(identity.workspaceId, identity.sessionId);
+  await expect(store.save({ ...template, snapshot: { ...template.snapshot, turns: [...template.snapshot.turns, assistant] } }, saved.revision))
+    .rejects.toMatchObject({ code: "ESTORAGEFORMAT" });
+  expect(store.load(identity.workspaceId, identity.sessionId)).toEqual(saved);
   const variants: Array<{ label: string; turns: SessionSnapshot["turns"] }> = [
     { label: "missing assistant", turns: template.snapshot.turns.filter(turn => turn.role !== "assistant") },
     { label: "missing activity", turns: template.snapshot.turns.map(turn => turn.role === "assistant" ? { ...turn, activity: undefined, state: "running" } : turn) },
     { label: "wrong role", turns: template.snapshot.turns.map(turn => turn.role === "assistant" ? { ...turn, role: "user", state: "running" } : turn) },
-    { label: "duplicate assistant", turns: [...template.snapshot.turns, assistant].map(turn => turn.role === "assistant" ? { ...turn, state: "running" } : turn) },
     { label: "duplicate tool identity", turns: template.snapshot.turns.map(turn => turn.role === "assistant" ? { ...turn, state: "running", activity: [...turn.activity!, ...turn.activity!] } : turn) },
   ];
   for (const variant of variants) {
@@ -2712,7 +2835,7 @@ test("cancelling a started effect requires persisted acknowledgement before a ne
   const cancelled = await client.session(identity.sessionId), count = requests.length;
   expect(cancelled.state).toBe("cancelled"); expect(cancelled.turns.at(-1)?.activity?.[0]?.state).toBe("cancelled");
   expect(cancelled.recovery).toMatchObject({ runId: first.runId, unconfirmedTools: 1, acknowledgementRequired: true });
-  const store = createWorkbenchSessionStore(); expect(store.load(identity.workspaceId, identity.sessionId).record.version).toBe(2);
+  const store = createWorkbenchSessionStore(); expect(store.load(identity.workspaceId, identity.sessionId).record.version).toBe(3);
   await expect(client.submit(await requestFor(client, identity, "未经核对"))).rejects.toMatchObject({ code: "RECONCILE_REQUIRED" });
   expect(requests).toHaveLength(count); expect(effects).toBe(1);
   await service.close(); service = createWorkbenchService({ cwd: root });
@@ -2730,13 +2853,13 @@ test("cancelling a started effect requires persisted acknowledgement before a ne
   expect((await service.client.session(identity.sessionId)).recovery?.acknowledgementRequired).toBe(false);
   const next = await service.client.submit(await requestFor(service.client, identity, "核对后提出新问题"));
   expect(next.runId).not.toBe(first.runId); expect((await terminal(service.client, identity.sessionId)).state).toBe("settled");
-  expect(effects).toBe(1); expect(store.load(identity.workspaceId, identity.sessionId).record.version).toBe(2);
+  expect(effects).toBe(1); expect(store.load(identity.workspaceId, identity.sessionId).record.version).toBe(3);
 }, 30000);
 
-test("legacy cancelled effect is gated without rewriting v1 until acknowledgement; pure cancellation stays usable", async () => {
+test("cancelled effects without recovery metadata require acknowledgement while pure cancellations remain usable", async () => {
   mode = "tool";
   const { client, identity, submit } = await setup();
-  const first = await submit("旧版取消记录"); await terminal(client, identity.sessionId); await service!.close();
+  const first = await submit("取消未核对记录"); await terminal(client, identity.sessionId); await service!.close();
   const store = createWorkbenchSessionStore(), template = store.load(identity.workspaceId, identity.sessionId).record;
   for (const [name, expectedGate] of [["calculate_position_scenarios", false], ["fetch_bars", true]] as const) {
     const current = store.load(identity.workspaceId, identity.sessionId);
@@ -2750,7 +2873,7 @@ test("legacy cancelled effect is gated without rewriting v1 until acknowledgemen
     if (expectedGate) {
       await expect(service.client.submit(await requestFor(service.client, identity, "未核对"))).rejects.toMatchObject({ code: "RECONCILE_REQUIRED" });
       await service.client.acknowledgeInterruption!({ workspaceId: identity.workspaceId, sessionId: identity.sessionId, runId: first.runId, expectedRevision: projected.revision! });
-      expect(store.load(identity.workspaceId, identity.sessionId).record.version).toBe(2);
+      expect(store.load(identity.workspaceId, identity.sessionId).record.version).toBe(3);
     }
     await service.close(); service = undefined;
   }
@@ -2779,7 +2902,7 @@ test("a cancellation acknowledgement becomes visible only after its checkpoint c
     await expect(restored.submit({ ...await requestFor(restored, identity, "不能越过未提交的确认") })).rejects.toMatchObject({ code: "SESSION_BUSY" });
     release(); await ack;
     expect((await restored.session(identity.sessionId)).recovery?.acknowledgementRequired).toBe(false);
-    expect(store.load(identity.workspaceId, identity.sessionId).record.version).toBe(2);
+    expect(store.load(identity.workspaceId, identity.sessionId).record.version).toBe(3);
   } finally { release(); await ack.catch(() => {}); detach(); }
 });
 
@@ -2889,17 +3012,17 @@ test("failed effect remains gated when the enclosing run fails and after restart
   expect(requests).toHaveLength(count); expect(effects).toBe(1);
 }, 30000);
 
-test("legacy failed effect is gated across terminal states without rewriting v1", async () => {
+test("failed effects without recovery metadata require acknowledgement across terminal states", async () => {
   mode = "tool";
   const { client, identity, submit } = await setup();
-  const first = await submit("旧版工具记录"); await terminal(client, identity.sessionId); await service!.close(); service = undefined;
+  const first = await submit("工具未核对记录"); await terminal(client, identity.sessionId); await service!.close(); service = undefined;
   const store = createWorkbenchSessionStore(), template = store.load(identity.workspaceId, identity.sessionId).record;
   for (const state of ["failed", "settled", "needs_input", "interrupted"] as const) {
     const sessionId = randomUUID();
-    const legacy = { ...template, sessionId, snapshot: { ...template.snapshot, identity: { ...template.snapshot.identity, sessionId }, state,
+    const unconfirmed = { ...template, sessionId, snapshot: { ...template.snapshot, identity: { ...template.snapshot.identity, sessionId }, state,
       turns: template.snapshot.turns.map(turn => turn.role === "assistant" ? { ...turn, state,
         activity: turn.activity?.map(item => ({ ...item, name: "fetch_bars", state: "failed" as const })) } : turn) } };
-    await store.save(legacy, null);
+    await store.save(unconfirmed, null);
     const original = store.load(identity.workspaceId, sessionId);
     service = createWorkbenchService({ cwd: root });
     const restored = await service.client.session(sessionId);
@@ -2907,7 +3030,7 @@ test("legacy failed effect is gated across terminal states without rewriting v1"
     expect(store.load(identity.workspaceId, sessionId)).toEqual(original);
     await expect(service.client.submit({ workspaceId: identity.workspaceId, sessionId, requestId: randomUUID(), expectedRevision: restored.revision!, text: "未核对" })).rejects.toMatchObject({ code: "RECONCILE_REQUIRED" });
     await service.client.acknowledgeInterruption!({ workspaceId: identity.workspaceId, sessionId, runId: first.runId, expectedRevision: restored.revision! });
-    expect(store.load(identity.workspaceId, sessionId).record.version).toBe(state === "interrupted" ? 1 : 2);
+    expect(store.load(identity.workspaceId, sessionId).record.version).toBe(3);
     await service.close(); service = undefined;
   }
 });
@@ -3064,7 +3187,9 @@ test("readers see saved artifacts only after the checkpoint commit", async () =>
     release(); const artifact = await saving;
     const current = await client.session(identity.sessionId);
     expect(current.output.artifacts).toEqual([artifact]);
-    expect(store.load(identity.workspaceId, identity.sessionId).record.snapshot).toEqual(current);
+    const { summary, ...checkpoint } = current;
+    expect(summary).toEqual((await client.workspaces())[0]);
+    expect(store.load(identity.workspaceId, identity.sessionId).record.snapshot).toEqual(checkpoint);
   } finally { release(); await saving.catch(() => {}); }
 });
 
@@ -3225,7 +3350,7 @@ test("uses the real core and registered calculator, then preserves context on a 
   const finished = await terminal(client, identity.sessionId);
   expect(finished.state).toBe("settled"); expect(finished.identity.runId).toBe(result.runId);
   expect(finished.turns[1]?.activity).toContainEqual(expect.objectContaining({ name: "calculate_position_scenarios", state: "completed" }));
-  expect(JSON.stringify(finished)).not.toContain(KEY); expect(finished.turns[1]?.text).toContain("[REDACTED]");
+  expect(JSON.stringify(finished)).not.toContain(KEY); expect(turnText(finished.turns[1])).toContain("[REDACTED]");
   expect((requests[0]?.tools as { function: { name: string } }[]).some(item => item.function.name === "bash")).toBe(false);
   const previousCount = requests.length; await submit("继续解释刚才的成本收益率。");
   const followup = await terminal(client, identity.sessionId);
@@ -3251,7 +3376,7 @@ test("an empty provider reply cannot appear as a successfully completed answer",
   await submit("不能把空响应当成研究完成");
   const finished = await terminal(client, identity.sessionId);
   expect(finished.state).toBe("failed");
-  expect(finished.turns[1]?.text).toContain("模型未返回可显示的回答");
+  expect(turnText(finished.turns[1])).toContain("模型未返回可显示的回答");
   expect(finished.output.artifacts).toHaveLength(0);
 });
 
@@ -3737,7 +3862,7 @@ describe("large-history fixture lifecycle", () => {
   for (let i = 0; i < 30; i++) {
     const id = randomUUID(), date = new Date(Date.UTC(2026, 9, 20 + i % 3)).toISOString();
     await store.save({ ...template, sessionId: id, name: "历史 " + i, updatedAt: date,
-      snapshot: { ...template.snapshot, identity: { ...template.snapshot.identity, sessionId: id }, turns: [{ id: "history", role: "assistant", state: "settled", text: "payload".repeat(10000), at: date }] } }, null);
+      snapshot: { ...template.snapshot, identity: { ...template.snapshot.identity, sessionId: id }, turns: [{ id: "history", role: "assistant", state: "settled", blocks: markdownBlocks("payload".repeat(10000)), at: date }] } }, null);
   }
     })();
     await historySeed;
@@ -3762,7 +3887,7 @@ describe("large-history fixture lifecycle", () => {
   }
   expect(loads).toBe(0); expect(agents).toBe(0);
   const before = performance.now(); const snapshot = await service.client.session(rows.find(row => row.name === "历史 0")!.sessionId);
-  expect(snapshot.turns[0]?.text).toHaveLength(70000); expect(loads).toBe(1); expect(agents).toBe(0);
+  expect(turnText(snapshot.turns[0])).toHaveLength(70000); expect(loads).toBe(1); expect(agents).toBe(0);
   const selectedReadMs = performance.now() - before;
   const historicalDays = new Set(rows.filter(row => row.name.startsWith("历史 ")).map(row => store.load(identity.workspaceId, row.sessionId).record.updatedAt.slice(0, 10)));
   expect(historicalDays.size).toBe(3);
@@ -3790,7 +3915,7 @@ test("missing original context fails explicitly without a provider call or a rep
   await expect(service.terminal.suggestReferences({ workspaceId: identity.workspaceId, sessionId: identity.sessionId, input: "@evidence:" })).rejects.toMatchObject({ code: "CONTEXT_MISSING" });
   await service.client.submit(await requestFor(service.client, identity, "无法恢复时不能假装记得"));
   const stopped = await terminal(service.client, identity.sessionId);
-  expect(stopped.state).toBe("failed"); expect(stopped.turns.at(-1)?.text).toContain("原研究上下文无法读取");
+  expect(stopped.state).toBe("failed"); expect(turnText(stopped.turns.at(-1))).toContain("原研究上下文无法读取");
   expect(requests.length).toBe(count);
   expect(readdirSync(join(root, "sessions"), { recursive: true }).filter(name => String(name).endsWith(".jsonl"))).toHaveLength(0);
 });
@@ -3802,12 +3927,12 @@ async function thinking(client: WorkbenchClient, id: string, text: string) {
 test("thinking streams before the answer, redacts split secrets, and persists without replay", async () => {
   mode = "stream-thinking"; const { client, identity, submit } = await setup(); await submit("显示实际返回的思考文本");
   const first = await thinking(client, identity.sessionId, "第一段");
-  expect(first.turns[1]?.text).toBe(""); expect(first.turns[1]?.phase).toBe("thinking");
+  expect(turnText(first.turns[1])).toBe(""); expect(first.turns[1]?.phase).toBe("thinking");
   releaseThinking!(); const second = await thinking(client, identity.sessionId, "第二段");
   expect(second.turns[1]?.thinking).not.toContain(streamCredential.slice(0, 10));
   releaseThinking!(); const done = await terminal(client, identity.sessionId);
   expect(done.turns[1]?.thinking).toBe("第一段：核对数据日期。第二段：对照风险。[REDACTED] 已完成核对。");
-  expect(done.turns[1]?.text).toBe("这是最终回答，假设结果。");
+  expect(turnText(done.turns[1])).toBe("这是最终回答，假设结果。");
   const count = requests.length; await service!.close(); service = createWorkbenchService({ cwd: root });
   expect((await service.client.session(identity.sessionId)).turns[1]?.thinking).toBe(done.turns[1]?.thinking);
   expect(requests.length).toBe(count);
@@ -3817,7 +3942,7 @@ test("cancelling thinking retains its partial text and does not turn it into an 
   await thinking(client, identity.sessionId, "第一段"); releaseThinking!(); await thinking(client, identity.sessionId, "第二段"); await client.cancel({ workspaceId: identity.workspaceId, ...run });
   const stopped = await client.session(identity.sessionId);
   expect(stopped.state).toBe("cancelled"); expect(stopped.turns[1]?.thinking).toBe("第一段：核对数据日期。第二段：对照风险。");
-  expect(stopped.turns[1]?.text).not.toContain("第一段");
+  expect(turnText(stopped.turns[1])).not.toContain("第一段");
 });
 test("thinking across tool-separated assistant messages is aggregated once in original order", async () => {
   mode = "tool-thinking"; const { client, identity, submit } = await setup(); await submit("计算后继续思考");
@@ -3839,7 +3964,7 @@ for (const slot of ["WHYJ_QUANT_TUSHARE_TOKEN", "WHYJ_QUANT_FINANCIAL_DATASETS_K
     expect(JSON.stringify(partial)).not.toContain(streamCredential.slice(0, 10));
     releaseThinking!(); const ended = await terminal(client, identity.sessionId);
     expect(JSON.stringify(ended)).not.toContain(streamCredential);
-    expect(ended.turns.at(-1)?.text).toContain("最终回答");
+    expect(turnText(ended.turns.at(-1))).toContain("最终回答");
     await service!.close();
     expect(JSON.stringify(createWorkbenchSessionStore().load(identity.workspaceId, identity.sessionId).record)).not.toContain(streamCredential);
   });
@@ -3930,8 +4055,8 @@ for (const localPath of [String.raw`C:\Users\synthetic-user\reports\annual.html`
     expect(releaseThinking).toBeDefined();
     await Bun.sleep(150);
     const partial = await client.session(identity.sessionId), partialText = JSON.stringify(partial);
-    expect(partial.turns[1]?.text).toContain("Report: ");
-    expect(partial.turns[1]?.text).not.toContain(localPath.slice(0, 12));
+    expect(turnText(partial.turns[1])).toContain("Report: ");
+    expect(turnText(partial.turns[1])).not.toContain(localPath.slice(0, 12));
     expect(partialText).not.toContain(JSON.stringify(localPath).slice(1, -1));
     expect(events).toContain("Report: ");
     expect(events).not.toContain(JSON.stringify(localPath.slice(0, 12)).slice(1, -1));
@@ -3957,10 +4082,10 @@ for (const localPath of [String.raw`C:\Users\synthetic-user\reports\annual.html`
     expect(readFileSync(reportFile, "utf8")).toBe(reportBytes);
     await dependencies.env.cleanup();
     await host.close(); host = undefined;
-    // Model a valid checkpoint written by an older version before this projection boundary existed.
+    // A valid v3 checkpoint can contain a path that is only discovered from its tool result on read.
     const store = createWorkbenchSessionStore(), old = store.load(identity.workspaceId, identity.sessionId);
     const oldTurns = old.record.snapshot.turns.map(turn => turn.role !== "assistant" ? turn : { ...turn,
-      text: `Legacy: ${localPath} · 12.00 CNY`,
+      blocks: markdownBlocks(`Saved: ${localPath} · 12.00 CNY`),
       activity: turn.activity?.map(item => item.result ? { ...item, result: { ...item.result, text: `Annual research saved: fixture-id\nHTML: ${localPath}\nPrice: 12.00 CNY` } } : item),
     });
     await store.save({ ...old.record, snapshot: { ...old.record.snapshot, turns: oldTurns } }, old.revision);
@@ -3968,13 +4093,13 @@ for (const localPath of [String.raw`C:\Users\synthetic-user\reports\annual.html`
     service = createWorkbenchService({ cwd: root });
     const oldProjection = await service.client.session(identity.sessionId);
     expect(JSON.stringify(oldProjection)).not.toContain(JSON.stringify(localPath).slice(1, -1));
-    expect(oldProjection.turns.at(-1)?.text).toContain("Legacy: [REDACTED] · 12.00 CNY");
+    expect(turnText(oldProjection.turns.at(-1))).toContain("Saved: [REDACTED] · 12.00 CNY");
     expect(readFileSync(checkpointPath)).toEqual(oldBytes);
     // A later run can echo private journal history after the Host was restarted.
     mode = "answer"; reply = `Reopened: ${localPath} · 12.00 CNY`;
     await service.client.submit(await requestFor(service.client, identity, "Summarize the earlier report"));
     const reopened = await terminal(service.client, identity.sessionId);
-    expect(reopened.state).toBe("settled"); expect(reopened.turns.at(-1)?.text).toContain("Reopened: [REDACTED] · 12.00 CNY");
+    expect(reopened.state).toBe("settled"); expect(turnText(reopened.turns.at(-1))).toContain("Reopened: [REDACTED] · 12.00 CNY");
     expect(JSON.stringify(createWorkbenchSessionStore().load(identity.workspaceId, identity.sessionId).record.snapshot)).not.toContain(JSON.stringify(localPath).slice(1, -1));
     expect(readFileSync(metadata.path, "utf8").startsWith(journal)).toBe(true);
     expect(readFileSync(reportFile, "utf8")).toBe(reportBytes);
