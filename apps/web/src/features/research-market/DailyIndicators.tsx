@@ -59,6 +59,7 @@ const fmt = (value: number | null, format: Format) => value === null ? "—"
   : format === "percent" ? percent.format(value)
   : decimal.format(value) + (format === "multiple" ? "×" : "");
 
+const volumeUnits = { share: "股", hand: "手", unknown: "来源单位未知" };
 const averagePeriods = [5, 10, 20, 30, 60] as const;
 const oscillatorRows = [
   { title: "MACD", fields: ["macd_dif", "macd_dea", "macd_hist"], labels: ["DIF", "DEA", "柱值"] },
@@ -66,24 +67,19 @@ const oscillatorRows = [
   { title: "RSI", fields: ["rsi_6", "rsi_14", "rsi_24"], labels: ["6", "14", "24"] },
 ] as const;
 
-function IndicatorValues({ card, fields, labels }: {
-  card: ResearchTspDaily; fields: readonly TspDailyIndicatorField[]; labels?: readonly string[];
-}) {
-  const t = useText();
-  return <dl className="tsp-summary-values">{fields.map((field, index) => {
-    const [label, format] = indicators[field];
-    return <div key={field}>
-      <dt>{t(labels?.[index] ?? label)}</dt>
-      <dd data-indicator={field}>{fmt(card.values[field], format)}</dd>
-    </div>;
-  })}</dl>;
-}
-
 function IndicatorSummary({ card, group }: { card: ResearchTspDaily; group: IndicatorGroup }) {
   const t = useText();
+  const values = (fields: readonly TspDailyIndicatorField[], labels?: readonly string[]) =>
+    <dl className="tsp-summary-values">{fields.map((field, index) => {
+      const [label, format] = indicators[field];
+      return <div key={field}>
+        <dt>{t(labels?.[index] ?? label)}</dt>
+        <dd data-indicator={field}>{fmt(card.values[field], format)}</dd>
+      </div>;
+    })}</dl>;
   switch (group.id) {
     case "price":
-      return <div className="tsp-price-summary"><IndicatorValues card={card} fields={group.fields} /></div>;
+      return <div className="tsp-price-summary">{values(group.fields)}</div>;
     case "averages":
       return <table className="tsp-average-summary">
         <thead><tr><th scope="col">{t("周期（日）")}</th><th scope="col">MA</th><th scope="col">EMA</th></tr></thead>
@@ -96,17 +92,18 @@ function IndicatorSummary({ card, group }: { card: ResearchTspDaily; group: Indi
     case "oscillators":
       return <div className="tsp-oscillator-summary">
         {oscillatorRows.map(({ title, fields, labels }) => <div className="tsp-oscillator-row" key={title}>
-          <strong>{title}</strong><IndicatorValues card={card} fields={fields} labels={labels} />
+          <strong>{title}</strong>{values(fields, labels)}
         </div>)}
       </div>;
     case "volatility":
-      return <div className="tsp-range-summary"><IndicatorValues card={card}
-        fields={["boll_lower", "boll_upper", "low_60d", "high_60d", "atr_14", "annual_vol_20d"]} /></div>;
+      return <div className="tsp-range-summary">
+        {values(["boll_lower", "boll_upper", "low_60d", "high_60d", "atr_14", "annual_vol_20d"])}
+      </div>;
     case "volume":
       return <div className="tsp-volume-summary">
-        <IndicatorValues card={card} fields={["vol_ratio_5d"]} />
-        <IndicatorValues card={card} fields={["vol_ma5", "vol_ma10"]} />
-        <p className="supporting">{t("成交量单位")} · {t({ share: "股", hand: "手", unknown: "来源单位未知" }[card.volumeUnit])}</p>
+        {values(["vol_ratio_5d"])}
+        {values(["vol_ma5", "vol_ma10"])}
+        <p className="supporting">{t("成交量单位")} · {t(volumeUnits[card.volumeUnit])}</p>
       </div>;
     case "momentum": {
       const scale = Math.max(...group.fields.map(field => Math.abs(card.values[field] ?? 0)));
@@ -158,8 +155,7 @@ function IndicatorCard({ card, group, canvas = false, open }: {
     const overflow = note.getBoundingClientRect().bottom - content.current.getBoundingClientRect().bottom;
     if (overflow > 0) content.current.scrollTop += overflow;
   }, [expanded, id]);
-  const volumeUnit = { share: "股", hand: "手", unknown: "来源单位未知" }[card.volumeUnit];
-  const units = { price: "价格单位", percent: "%", index: "无量纲", volume: volumeUnit, multiple: "倍" };
+  const units = { price: "价格单位", percent: "%", index: "无量纲", volume: volumeUnits[card.volumeUnit], multiple: "倍" };
   const title = t(group.label);
   return <section className="research-market-card tsp-daily-card" data-card="tsp-daily" data-indicator-group={group.id}
     data-pane={canvas ? "canvas" : "session"} aria-labelledby={id}>

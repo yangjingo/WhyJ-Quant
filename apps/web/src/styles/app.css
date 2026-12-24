@@ -88,6 +88,8 @@ details[open] > summary .session-chevron { transform: rotate(0); }
 .stream { --transcript-gutter: clamp(16px,3vw,40px); min-height: 0; flex: 1; overflow: auto; overflow-anchor: none; padding-block: 28px; scroll-padding-block: 20px; }
 .thread-inner { min-width: 0; }
 .turn { margin: 0 0 28px; padding-inline: var(--transcript-gutter); }.turn-user { margin-bottom: 20px; }.turn-assistant { padding-bottom: 24px; border-bottom: 1px solid var(--line); }.turn-assistant:last-child { margin-block-end: 0; padding-block-end: 0; border-bottom: 0; }
+/* Avoid laying out offscreen history on every append. Remember measured heights on return. */
+.stream .turn-assistant[data-state="settled"]:not(:last-of-type) { content-visibility: auto; contain-intrinsic-block-size: auto 400px; }
 .turn-assistant[data-state="running"] { animation: turn-enter 140ms ease-out; }
 @keyframes turn-enter { from { opacity: .75; transform: translateY(4px); } }
 .question { display: flex; gap: 12px; align-items: baseline; color: var(--text); }
