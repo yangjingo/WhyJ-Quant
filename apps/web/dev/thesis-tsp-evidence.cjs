@@ -47,7 +47,9 @@ async (page, output = 'output/playwright/thesis-tsp') => {
   }
   await chart.waitFor();
   await chart.scrollIntoViewIfNeeded();
-  if (!await inner.locator('canvas').count()) throw new Error('Missing saved TSP chart');
+  await chart.locator('canvas').press('End');
+  const last = await chart.locator('output').innerText();
+  if (!last.includes('2026-11-13') || !last.includes('Vol 100')) throw new Error('Incorrect saved TSP chart: ' + last);
   await page.screenshot({path:output+'/04-price-review.png'});
   await page.getByRole('button',{name:'返回研究工作区',exact:true}).click();
   if(await page.getByRole('combobox',{name:'研究问题',exact:true}).inputValue()!=='TSP 查看后仍应保留的未发送草稿') throw new Error('Draft lost');

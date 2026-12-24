@@ -20,7 +20,7 @@ async (page, output = 'output/playwright/report-ui') => {
       document.getElementById('result').textContent=JSON.stringify(result);
     </script></body></html>`;
   const render = async value => {
-    await page.locator('iframe[title="隔离交互报告"]').evaluate((frame, html) => frame.contentWindow.postMessage({ type: 'render-report', id: 'synthetic-security', html, echarts: '' }, location.origin), value);
+    await page.locator('iframe[title="隔离交互报告"]').evaluate((frame, html) => frame.contentWindow.postMessage({ type: 'render-report', id: 'synthetic-security', html }, location.origin), value);
     await inner().locator('#result').waitFor();
   };
   await render(html);

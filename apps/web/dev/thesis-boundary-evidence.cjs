@@ -30,7 +30,9 @@ async (page) => {
     if (!(await inner.locator('body').innerText()).includes(expected)) throw new Error('Incorrect '+kind+' classification');
     if (kind === 'price') {
       await inner.getByRole('region',{name:'日K K线图'}).scrollIntoViewIfNeeded();
-      if (!await inner.locator('canvas').count()) throw new Error('Missing fixed price chart');
+      await inner.locator('.kline-stage canvas').press('Home');
+      const first = await inner.locator('.kline-stage output').innerText();
+      if (!first.includes('2020-01-02') || !first.includes('Vol 100')) throw new Error('Incorrect fixed price chart: ' + first);
       await page.screenshot({path:'output/playwright/thesis-dashboard/08-fixed-price-chart.png'});
     }
     seen.push(expected);

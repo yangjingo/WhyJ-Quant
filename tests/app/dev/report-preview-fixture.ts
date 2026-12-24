@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -6,7 +7,7 @@ import { DEFAULT_SETTINGS } from "../../../src/types/config.ts";
 import { createResearchService } from "../../../src/app/services/research.ts";
 import { startWorkbenchServer } from "../../../src/app/workbench/server.ts";
 import { renderArtifactTemplate } from "../../../src/artifact/src/template.ts";
-import { renderEchartsKline } from "../../../src/artifact/src/renderers.ts";
+import { renderComparisonRadar, renderEchartsBars, renderEchartsKline, renderFactorRadar, renderNavEcharts } from "../../../src/artifact/src/renderers.ts";
 import { readDisclosurePdf } from "../../../src/source/index.ts";
 import { disclosurePdf } from "../../../src/source/tests/fixtures/disclosure-pdf.ts";
 import { collectThesisPriceCheck } from "../../../src/runtime/research/thesis-price-check.ts";
@@ -49,10 +50,22 @@ const options = { cwd, sourceChecks, overview: { intervalMs: 0, loadPortfolio: (
 let service = createResearchService(options); const identity = await service.client.identity();
 await service.client.renameSession({ workspaceId: identity.workspaceId, sessionId: identity.sessionId, expectedRevision: (await service.client.session(identity.sessionId)).revision!, title: "报告体验 · 合成研究" });
 const second = await service.client.createSession(); await service.close();
-const chart = renderEchartsKline([{ header: ["日期", "开", "高", "低", "收", "量"], timeframe: "日K", rows: Array.from({ length: 70 }, (_, i) => ({ date: new Date(Date.UTC(2026, 7, i + 1)).toISOString().slice(0, 10), open: 20 + i / 10, high: 21 + i / 10, low: 19 + i / 10, close: 20.5 + i / 10, vol: 100000 + i * 700 })) }]);
-const html = renderArtifactTemplate({ title: "固定报告交互体验（合成数据）", sessionId: identity.sessionId, createdAt: "2026-11-15T00:00:00.000Z", generatedAt: "2026-11-15T00:00:00.000Z", messageCount: 2,
+const header = ["日期", "开", "高", "低", "收", "量"];
+const rows = Array.from({ length: 70 }, (_, i) => ({ date: new Date(Date.UTC(2026, 7, i + 1)).toISOString().slice(0, 10),
+  open: 20 + i / 10, high: 21 + i / 10, low: 19 + i / 10, close: 20.5 + i / 10, vol: 100000 + i * 700 }));
+const factors = ["质量", "成长", "价值"].map((label, i) => ({ label, pct: 75 - i * 30, value: (75 - i * 30) + "%", up: true }));
+const chart = renderEchartsKline([{ header, timeframe: "日K", rows },
+  { header, timeframe: "周K", rows: rows.filter((_, i) => i % 7 === 6) }], { eventDate: "2026-08-02" })
+  + renderEchartsBars(factors) + renderFactorRadar(factors)
+  + renderComparisonRadar([{ name: "A", factors }, { name: "B", factors: factors.map(f => ({ ...f, pct: 100 - f.pct })) }])
+  + renderNavEcharts({ header: ["日期", "净值", "基准", "沪深300"], rows: [
+    { date: "2026-08-01", nav: 1.23, bm: 1.14, hs300: 1.08 }, { date: "2026-08-02", nav: 1.31 }, { date: "2026-08-03", nav: 1.29, bm: 1.04, hs300: 1.09 },
+  ] });
+const html = "\ufeff" + renderArtifactTemplate({ title: "固定报告交互体验（合成数据）", sessionId: identity.sessionId, createdAt: "2026-11-15T00:00:00.000Z", generatedAt: "2026-11-15T00:00:00.000Z", messageCount: 2,
   dashboardHtml: '<p>合成行情：用于验证图表、导航与版本，不是投资结论。</p>', bodyHtml: '<h2>研究假设</h2><p>报告保存时的数值应保持不变。</p>', dockHtml: chart, trajectoryHtml: '<h2>合成轨迹</h2><p>保留原始报告，不访问实时数据。</p>' });
 const reports = [saveArtifact("synthetic-report", html, { title: "固定报告交互体验（合成数据）" }, null), saveArtifact("empty-report", "", { title: "空文件边界（合成）" }, null)];
+// Keep the session pinned to the archived version while the current file has different content.
+saveArtifact("synthetic-report", "<h1>Newer report</h1>", {}, reports[0]!.revision);
 const store = createWorkbenchSessionStore(), loaded = store.load(identity.workspaceId, identity.sessionId);
 await store.save({ ...loaded.record, snapshot: { ...loaded.record.snapshot, revision: (loaded.record.snapshot.revision ?? 0) + 1,
   output: { ...loaded.record.snapshot.output, artifacts: reports.map(meta => ({ id: meta.sessionId, title: meta.title, version: 1, sha256: meta.revision!, createdAt: meta.createdAt })) } } }, loaded.revision);
@@ -67,7 +80,8 @@ const control = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request)
   if (path === "/state") return Response.json({ modelRequests, priceCalls, pdfCalls, snapshot: await service.client.session(identity.sessionId) });
   return Response.json({ ok: true });
 } });
-const receipt = { sources, origin: host.server.url.origin, control: control.url.origin, identity, secondSessionId: second.sessionId, root, ...(tsp ? { tspLog } : {}), ...(desktop ? { desktopHome: home } : {}) };
+const receipt = { sources, origin: host.server.url.origin, control: control.url.origin, identity, secondSessionId: second.sessionId, root,
+  htmlSha256: createHash("sha256").update(html).digest("hex"), ...(tsp ? { tspLog } : {}), ...(desktop ? { desktopHome: home } : {}) };
 mkdirSync("output/127", { recursive: true }); writeFileSync(`output/127/${desktop ? "desktop-fixture" : "fixture"}.json`, JSON.stringify(receipt, null, 2)); console.log(JSON.stringify(receipt));
 const close = async () => { await host.close(); model.stop(true); control.stop(true); process.exit(0); };
 process.once("SIGINT", () => void close()); process.once("SIGTERM", () => void close());
