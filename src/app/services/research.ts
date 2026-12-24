@@ -10,7 +10,7 @@ import { localSettings, publicPreferences, secretValues, updateModel, type Setti
 import { completeRunActivity, recoverSnapshot } from "../workbench/session-recovery.ts";
 import { thinkingText } from "../workbench/thinking.ts";
 import { reportPathSecrets, toolResult } from "../workbench/tool-result.ts";
-import { projectResearchMarketCard } from "../workbench/research-market-card.ts";
+import { projectResearchMarketCard, redactResearchMarketCard } from "../workbench/research-market-card.ts";
 import { createMarketOverview } from "../workbench/market.ts";
 import type { OverviewRefreshOptions } from "../../runtime/workspace/overview-refresh.ts";
 import { toolPresentation } from "../workbench/tool-presentation.ts";
@@ -35,6 +35,8 @@ import { executeCommand, parseCommand } from "../../cli/registry.ts";
 import { restoredSessionRepository, waitForResearch } from "./session-agent.ts";
 import { terminalCommandIdentity, terminalContextRequest, terminalQueueRequest, terminalReferenceRequest, terminalRestoreRequest, terminalResearchRequest } from "./requests.ts";
 import type { TerminalCommandIdentity, TerminalCommandReceipt, TerminalQueueReceipt, TerminalRestoreReceipt } from "../../types/terminal.ts";
+import { markdownBlocks, turnText } from "../../types/workbench.ts";
+import { projectBlocks, ReplyBlocks } from "./reply-blocks.ts";
 import { readLegacySession } from "./legacy-session.ts";
 import { readTerminalContext } from "./terminal-context.ts";
 import { ComposerReferences } from "../../runtime/workspace/composer-references.ts";
@@ -59,7 +61,7 @@ import { requestSessionTitle } from "../../runtime/models/session-title.ts";
 import { sessionInstruments } from "./session-instruments.ts";
 
 interface Running {
-  id: string; controller: AbortController; promise: Promise<void>; finished: string[];
+  id: string; controller: AbortController; promise: Promise<void>; reply: ReplyBlocks;
   activity: Map<string, ToolActivity & { started: number }>;
   effects: Promise<void>; effectFailed: boolean; blockedTools: Set<string>;
   secrets: string[]; phase: AgentPhase; thinking: string; finishedThinking: string[]; clarification?: string; terminal: boolean; answer?: string;
@@ -73,7 +75,6 @@ interface Running {
   instrumentsChanged?: boolean;
 }
 interface Session {
-  version: 1 | 2;
   id: string; name: string; state: RunState; revision: number; runCount: number;
   manualTitle?: boolean;
   titleAttempted?: boolean;
@@ -100,21 +101,24 @@ const toolReturnedError = (value: unknown) => {
   const details = value.details;
   return !!details && typeof details === "object" && "error" in details && !!details.error;
 };
-const textOf = (message: unknown): string => {
-  const content = (message as { content?: unknown } | null)?.content;
-  return Array.isArray(content) ? content.filter(part => part?.type === "text" && typeof part.text === "string").map(part => part.text).join("") : "";
-};
+function publicActivity(item: ToolActivity, secrets: readonly string[]): ToolActivity {
+  return { ...item, name: redactModelText(item.name, secrets),
+    ...(item.context ? { context: redactModelText(item.context, secrets) } : {}),
+    ...(item.marketCard ? { marketCard: redactResearchMarketCard(item.marketCard, secrets) } : {}),
+    ...(item.result ? { result: { ...item.result, text: redactModelText(item.result.text, secrets) } } : {}) };
+}
 
 /** Sanitize recognized historical projections in memory without rewriting their original checkpoint. */
 function publicTurns(turns: readonly Turn[]): Turn[] {
   const paths = turns.flatMap(turn => (turn.activity ?? []).flatMap(item => item.result
     ? reportPathSecrets({ content: [{ type: "text", text: item.result.text }] }) : []));
   if (!paths.length) return [...turns];
-  return turns.map(turn => turn.role !== "assistant" ? turn : { ...turn,
-    text: redactModelText(turn.text, paths),
-    ...(turn.thinking === undefined ? {} : { thinking: redactModelText(turn.thinking, paths) }),
-    ...(turn.activity === undefined ? {} : { activity: turn.activity.map(item => item.result
-      ? { ...item, result: { ...item.result, text: redactModelText(item.result.text, paths) } } : item) }),
+  return turns.map(turn => {
+    if (turn.role !== "assistant") return turn;
+    const activity = turn.activity?.map(item => publicActivity(item, paths));
+    const revision = turn.blocks.reduce((max, block) => Math.max(max, block.revision), 0) + 1;
+    return { ...turn, blocks: projectBlocks(turn.blocks, turn, activity ?? [], paths, revision),
+      ...(turn.thinking === undefined ? {} : { thinking: redactModelText(turn.thinking, paths) }), ...(activity ? { activity } : {}) };
   });
 }
 
@@ -145,11 +149,11 @@ export function createResearchService(options: { cwd?: string; workspaceId?: str
     }
   };
   const storage = options.store ?? createWorkbenchSessionStore();
-  const blank = (): Session => ({ version: 1, id: randomUUID(), name: "新研究", state: "idle", revision: 0, runCount: 0, runId: null, turns: [], cwd,
+  const blank = (): Session => ({ id: randomUUID(), name: "新研究", state: "idle", revision: 0, runCount: 0, runId: null, turns: [], cwd,
     coreSessionId: null, updatedAt: new Date().toISOString(), fileRevision: null, writes: Promise.resolve(), pending: 0 });
   for (const item of storage.list(workspaceId)) {
     const h = item.header;
-    sessions.set(item.sessionId, h ? { version: h.version, id: h.sessionId, name: h.name, state: h.state === "running" ? "interrupted" : h.state,
+    sessions.set(item.sessionId, h ? { id: h.sessionId, name: h.name, state: h.state === "running" ? "interrupted" : h.state,
       revision: h.revision, runCount: h.runCount, runId: h.runId, cwd: h.cwd, coreSessionId: h.coreSessionId, archivedAt: h.archivedAt,
       updatedAt: h.updatedAt, manualTitle: h.manualTitle, titleAttempted: h.titleAttempted, instruments: h.instruments, fileRevision: null, writes: Promise.resolve(), pending: 0 }
       : { ...blank(), id: item.sessionId, name: "无法读取的会话", problem: item.problem });
@@ -186,7 +190,7 @@ export function createResearchService(options: { cwd?: string; workspaceId?: str
       try {
         const loaded = storage.load(workspaceId, id), saved = recoverSnapshot(loaded.record.snapshot, hasEffects);
         const record = loaded.record;
-        Object.assign(session, { version: record.version, name: record.name, cwd: record.cwd, coreSessionId: record.coreSessionId, coreLeafId: record.coreLeafId, runCount: record.runCount,
+        Object.assign(session, { name: record.name, cwd: record.cwd, coreSessionId: record.coreSessionId, coreLeafId: record.coreLeafId, runCount: record.runCount,
           revision: saved.revision!, runId: saved.identity.runId, updatedAt: record.updatedAt, archivedAt: record.archivedAt, manualTitle: record.manualTitle,
           titleAttempted: record.titleAttempted, instruments: record.instruments, problem: undefined });
         session.turns = publicTurns(saved.turns); session.output = saved.output; session.source = saved.source; session.state = saved.state; session.recovery = saved.recovery; session.fileRevision = loaded.revision;
@@ -202,8 +206,7 @@ export function createResearchService(options: { cwd?: string; workspaceId?: str
     state: session.state, turns: session.turns!, ...(session.recovery ? { recovery: session.recovery } : {}), ...(session.source ? { source: session.source } : {}), market: market.snapshot(), output: session.output ?? emptyOutput() });
   const flush = (session: Session, saved = snapshot(session), updatedAt = session.updatedAt) => {
     clearTimeout(session.timer); session.timer = undefined;
-    if (saved.state !== "interrupted" && saved.recovery) session.version = 2;
-    const record = { version: session.version, workspaceId, sessionId: session.id, name: session.name, cwd: session.cwd,
+    const record = { version: 3 as const, workspaceId, sessionId: session.id, name: session.name, cwd: session.cwd,
       ...(session.manualTitle ? { manualTitle: true } : {}), ...(session.titleAttempted ? { titleAttempted: true } : {}),
       ...(session.instruments?.length ? { instruments: session.instruments } : {}),
       ...(session.archivedAt ? { archivedAt: session.archivedAt } : {}),
@@ -250,7 +253,7 @@ export function createResearchService(options: { cwd?: string; workspaceId?: str
       operations.set(session.id, write);
       try {
         await write;
-        Object.assign(current, { name: title, revision: staged.revision, fileRevision: staged.fileRevision, version: staged.version });
+        Object.assign(current, { name: title, revision: staged.revision, fileRevision: staged.fileRevision });
         publish(current, true);
       } finally { operations.delete(session.id); unload(session); }
     }).catch(() => {}); // Naming is optional. Keep the accepted research and fallback title.
@@ -261,15 +264,16 @@ export function createResearchService(options: { cwd?: string; workspaceId?: str
     publish(session);
   };
   const redact = (run: Running, text: string) => redactModelText(text, run.secrets);
-  const assistant = (session: Session, run: Running, text?: string) => {
-    const activity = [...run.activity.values()].map(({ started: _, ...item }) => ({ ...item, name: redact(run, item.name),
-      ...(item.context ? { context: redact(run, item.context) } : {}) }));
-    const old = session.turns!.find(turn => turn.id === run.id + "-assistant");
-    const visible = text === undefined ? old?.text ?? "" : redactModelText(text, run.secrets, session.state === "running");
+  const assistant = (session: Session, run: Running, activityChanged = false) => {
+    const turns = session.turns!, old = turns.at(-1)!;
+    if (old.id !== run.id + "-assistant") return;
+    const activity = activityChanged || old.state !== session.state
+      ? [...run.activity.values()].map(({ started: _, ...item }) => publicActivity(item, run.secrets)) : old.activity!;
+    const blocks = projectBlocks(run.reply.slots, old, activity, run.secrets, session.revision + 1, session.state === "running");
     const thinking = run.terminal ? undefined : redactModelText(run.thinking, run.secrets, run.phase === "thinking") || undefined;
-    if (old?.text === visible && old.thinking === thinking && old.state === session.state && old.phase === run.phase && JSON.stringify(old.activity) === JSON.stringify(activity)) return;
-    session.turns = session.turns!.map(turn => turn.id === run.id + "-assistant" ? { ...turn, text: visible, thinking, activity, phase: run.phase, state: session.state,
-      ...(session.state === "running" ? {} : { endedAt: new Date().toISOString() }) } : turn);
+    if (old.blocks === blocks && old.thinking === thinking && old.state === session.state && old.phase === run.phase && old.activity === activity) return;
+    turns[turns.length - 1] = { ...old, blocks, thinking, activity, phase: run.phase, state: session.state,
+      ...(session.state === "running" ? {} : { endedAt: new Date().toISOString() }) };
     emit(session);
   };
   const finishActivities = (session: Session, run: Running) => {
@@ -288,6 +292,7 @@ export function createResearchService(options: { cwd?: string; workspaceId?: str
     }
     if (event.type === "agent_end") { run.acceptingInput = false; run.composerQueue = []; emit(session); }
     if ((event.type === "message_update" || event.type === "message_end") && event.message.role === "assistant") {
+      let activityChanged = false;
       if (event.type === "message_update") {
         const kind = event.assistantMessageEvent.type;
         if (kind === "thinking_start" || kind === "thinking_delta") run.phase = "thinking";
@@ -298,27 +303,28 @@ export function createResearchService(options: { cwd?: string; workspaceId?: str
           const part = event.message.content[update.contentIndex];
           if (part?.type === "toolCall" && part.id && part.name) {
             const old = run.activity.get(part.id);
-            if (!old || old.state === "preparing") run.activity.set(part.id, { id: part.id, name: part.name,
-              ...presentTool(part.name), state: "preparing", started: old?.started ?? performance.now() });
+            if (!old || old.state === "preparing" && old.name !== part.name) {
+              run.activity.set(part.id, { id: part.id, name: part.name, ...presentTool(part.name), state: "preparing", started: old?.started ?? performance.now() });
+              activityChanged = true;
+            }
             run.phase = "preparing";
           }
         }
       }
-      const text = textOf(event.message);
+      const text = run.reply.update(event.message.content, event.type === "message_end");
       const thinking = thinkingText(event.message);
       if (event.type === "message_end") {
         run.answer = event.message.stopReason === "stop" && !event.message.content.some(part => part.type === "toolCall") ? text : undefined;
-        if (text) run.finished.push(text);
         if (thinking) run.finishedThinking.push(thinking);
-        run.thinking = run.finishedThinking.join("\n\n"); assistant(session, run, run.finished.join("\n\n"));
+        run.thinking = run.finishedThinking.join("\n\n");
       } else {
         run.thinking = [...run.finishedThinking, thinking].filter(Boolean).join("\n\n");
-        assistant(session, run, [...run.finished, text].filter(Boolean).join("\n\n"));
       }
+      assistant(session, run, activityChanged);
     }
     if (event.type === "tool_execution_start") {
       run.phase = "tool";
-      run.activity.set(event.toolCallId, { id: event.toolCallId, name: event.toolName, ...presentTool(event.toolName, event.args), state: "running", started: performance.now() }); assistant(session, run);
+      run.activity.set(event.toolCallId, { id: event.toolCallId, name: event.toolName, ...presentTool(event.toolName, event.args), state: "running", started: performance.now() }); assistant(session, run, true);
     }
     if (event.type === "tool_execution_end") {
       for (const path of reportPathSecrets(event.result)) if (!run.secrets.includes(path)) run.secrets.push(path);
@@ -340,7 +346,7 @@ export function createResearchService(options: { cwd?: string; workspaceId?: str
         }
       }
       run.phase = [...run.activity.values()].some(item => item.state === "running") ? "tool" : "waiting";
-      assistant(session, run);
+      assistant(session, run, true);
     }
   };
   const referencesFor = (session: Session, agent?: QuantAgentSession, repository?: QuantAgentDependencies["sessions"]) => {
@@ -477,7 +483,7 @@ export function createResearchService(options: { cwd?: string; workspaceId?: str
       if (session.agent.state.errorMessage) {
         throw modelError(new Error(session.agent.state.errorMessage));
       }
-      if (!run.finished.some(value => value.trim()) && ![...run.activity.values()].some(item => item.state !== "preparing")) throw new WorkbenchError("EMPTY_REPLY", "模型未返回可显示的回答，请检查配置或重试。", 502);
+      if (!run.reply.text.trim() && ![...run.activity.values()].some(item => item.state !== "preparing")) throw new WorkbenchError("EMPTY_REPLY", "模型未返回可显示的回答，请检查配置或重试。", 502);
       session.coreLeafId = await session.agent.getLeafId();
       const review = run.terminal && run.answer && !run.clarification ? await reviewTerminalAnswer(run.answer, session.agent) : undefined;
       stopChangedPortfolio(session, run);
@@ -513,7 +519,10 @@ export function createResearchService(options: { cwd?: string; workspaceId?: str
         finishActivities(session, run);
         const uncertain = [...run.activity.values()].filter(item => item.state === "failed" && hasEffects(item.name)).length;
         if (uncertain) session.recovery = { runId: run.id, unconfirmedTools: uncertain, acknowledgementRequired: true };
-        assistant(session, run, [run.clarification ?? (run.finished.join("\n\n") || "本轮工具调用已结束，模型未提供文字总结。请检查工具状态或继续追问。"), review?.message, artifactMessage].filter(Boolean).join("\n\n"));
+        const fallback = run.reply.text ? undefined : "本轮工具调用已结束，模型未提供文字总结。请检查工具状态或继续追问。";
+        run.reply.finish([run.clarification ?? fallback, review?.message, artifactMessage].filter(Boolean).join("\n\n"),
+          run.clarification ? run.reply.slots.filter(slot => "toolCallId" in slot) : undefined);
+        assistant(session, run);
       }
     } catch (error) {
       if (run.command) run.command.result = { success: false,
@@ -523,9 +532,8 @@ export function createResearchService(options: { cwd?: string; workspaceId?: str
         finishActivities(session, run);
         const uncertain = [...run.activity.values()].filter(item => ["failed", "cancelled"].includes(item.state) && hasEffects(item.name)).length;
         if (uncertain) session.recovery = { runId: run.id, unconfirmedTools: uncertain, acknowledgementRequired: true };
-        const partial = run.finished.join("\n\n") || session.turns!.find(turn => turn.id === run.id + "-assistant")?.text || "";
         const message = session.state === "cancelled" ? "当前研究已停止，已返回的内容保留。" : (session.problem ? storageError() : error instanceof WorkbenchError ? error : modelError(error)).message;
-        assistant(session, run, [partial, message].filter(Boolean).join("\n\n"));
+        run.reply.finish(message, session.turns!.at(-1)!.blocks); assistant(session, run);
       }
     } finally {
       run.acceptingInput = false; run.composerQueue = [];
@@ -539,13 +547,13 @@ export function createResearchService(options: { cwd?: string; workspaceId?: str
       }
       release?.(); session.agent = undefined; await cleanup?.().catch(() => {});
       try { await releaseResources?.(); }
-      catch { if (session.active === run) { session.state = "failed"; assistant(session, run, "资源租约无法释放，请停止后端并检查共享资源后再重试。"); } }
+      catch { if (session.active === run) { session.state = "failed"; run.reply.finish("资源租约无法释放，请停止后端并检查共享资源后再重试。"); assistant(session, run); } }
       if (session.active === run) {
         const completed = session.state === "settled" && !run.terminal;
         const newInstruments = completed && run.instrumentsChanged;
         if (newInstruments) session.instruments = [...run.instruments.values()];
-        const answer = run.finished.join("\n\n").trim();
-        const fallback = session.turns!.find(turn => turn.role === "user")?.text.slice(0, 32);
+        const answer = run.reply.hasText ? turnText(session.turns!.at(-1)).trim() : "";
+        const fallback = turnText(session.turns!.find(turn => turn.role === "user")).slice(0, 32);
         const naming = completed && Boolean(nameSession && answer && fallback === session.name && !session.manualTitle && !session.titleAttempted &&
           !session.turns!.some(turn => turn.role === "assistant" && turn.state === "settled" && turn.id !== run.id + "-assistant"));
         if (naming) session.titleAttempted = true;
@@ -566,13 +574,13 @@ export function createResearchService(options: { cwd?: string; workspaceId?: str
     if (terminal) session.terminalHud ??= new TerminalHudLatency();
     else { session.terminalHud = undefined; session.terminalUsage = undefined; }
     const id = randomUUID(), at = new Date().toISOString();
-    const run: Running = { id, controller: new AbortController(), promise: Promise.resolve(), finished: [], activity: new Map(), effects: Promise.resolve(), effectFailed: false, blockedTools: new Set(), secrets: secretValues(settings.read()), phase: "waiting", thinking: "", finishedThinking: [], terminal, composerQueue: [],
+    const run: Running = { id, controller: new AbortController(), promise: Promise.resolve(), reply: new ReplyBlocks(), activity: new Map(), effects: Promise.resolve(), effectFailed: false, blockedTools: new Set(), secrets: secretValues(settings.read()), phase: "waiting", thinking: "", finishedThinking: [], terminal, composerQueue: [],
       question: clean(text), instruments: new Map(session.instruments?.map(item => [item.code, item])),
       ...(command ? { command: { parsed: command } } : {}), ...(research ? { research } : {}),
       ...(selection ? { portfolio: { selection, key: researchSelectionKey(selection) } } : {}), ...(hudSettingsKey ? { hudSettingsKey } : {}) };
     session.recovery = undefined; session.coreLeafId = null; session.runId = id; session.state = "running"; session.active = run; session.runCount++;
     if (!session.turns!.length && !session.manualTitle && session.name === "新研究") session.name = redact(run, text.trim()).slice(0, 32);
-    session.turns!.push({ id: id + "-user", role: "user", operation, ...(previousRunId ? { previousRunId: previousRunId } : {}), text: redact(run, text.trim()), state: "settled", at }, { id: id + "-assistant", role: "assistant", text: "", state: "running", at, activity: [], phase: "waiting" });
+    session.turns!.push({ id: id + "-user", role: "user", operation, ...(previousRunId ? { previousRunId: previousRunId } : {}), blocks: markdownBlocks(redact(run, text.trim())), state: "settled", at }, { id: id + "-assistant", role: "assistant", blocks: [], state: "running", at, activity: [], phase: "waiting" });
     if (run.portfolio) {
       run.portfolio.timer = setInterval(() => {
         if (session.active !== run || run.controller.signal.aborted) return;
@@ -906,7 +914,7 @@ export function createResearchService(options: { cwd?: string; workspaceId?: str
         const barrier = { ...before, revision: target.revision + 1, identity: { ...before.identity, runId: recoveryRunId }, state: "interrupted" as const,
           recovery: { runId: recoveryRunId, unconfirmedTools: 0, acknowledgementRequired: true },
           turns: [...before.turns, { id: randomUUID(), role: "assistant" as const, state: "interrupted" as const, at,
-            text: "报告恢复未确认；请核对原会话和已保存的报告后再继续。" }] };
+            blocks: markdownBlocks("报告恢复未确认；请核对原会话和已保存的报告后再继续。") }] };
         await flush(target, barrier, at);
         Object.assign(target, { revision: barrier.revision, updatedAt: at, runId: recoveryRunId, state: barrier.state,
           recovery: barrier.recovery, turns: barrier.turns });
@@ -1096,7 +1104,7 @@ export function createResearchService(options: { cwd?: string; workspaceId?: str
         const updatedAt = new Date().toISOString();
         const staged = { ...session, archivedAt: input.archived ? updatedAt : undefined, updatedAt, revision: session.revision + 1, timer: undefined };
         await flush(staged);
-        Object.assign(session, { archivedAt: staged.archivedAt, updatedAt, version: staged.version, revision: staged.revision, fileRevision: staged.fileRevision });
+        Object.assign(session, { archivedAt: staged.archivedAt, updatedAt, revision: staged.revision, fileRevision: staged.fileRevision });
         publish(session, true);
       })();
       operations.set(session.id, operation);
@@ -1295,7 +1303,7 @@ export function createResearchService(options: { cwd?: string; workspaceId?: str
       session.state = "cancelled";
       session.recovery = uncertain ? { runId: run.id, unconfirmedTools: uncertain, acknowledgementRequired: true } : undefined;
       finishActivities(session, run);
-      assistant(session, run, [session.turns!.find(turn => turn.id === id + "-assistant")?.text, "当前研究已停止，草稿与已返回内容保留。"].filter(Boolean).join("\n\n"));
+      run.reply.finish("当前研究已停止，草稿与已返回内容保留。", session.turns!.at(-1)!.blocks); assistant(session, run);
       await run.promise;
     },
     subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },

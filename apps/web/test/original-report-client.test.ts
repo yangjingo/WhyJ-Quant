@@ -10,7 +10,7 @@ async function fixture(change: (response: { body: string; headers: Record<string
   const html = '\ufeff<!doctype html><title>原始 HTML</title>\r\n<p>固定版本</p>', calls: string[] = [];
   const client = createHostClient({ baseUrl: "http://fixture.test", fetch: (async (url: RequestInfo | URL, init?: RequestInit) => {
     const path = new URL(String(url)).pathname; calls.push(path);
-    if (path.endsWith("bootstrap")) return Response.json({ version: 1, protocolVersion: 1, serviceContractVersion: 4, token: "a".repeat(64) });
+    if (path.endsWith("bootstrap")) return Response.json({ version: 1, protocolVersion: 1, serviceContractVersion: 5, token: "a".repeat(64) });
     if (path.endsWith("rpc")) { expect(JSON.parse(String(init?.body))).toEqual({ method: "session", args: [identity.sessionId] }); return Response.json({ ok: true, result: snapshot }); }
     expect(init?.redirect).toBe("error"); expect(new Headers(init?.headers).get("x-workbench-token")).toBe("a".repeat(64));
     expect(JSON.parse(String(init?.body))).toEqual(input);

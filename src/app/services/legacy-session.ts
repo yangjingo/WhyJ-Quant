@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { QuantAgentDependencies } from "../../agent/src/session-contracts.ts";
-import type { SessionSnapshot, ToolActivity, Turn } from "../../types/workbench.ts";
+import { markdownBlocks, turnText, type SessionSnapshot, type ToolActivity, type Turn } from "../../types/workbench.ts";
 import { toUiMessage } from "../../runtime/workspace/messages.ts";
 import { toolPresentation } from "../workbench/tool-presentation.ts";
 import { WorkbenchError } from "../workbench/errors.ts";
@@ -18,7 +18,7 @@ export async function readLegacySession(repository: QuantAgentDependencies["sess
     const visible = toUiMessage(message);
     if (visible && (visible.role === "user" || visible.role === "assistant")) {
       const state = message.role === "assistant" && (message.stopReason === "error" || message.stopReason === "aborted") ? "interrupted" : "settled";
-      turns.push({ id: "legacy-" + entry.id, role: visible.role, text: clean(visible.text ?? ""), state, at: entry.timestamp });
+      turns.push({ id: "legacy-" + entry.id, role: visible.role, blocks: markdownBlocks(clean(visible.text ?? "")), state, at: entry.timestamp });
     }
     if (message.role === "assistant") {
       lastStop = message.stopReason;
@@ -37,10 +37,10 @@ export async function readLegacySession(repository: QuantAgentDependencies["sess
   let recovery: SessionSnapshot["recovery"];
   if (runId) {
     turns.push({ id: runId + "-assistant", role: "assistant", state: "interrupted", at: branch.at(-1)?.timestamp ?? metadata.createdAt,
-      text: "旧会话尚未完成，恢复没有重新执行模型或工具。请核对已记录的结果后再继续。", activity: unconfirmed });
+      blocks: markdownBlocks("旧会话尚未完成，恢复没有重新执行模型或工具。请核对已记录的结果后再继续。"), activity: unconfirmed });
     recovery = { runId, unconfirmedTools: unconfirmed.length, acknowledgementRequired: unconfirmed.length > 0 };
   }
-  const name = clean(await source.getSessionName() ?? turns.find(turn => turn.role === "user")?.text ?? "恢复的终端会话").slice(0, 100);
+  const name = clean(await source.getSessionName() ?? (turnText(turns.find(turn => turn.role === "user")) || "恢复的终端会话")).slice(0, 100);
   if (await source.getLeafId() !== leaf) throw new WorkbenchError("CONTEXT_CHANGED", "旧会话正在变化，未导入过期历史；请核对运行所有者后重试。", 409);
   return { turns, coreLeafId: leaf, name, runId, state: interrupted ? "interrupted" as const : "idle" as const, recovery };
 }

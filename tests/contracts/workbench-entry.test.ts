@@ -8,7 +8,7 @@ import { createResearchService } from "../../src/app/services/research.ts";
 import { startWorkbenchServer } from "../../src/app/workbench/server.ts";
 import { saveSettings } from "../../src/storage/index.ts";
 import { DEFAULT_SETTINGS } from "../../src/types/config.ts";
-import type { WorkbenchClient, WorkbenchEvent } from "../../src/types/workbench.ts";
+import { turnText, type WorkbenchClient, type WorkbenchEvent } from "../../src/types/workbench.ts";
 
 async function eventually<T>(read: () => Promise<T>, matches: (value: T) => boolean): Promise<T> {
   for (let i = 0; i < 500; i++) { const value = await read(); if (matches(value)) return value; await Bun.sleep(10); }
@@ -50,10 +50,12 @@ for (const transport of ["direct", "host"] as const) test(`${transport}: shared 
     const first = await client.submit(await request("Controlled first question"));
     const completed = await eventually(() => client.session(identity.sessionId), snapshot => snapshot.state === "settled");
     expect(completed.identity).toEqual({ ...identity, runId: first.runId });
-    expect(completed.turns.at(-1)?.text).toContain("Controlled contract answer");
+    expect(turnText(completed.turns.at(-1))).toContain("Controlled contract answer");
+    expect(completed.turns.every(turn => !("text" in turn) && turn.blocks[0]?.type === "markdown")).toBe(true);
     const artifact = await client.save!({ workspaceId: identity.workspaceId, ...first, expectedRevision: completed.revision!, expectedArtifactRevision: null });
     const reopened = await client.reload!({ workspaceId: identity.workspaceId, sessionId: identity.sessionId, artifactId: artifact.id, sha256: artifact.sha256 });
     expect(reopened.identity.runId).toBe(first.runId); expect(reopened.artifact.sha256).toBe(artifact.sha256);
+    expect(reopened.turns).toEqual(completed.turns);
     const followup = await client.followup!({ ...await request("Controlled follow-up"), previousRunId: first.runId });
     const followed = await eventually(() => client.session(identity.sessionId), snapshot => snapshot.state === "settled" && snapshot.identity.runId === followup.runId);
     expect(followed.turns.some(turn => turn.operation === "followup" && turn.previousRunId === first.runId)).toBe(true);
@@ -65,7 +67,7 @@ for (const transport of ["direct", "host"] as const) test(`${transport}: shared 
     await Bun.sleep(100);
     const after = await client.session(identity.sessionId);
     expect(after.identity.runId).toBe(pending.runId); expect(after.state).toBe("cancelled");
-    expect(after.turns.at(-1)?.text).not.toContain("Late fixture response"); expect(requestCount).toBe(3);
+    expect(turnText(after.turns.at(-1))).not.toContain("Late fixture response"); expect(requestCount).toBe(3);
     await eventually(async () => events.some(event => event.type === "snapshot" && event.snapshot.state === "cancelled" && event.identity.runId === pending.runId), Boolean);
     expect(stopped.identity.runId).toBe(pending.runId);
   } finally {

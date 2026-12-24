@@ -9,7 +9,7 @@ const state: AppState = { model: "fixture", modelLabel: "fixture", version: "tes
   composerStatus: null, activePortfolio: "", source: "fixture", showPortfolioPanel: false };
 const snapshot: SessionSnapshot = { identity: { workspaceId: "fixture-workspace", sessionId: "fixture-session", runId: "fixture-run" },
   revision: 4, state: "interrupted", recovery: { runId: "fixture-run", unconfirmedTools: 1, acknowledgementRequired: true },
-  turns: [{ id: "fixture-run-assistant", role: "assistant", state: "interrupted", text: "", at: "2026-10-29T00:00:00Z",
+  turns: [{ id: "fixture-run-assistant", role: "assistant", state: "interrupted", blocks: [], at: "2026-10-29T00:00:00Z",
     activity: [{ id: "fixture-tool", name: "fixture_tool", state: "unconfirmed" }] }],
   market: { refreshedAt: "", quotes: [], source: { provider: null, updatedAt: null, available: 0, total: 0 } },
   output: { conclusion: { statement: null, confidence: null, boundary: null, settled: false }, evidence: [], artifacts: [] } };

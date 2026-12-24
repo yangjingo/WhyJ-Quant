@@ -60,6 +60,7 @@ const probes = {
 };
 
 async function bundle(dir, trace) {
+  const blocks = readFileSync(join(dir, "src/types/workbench.ts"), "utf8").includes("type ContentBlock =");
   const pending = new Set(Object.keys(probes));
   const web = join(dir, "apps/web");
   const result = await build({ root: web, logLevel: "error", build: { write: false }, plugins: [{
@@ -70,7 +71,7 @@ async function bundle(dir, trace) {
         import { createDisconnectedClient } from "./client/disconnected";
         import { isWorkbenchSnapshot } from "../../../src/types/workbench";
         import { TSP_DAILY_INDICATOR_FIELDS } from "../../../src/types/tsp-daily-indicators";
-        window.bench = { mountWorkbench, createDisconnectedClient, isWorkbenchSnapshot, TSP_DAILY_INDICATOR_FIELDS };
+        window.bench = { blocks: ${blocks}, mountWorkbench, createDisconnectedClient, isWorkbenchSnapshot, TSP_DAILY_INDICATOR_FIELDS };
       `;
       const file = id.split("/").at(-1);
       if (!trace || !pending.has(file)) return;
@@ -110,6 +111,11 @@ function mount({ plain, sections = 1, charts = 0, bars, tools = 0, indicators = 
     firstDate: "2026-01-01", date: "2026-04-30", barCount: 120, archiveRevision: "a".repeat(64),
     formulaVersion: 1, formulaRevision: "a".repeat(40),
     values: Object.fromEntries(TSP_DAILY_INDICATOR_FIELDS.map((field, i) => [field, i])) };
+  // Only the test adapter encodes the same fixture for a pre-v3 baseline.
+  const body = (text, activity) => window.bench.blocks ? { blocks: [
+    ...(activity?.[0].marketCard ? [{ id: "g0", revision: 1, type: "genui", toolCallId: activity[0].id }] : []),
+    { id: "m0", revision: 1, type: "markdown", text },
+  ] } : { text };
   const turns = [];
   for (let i = 0; i <= 30; i++) {
     const live = i === 30, card = current ? live : i < charts;
@@ -120,9 +126,9 @@ function mount({ plain, sections = 1, charts = 0, bars, tools = 0, indicators = 
       marketCard: card ? { kind: "history", symbol: "TEST" + i, source: "fixture", origin: "cache", adjustment: "unadjusted", rows }
         : i < indicators ? tsp : undefined,
     }] : undefined;
-    turns.push({ id: "u" + i, role: "user", at, state: "settled", text: "研究样本 " + i },
+    turns.push({ id: "u" + i, role: "user", at, state: "settled", ...body("研究样本 " + i) },
       { id: "a" + i, role: "assistant", at, state: live ? "running" : "settled", activity,
-        text: (live && plain ? "" : paragraph.repeat(live ? sections : 1)) + "最新进展 " });
+        ...body((live && plain ? "" : paragraph.repeat(live ? sections : 1)) + "最新进展 ", activity) });
   }
   const snapshot = { identity, state: "running", revision: 1, turns, market, output };
   if (!isWorkbenchSnapshot(snapshot)) throw Error("Invalid fixture");
@@ -141,11 +147,13 @@ async function sample(count) {
   const { snapshot, publish, isWorkbenchSnapshot } = window.bench;
   const stream = document.querySelector("#stream");
   const reply = snapshot.turns.at(-1);
+  const tail = reply.blocks?.at(-1) ?? reply;
   const samples = [];
   for (const key in window.calls) window.calls[key] = 0;
   for (let i = 0; i < count; i++) {
     const token = " 更新" + ++snapshot.revision;
-    reply.text += token;
+    tail.text += token;
+    if (reply.blocks) tail.revision++;
     const wire = JSON.stringify({ type: "snapshot", identity: snapshot.identity, snapshot });
     const { promise, resolve, reject } = Promise.withResolvers();
     const observer = new MutationObserver(() => {
@@ -168,7 +176,7 @@ async function sample(count) {
     samples.push([end - start, parsed - start, dom - parsed, end - dom]);
     await new Promise(done => setTimeout(done, Math.max(0, 50 - (performance.now() - start))));
   }
-  return { samples, calls: window.calls, characters: reply.text.length };
+  return { samples, calls: window.calls, characters: tail.text.length };
 }
 
 async function replay(browser, serve, config, trace) {

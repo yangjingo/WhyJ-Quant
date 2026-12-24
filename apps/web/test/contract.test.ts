@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createDemoClient } from "./fixtures/demo-client";
 import { createDisconnectedClient } from "../src/client/disconnected";
 import { createWorkbenchStore } from "../src/state/workbench-store";
-import type { SessionSnapshot, WorkbenchEvent } from "../src/client/contract";
+import { turnText, type SessionSnapshot, type WorkbenchEvent } from "../src/client/contract";
 
 const tick = () => new Promise(resolve => setTimeout(resolve, 5));
 const request = { workspaceId: "demo-workspace", sessionId: "empty", requestId: "demo-request", expectedRevision: 0, text: "研究回撤结构" };
@@ -58,7 +58,7 @@ describe("client lifecycle and presentation isolation", () => {
     await client.cancel({ workspaceId: request.workspaceId, ...first });
     expect((await client.session("sample")).state).toBe("running");
     expect((await client.transcript("empty")).map(t => t.role)).toEqual(["user", "assistant"]);
-    expect((await client.transcript("empty"))[0]?.text).toBe(request.text);
+    expect(turnText((await client.transcript("empty"))[0])).toBe(request.text);
     await client.cancel({ workspaceId: request.workspaceId, ...second });
   });
   test("missing source stays missing and sample output remains labelled", async () => {

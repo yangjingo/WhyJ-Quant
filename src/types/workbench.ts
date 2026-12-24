@@ -1,3 +1,4 @@
+import { isResearchMarketCard } from "./research-market-card.ts";
 import type { ThesisBaselineRequest, ThesisReviewRequest, ThesisView, ThesisTspRequest, ThesisTspView, ThesisSourcesRequest, ThesisSourcesReadRequest, ThesisSourcesView } from "./thesis-workbench.ts";
 import type {
   ArchiveAnalyticsBookValueBasis, ArchiveAnalyticsSupplements, ArchiveAnalyticsTurnoverInput, BenchmarkIndexArchiveRef,
@@ -72,10 +73,24 @@ export function isWorkspaceSummary(value: unknown): value is WorkspaceSummary {
 export type TurnRole = "user" | "assistant";
 export type AgentPhase = "waiting" | "thinking" | "preparing" | "tool" | "answering";
 
+/** The only registered GenUI payload lives once, on the same turn's tool activity. */
+export type ContentBlock = { readonly id: string; readonly revision: number } & (
+  | { readonly type: "markdown"; readonly text: string }
+  | { readonly type: "genui"; readonly toolCallId: string }
+);
+
+export function markdownBlocks(text: string): ContentBlock[] {
+  return text ? [{ id: "m0", revision: 1, type: "markdown", text }] : [];
+}
+
+export function turnText(turn: Turn | undefined): string {
+  return turn?.blocks.map(block => block.type === "markdown" ? block.text : "").join("") ?? "";
+}
+
 export interface Turn {
   readonly id: string;
   readonly role: TurnRole;
-  readonly text: string;
+  readonly blocks: readonly ContentBlock[];
   /** Optional provider-returned, non-redacted thinking text; distinct from the answer. */
   readonly thinking?: string;
   readonly state: RunState;
@@ -388,16 +403,30 @@ export function isMarketSnapshot(value: unknown): value is MarketSnapshot {
       && (q.freshness === undefined || ["available", "outside-window", "unavailable", "refreshing", "stale"].includes(String(q.freshness))));
 }
 
-/** Validate network snapshots before any view state is replaced. No IO or private runtime types. */
-export function isWorkbenchSnapshot(value: unknown): value is SessionSnapshot {
-  const object = (item: unknown): item is Record<string, unknown> => !!item && typeof item === "object" && !Array.isArray(item);
-  const string = (item: unknown): item is string => typeof item === "string";
-  const nullable = (item: unknown) => item === null || string(item);
-  const states = ["idle", "running", "needs_input", "settled", "failed", "cancelled", "interrupted"];
-  if (!object(value) || !object(value.identity) || !string(value.identity.workspaceId) || !string(value.identity.sessionId) || !nullable(value.identity.runId)
-    || !states.includes(String(value.state)) || !Number.isSafeInteger(value.revision) || Number(value.revision) < 0) return false;
-  if (!Array.isArray(value.turns) || !value.turns.every(turn => object(turn) && string(turn.id) && ["user", "assistant"].includes(String(turn.role))
-    && string(turn.text) && (turn.thinking === undefined || string(turn.thinking)) && string(turn.at) && states.includes(String(turn.state))
+function validBlocks(turn: Record<string, unknown>): boolean {
+  const ids = new Set<string>(), calls = new Set<string>();
+  return Array.isArray(turn.blocks) && turn.blocks.every(block => {
+    if (!summaryObject(block) || !string(block.id) || !block.id || ids.has(block.id)
+      || !Number.isSafeInteger(block.revision) || Number(block.revision) < 1 || Object.keys(block).length !== 4) return false;
+    ids.add(block.id);
+    if (block.type === "markdown") return string(block.text);
+    if (block.type !== "genui" || turn.role !== "assistant" || !string(block.toolCallId) || !block.toolCallId
+      || calls.has(block.toolCallId) || !Array.isArray(turn.activity)) return false;
+    calls.add(block.toolCallId);
+    const matches = turn.activity.filter(item => item.id === block.toolCallId);
+    return matches.length === 1 && ["completed", "failed"].includes(matches[0].state) && isResearchMarketCard(matches[0].marketCard);
+  });
+}
+
+const object = summaryObject;
+const string = (item: unknown): item is string => typeof item === "string";
+const states = ["idle", "running", "needs_input", "settled", "failed", "cancelled", "interrupted"];
+
+export function isWorkbenchTurns(value: unknown): value is readonly Turn[] {
+  const ids = new Set<string>();
+  return Array.isArray(value) && value.every(turn => object(turn) && string(turn.id) && !!turn.id && !ids.has(turn.id)
+    && ids.add(turn.id) && (turn.role === "user" || turn.role === "assistant")
+    && !("text" in turn) && (turn.thinking === undefined || string(turn.thinking)) && string(turn.at) && states.includes(String(turn.state))
     && (turn.operation === undefined || ["submit", "continue", "followup", "review"].includes(String(turn.operation)))
     && (turn.previousRunId === undefined || string(turn.previousRunId) && turn.previousRunId.length > 0 && turn.previousRunId.length <= 160)
     && (turn.phase === undefined || ["waiting", "thinking", "preparing", "tool", "answering"].includes(String(turn.phase)))
@@ -408,7 +437,16 @@ export function isWorkbenchSnapshot(value: unknown): value is SessionSnapshot {
           && string(item.result.capturedAt) && Number.isFinite(Date.parse(item.result.capturedAt)))
         && (item.title === undefined || string(item.title) && item.title.length <= 100) && (item.context === undefined || string(item.context) && item.context.length <= 160)
         && ["preparing", "running", "completed", "failed", "cancelled", "not-run", "unconfirmed"].includes(String(item.state))
-        && (item.elapsedMs === undefined || typeof item.elapsedMs === "number" && Number.isFinite(item.elapsedMs) && item.elapsedMs >= 0)))))) return false;
+        && (item.elapsedMs === undefined || typeof item.elapsedMs === "number" && Number.isFinite(item.elapsedMs) && item.elapsedMs >= 0))))
+    && validBlocks(turn));
+}
+
+/** Validate network snapshots before any view state is replaced. No IO or private runtime types. */
+export function isWorkbenchSnapshot(value: unknown): value is SessionSnapshot {
+  const nullable = (item: unknown) => item === null || string(item);
+  if (!object(value) || !object(value.identity) || !string(value.identity.workspaceId) || !string(value.identity.sessionId) || !nullable(value.identity.runId)
+    || !states.includes(String(value.state)) || !Number.isSafeInteger(value.revision) || Number(value.revision) < 0) return false;
+  if (!isWorkbenchTurns(value.turns)) return false;
   if (value.recovery !== undefined && (!object(value.recovery) || !["interrupted", "cancelled", "failed", "settled", "needs_input"].includes(String(value.state)) || !string(value.recovery.runId) || value.recovery.runId !== value.identity.runId
     || !Number.isSafeInteger(value.recovery.unconfirmedTools) || Number(value.recovery.unconfirmedTools) < 0 || typeof value.recovery.acknowledgementRequired !== "boolean")) return false;
   const source = value.source;

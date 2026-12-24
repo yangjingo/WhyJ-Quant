@@ -1,3 +1,4 @@
+import { markdownBlocks } from "../../src/client/contract";
 import type { MarketSnapshot, Preferences, ReferenceCandidate, SessionSnapshot, WorkbenchClient, WorkbenchEvent, WorkspaceOutput, WorkspaceSummary } from "../../src/client/contract";
 
 const EMPTY_OUTPUT: WorkspaceOutput = {
@@ -60,8 +61,8 @@ export function createDemoClient(options: { settleAfterMs?: number; storage?: Pi
       identity: { workspaceId: "demo-workspace", sessionId: id, runId: null },
       state: sample ? "settled" : "idle",
       turns: sample ? [
-        { id: "sample-user", role: "user", text: "中际旭创最近的回撤，是市场波动，还是自身结构变弱？", state: "settled", at: "14:32 · 示例" },
-        { id: "sample-answer", role: "assistant", text: "在这组演示数据中，标的从阶段高点回落 **7.2%**，但区间表现仍高于沪深300。当前更适合把它视为上涨后的回撤观察；仅凭价格变化，还不足以判断基本面是否转弱。\n\n### 判断依据与缺口\n\n| 观察项 | 合成示例中的表现 | 下一步核对 |\n| --- | --- | --- |\n| 价格结构 | 阶段高点回落 7.2% | 核对原始日线与区间 |\n| 相对强弱 | 区间表现高于沪深300 | 观察这一关系是否保持 |\n| 公告信息 | 尚缺核验记录 | 补齐公告来源与日期 |\n\n相对基准仍有超额表现，回撤阶段没有持续放量。需要继续观察这一关系是否保持。\n\n> 表格用于演示研究内容的阅读方式，全部为合成示例，不代表最新行情或已完成核验。", state: "settled", at: "14:32 · 示例" },
+        { id: "sample-user", role: "user", blocks: markdownBlocks("中际旭创最近的回撤，是市场波动，还是自身结构变弱？"), state: "settled", at: "14:32 · 示例" },
+        { id: "sample-answer", role: "assistant", blocks: markdownBlocks("在这组演示数据中，标的从阶段高点回落 **7.2%**，但区间表现仍高于沪深300。当前更适合把它视为上涨后的回撤观察；仅凭价格变化，还不足以判断基本面是否转弱。\n\n### 判断依据与缺口\n\n| 观察项 | 合成示例中的表现 | 下一步核对 |\n| --- | --- | --- |\n| 价格结构 | 阶段高点回落 7.2% | 核对原始日线与区间 |\n| 相对强弱 | 区间表现高于沪深300 | 观察这一关系是否保持 |\n| 公告信息 | 尚缺核验记录 | 补齐公告来源与日期 |\n\n相对基准仍有超额表现，回撤阶段没有持续放量。需要继续观察这一关系是否保持。\n\n> 表格用于演示研究内容的阅读方式，全部为合成示例，不代表最新行情或已完成核验。"), state: "settled", at: "14:32 · 示例" },
       ] : [],
       market: sample ? sampleMarket : emptyMarket, output: sample ? SAMPLE_OUTPUT : EMPTY_OUTPUT,
     });
@@ -122,8 +123,8 @@ export function createDemoClient(options: { settleAfterMs?: number; storage?: Pi
       if (!request.text.trim()) throw new Error("请输入问题");
       const runId = "demo-run-" + ++serial;
       const identity = { ...current.identity, runId };
-      const user = { id: runId + "-user", role: "user" as const, text: request.text, state: "settled" as const, at: "示例" };
-      const assistant = { id: runId + "-assistant", role: "assistant" as const, text: "", state: "running" as const, at: "示例" };
+      const user = { id: runId + "-user", role: "user" as const, blocks: markdownBlocks(request.text), state: "settled" as const, at: "示例" };
+      const assistant = { id: runId + "-assistant", role: "assistant" as const, blocks: markdownBlocks(""), state: "running" as const, at: "示例" };
       publish(request.sessionId, { ...current, identity, state: "running", turns: [...current.turns, user, assistant] });
       emit({ type: "state", identity, state: "running" });
       emit({ type: "turn", identity, turn: user });
@@ -132,7 +133,7 @@ export function createDemoClient(options: { settleAfterMs?: number; storage?: Pi
         timers.delete(runId);
         const latest = requireSession(request.sessionId);
         if (latest.identity.runId !== runId || latest.state !== "running") return;
-        const answer = { ...assistant, state: "settled" as const, text: "演示运行已结束。这是独立的开发适配器，没有调用模型、读取本地文件或核验新证据。真实研究由 Host 执行。" };
+        const answer = { ...assistant, state: "settled" as const, blocks: markdownBlocks("演示运行已结束。这是独立的开发适配器，没有调用模型、读取本地文件或核验新证据。真实研究由 Host 执行。") };
         publish(request.sessionId, { ...latest, state: "settled", turns: latest.turns.map(t => t.id === answer.id ? answer : t) });
         emit({ type: "turn", identity, turn: answer });
         emit({ type: "state", identity, state: "settled" });
@@ -147,7 +148,7 @@ export function createDemoClient(options: { settleAfterMs?: number; storage?: Pi
       const [id, current] = entry;
       if (current.state !== "running") return;
       clearTimeout(timers.get(runId)); timers.delete(runId);
-      const turns = current.turns.map(t => t.state === "running" ? { ...t, state: "cancelled" as const, text: "已停止示例运行。" } : t);
+      const turns = current.turns.map(t => t.state === "running" ? { ...t, state: "cancelled" as const, blocks: markdownBlocks("已停止示例运行。") } : t);
       publish(id, { ...current, state: "cancelled", turns });
       turns.filter(t => t.state === "cancelled").forEach(turn => emit({ type: "turn", identity: current.identity, turn }));
       emit({ type: "state", identity: current.identity, state: "cancelled" });

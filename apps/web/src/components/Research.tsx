@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { MarketSnapshot, SessionSnapshot, Turn } from "../client/contract";
+import { turnText, type MarketSnapshot, type SessionSnapshot, type Turn } from "../client/contract";
 import { useText } from "../i18n";
 import { Icon, IconButton } from "./UI";
 import { confidenceLabels } from "../presentation";
@@ -117,19 +117,22 @@ export function Transcript({ snapshot, positions, onEvidence, onReport, onSugges
     setAway(!following.current);
   }}>
     {!snapshot.turns.length && <div className="empty-state research-welcome"><span className="eyebrow">{t("从一个明确的问题开始")}</span><h2>{t("开始一份研究")}</h2><p>{t("本机 Agent 已连接。可以先用给定数据验证工具；真实行情来源需要单独配置。")}</p><div className="starter-questions">{suggestions.map(item => <button key={item.label} onClick={() => onSuggestion(item.text)}>{item.label}<span aria-hidden="true">↗</span></button>)}</div><p className="supporting">{t("点击只会填入草稿。请核对并修改后再发送。")}</p></div>}
-    <div className="thread-inner" ref={thread}>{snapshot.turns.map(turn => <article className={"turn turn-" + turn.role} key={turn.id} data-state={turn.state}>
-      {turn.role === "user" ? <div className="question"><span className="prompt">›</span><p>{turn.text}</p></div> : <>
+    <div className="thread-inner" ref={thread}>{snapshot.turns.map(turn => {
+      const text = turnText(turn);
+      return <article className={"turn turn-" + turn.role} key={turn.id} data-state={turn.state}>
+      {turn.role === "user" ? <div className="question"><span className="prompt">›</span><p>{text}</p></div> : <>
         {turn.state !== "settled" && <RunStatus turn={turn} />}
         <Thinking turn={turn} />
         <ToolHistory turn={turn} onEvidence={onEvidence} />
         {renderMarketCards?.(turn)}
-        <span className="assistant-label">WhyJ</span><div className="answer markdown-body">{turn.text ? <Suspense fallback={<p className="plain-answer">{turn.text}</p>}><AnswerMarkdown text={turn.text} /></Suspense> : <p className="waiting-message">{turn.state === "running" ? t("Agent 正在处理，你可以继续写下一条草稿。") : t("本轮未返回文字内容。")}</p>}</div>
+        <span className="assistant-label">WhyJ</span><div className="answer markdown-body">{text ? <Suspense fallback={<p className="plain-answer">{text}</p>}><AnswerMarkdown text={text} /></Suspense> : <p className="waiting-message">{turn.state === "running" ? t("Agent 正在处理，你可以继续写下一条草稿。") : t("本轮未返回文字内容。")}</p>}</div>
       </>}
       <div className="turn-meta">
         <span><time dateTime={turn.at} title={turn.at}>{t(displayMessageTime(turn.at))}</time>{turn.role === "assistant" && turn.state === "settled" && elapsedLabel(turn, 0, t) && <span>{t(" · 用时 {0}", [elapsedLabel(turn, 0, t)])}</span>}</span>
-        {turn.text && <IconButton name="copy" label={turn.role === "user" ? t("复制问题") : t("复制回答")} onClick={() => void copy(turn.text)} />}
+        {text && <IconButton name="copy" label={turn.role === "user" ? t("复制问题") : t("复制回答")} onClick={() => void copy(text)} />}
       </div>
-    </article>)}
+    </article>;
+    })}
     {snapshot.output.conclusion.statement && <section className="conclusion"><span className="eyebrow">{snapshot.state === "running" ? t("上次已记录的结论 · 本轮尚未结束") : t("已记录的研究结论")}</span><h2>{snapshot.output.conclusion.statement}</h2><p>{snapshot.output.conclusion.boundary}</p><small>{snapshot.output.conclusion.settled ? t("结论已记录") : t("尚未完成")}{t(" · 模型置信度")}{snapshot.output.conclusion.confidence ? ": " + t(confidenceLabels[snapshot.output.conclusion.confidence]) : t("未提供")}{t(" · 不代表独立核验")}</small></section>}
     {!!(snapshot.output.evidence.length || snapshot.output.artifacts.length) && <div className="result-links"><button onClick={onEvidence}>{t("查看证据 ")}<span>{snapshot.output.evidence.filter(e => e.available).length} / {snapshot.output.evidence.length}</span> ↗</button><button onClick={onReport}>{t("研究报告 ")}<span>{snapshot.output.artifacts.length}{t(" 个版本")}</span> ↗</button></div>}
     </div>

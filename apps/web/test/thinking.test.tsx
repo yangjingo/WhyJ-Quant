@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "./fixtures/render";
 import { Thinking, thinkingSummary } from "../src/components/Thinking";
 import type { Turn } from "../src/client/contract";
 
-const base: Turn = { id: "a", role: "assistant", state: "running", text: "", at: "2026-10-27", phase: "thinking" };
+const base: Turn = { id: "a", role: "assistant", state: "running", blocks: [], at: "2026-10-27", phase: "thinking" };
 test("live previews follow provider text while finished summaries retain only status", () => {
   const text = "先检查来源\r\n\r\n再核对日期\n";
   expect(thinkingSummary(text, true)).toBe("再核对日期");

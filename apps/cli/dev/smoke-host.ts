@@ -10,7 +10,7 @@ import { editPortfolio } from "../../../src/runtime/research/portfolio.ts";
 import { stopWorkspaceHost } from "../../../src/app/bootstrap.ts";
 import { DEFAULT_SETTINGS } from "../../../src/types/config.ts";
 import { createSmokeRpcDiagnostics } from "./smoke-rpc-diagnostics.ts";
-import type { SessionSnapshot, WorkspaceIdentity } from "../../../src/types/workbench.ts";
+import { turnText, type SessionSnapshot, type WorkspaceIdentity } from "../../../src/types/workbench.ts";
 import type { TerminalReferenceResult } from "../../../src/types/terminal.ts";
 
 // Run after build. A copied package outside the checkout catches source-relative
@@ -104,7 +104,7 @@ try {
   assert.equal(source.instanceId, first.instanceId);
   assert.equal(source.started, false);
   const registration = registry.read()!;
-  assert.equal(registration.serviceContractVersion, 4);
+  assert.equal(registration.serviceContractVersion, 5);
   const headers = { "content-type": "application/json", "x-workbench-token": registration.token, "x-host-instance-id": registration.instanceId };
   assert.equal((await fetch(first.url + "/api/host/ready")).status, 401);
   assert.equal((await fetch(first.url + "/api/host/ready", { headers: { ...headers, origin: "https://foreign.invalid" } })).status, 403);
@@ -176,7 +176,7 @@ try {
   }
   assert.ok(detached, "Disconnect must release the Node SSE subscription.");
   assert.equal(completed.identity.runId, receipt.runId);
-  assert.match(completed.turns.at(-1)!.text, /Packaged terminal research completed/);
+  assert.match(turnText(completed.turns.at(-1)), /Packaged terminal research completed/);
   assert.equal(modelRequests.length, 1);
   assert.ok(modelRequests[0]!.tools.some(tool => tool.function.name === "bash"));
   const compacted = await fetch(first.url + "/api/host/terminal", { method: "POST", headers: { ...headers, "x-host-control-token": registration.controlToken },

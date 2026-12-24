@@ -10,7 +10,7 @@ import { HOST_MAX_REQUEST_BYTES } from "../../../types/workbench-host.ts";
 import { startNodeHttpServer } from "../../workbench/http-server.ts";
 
 const connection: HostConnection = { url: "http://127.0.0.1:12345", workspaceId: "workspace", instanceId: "instance",
-  token: "a".repeat(64), controlToken: "b".repeat(64), protocolVersion: 1, serviceContractVersion: 4,
+  token: "a".repeat(64), controlToken: "b".repeat(64), protocolVersion: 1, serviceContractVersion: 5,
   applicationVersion: "1.4.0", started: false };
 const input = { workspaceId: connection.workspaceId, sessionId: "session", requestId: "once", expectedRevision: 0, text: "Request" };
 
@@ -49,7 +49,7 @@ test("only a connection-bound shared Host client isolates an oversized RPC", asy
   for (const bound of [false, true]) {
     const seen: Array<{ body: string; keepalive: boolean | undefined }> = [];
     const client = createHostClient({ baseUrl: connection.url, ...(bound ? { connection } : {}), fetch: async (url, init) => {
-      if (String(url).endsWith("/api/workbench/bootstrap")) return Response.json({ version: 1, token: connection.token, protocolVersion: 1, serviceContractVersion: 4 });
+      if (String(url).endsWith("/api/workbench/bootstrap")) return Response.json({ version: 1, token: connection.token, protocolVersion: 1, serviceContractVersion: 5 });
       seen.push({ body: String(init?.body), keepalive: init?.keepalive });
       return Response.json({ ok: false, error: { code: "BODY_TOO_LARGE", message: "Request body exceeds 32768 bytes." } }, { status: 413 });
     } });

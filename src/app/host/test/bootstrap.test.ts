@@ -1,3 +1,4 @@
+import { turnText } from "../../../types/workbench.ts";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
@@ -142,7 +143,7 @@ test("a detached client leaves a real Quant run alive; explicit shutdown stops t
   finish!();
   let settled = running;
   for (let attempt = 0; attempt < 100 && settled.state === "running"; attempt++) { await delay(20); settled = await rpc<SessionSnapshot>(second, "session", identity.sessionId); }
-  expect(settled.state).toBe("settled"); expect(settled.turns.at(-1)?.text).toContain("Shared run completed.");
+  expect(settled.state).toBe("settled"); expect(turnText(settled.turns.at(-1))).toContain("Shared run completed.");
   const readSummary = async (connection: HostConnection) =>
     (await rpc<WorkspaceSummary[]>(connection, "workspaces")).find(item => item.sessionId === identity.sessionId);
   let named = await readSummary(second);
@@ -231,7 +232,7 @@ test("corrupt registration fails closed and preserves the original bytes", async
 
 test("an older resource-coordination contract is refused without replacing its live owner", async () => {
   const connection = await connect(), store = createHostRuntimeStore(root), original = store.read()!;
-  const path = join(root, ".host/registry.json"); writeFileSync(path, JSON.stringify({ ...original, serviceContractVersion: 3 }));
+  const path = join(root, ".host/registry.json"); writeFileSync(path, JSON.stringify({ ...original, serviceContractVersion: 4 }));
   try {
     await expect(connectWorkspaceHost(options())).rejects.toThrow("different workspace or protocol");
     expect(store.read()?.instanceId).toBe(connection.instanceId); expect(hostProcessState(original.pid)).toBe("alive");

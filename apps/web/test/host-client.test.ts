@@ -5,8 +5,8 @@ import { createDemoClient } from "./fixtures/demo-client";
 import { createWorkbenchStore } from "../src/state/workbench-store";
 import type { WorkbenchEvent } from "../src/client/contract";
 
-const bootstrap = () => Response.json({ version: 1, protocolVersion: 1, serviceContractVersion: 4, token: "a".repeat(64) });
-for (const version of [1, 2, 3]) test(`an incompatible Host contract ${version} is rejected before any research RPC`, async () => {
+const bootstrap = () => Response.json({ version: 1, protocolVersion: 1, serviceContractVersion: 5, token: "a".repeat(64) });
+for (const version of [1, 2, 3, 4]) test(`an incompatible Host contract ${version} is rejected before any research RPC`, async () => {
   let calls = 0;
   const request = (async (url: RequestInfo | URL) => {
     if (String(url).endsWith("bootstrap")) return Response.json({ version: 1, protocolVersion: 1, serviceContractVersion: version, token: "a".repeat(64) });
@@ -25,16 +25,6 @@ test("validated workspace market SSE is independent of research run snapshots", 
   let release!: () => void;
   const actual = await new Promise<WorkbenchEvent>(done => { release = client.subscribe(value => { if (value.type === "market") done(value); }); });
   release(); expect(actual).toEqual(event);
-});
-test("an incompatible Host is rejected before any research RPC", async () => {
-  let calls = 0;
-  const request = (async (url: RequestInfo | URL) => {
-    if (String(url).endsWith("bootstrap")) return Response.json({ version: 1, protocolVersion: 1, serviceContractVersion: 1, token: "a".repeat(64) });
-    calls++; return Response.json({ ok: true, result: null });
-  }) as typeof fetch;
-  const client = createHostClient({ baseUrl: "http://workbench.test", fetch: request });
-  await expect(client.submit({ workspaceId: "w", sessionId: "s", requestId: "once", expectedRevision: 0, text: "Must not run" })).rejects.toThrow("服务版本不兼容");
-  expect(calls).toBe(0);
 });
 test("ambiguous network submission is never automatically retried", async () => {
   let submits = 0;
@@ -143,4 +133,29 @@ test("tool result contract accepts legacy records and rejects malformed or overs
   const withResult = (value: unknown) => ({ ...old, turns: old.turns.map(turn => ({ ...turn, activity: [{ id: "call", name: "fetch_snapshot", state: "completed", result: value }] })) });
   expect(isWorkbenchSnapshot(old)).toBe(true); expect(isWorkbenchSnapshot(withResult(result))).toBe(true);
   for (const invalid of [{ ...result, text: "x".repeat(16_001) }, { ...result, capturedAt: "invalid" }, { ...result, omittedBlocks: -1 }, { ...result, truncated: "false" }]) expect(isWorkbenchSnapshot(withResult(invalid))).toBe(false);
+});
+
+test("session, transcript and SSE reject a GenUI block pointing at another turn's activity", async () => {
+  const sample = await createDemoClient().session("sample");
+  const card = { kind: "unavailable", label: "quote" };
+  const block = { id: "gcall", type: "genui", toolCallId: "call", revision: 1 };
+  const owner = { ...sample.turns[1], blocks: [block], activity: [{ id: "call", name: "fetch_snapshot", state: "completed", marketCard: card }] };
+  const snapshot = { ...sample, revision: 1, turns: [owner, { ...sample.turns[1], id: "forged", blocks: [block] }] };
+  expect(isWorkbenchSnapshot({ ...snapshot, turns: [owner] })).toBe(true);
+  const request = (async (url: RequestInfo | URL, init?: RequestInit) => {
+    if (String(url).endsWith("bootstrap")) return bootstrap();
+    if (String(url).endsWith("events")) {
+      const frame = JSON.stringify({ type: "snapshot", identity: snapshot.identity, snapshot });
+      return new Response("data: " + frame + "\n\n", { headers: { "Content-Type": "text/event-stream" } });
+    }
+    const { method } = JSON.parse(String(init?.body));
+    return Response.json({ ok: true, result: method === "transcript" ? snapshot.turns : snapshot });
+  }) as typeof fetch;
+  const client = createHostClient({ baseUrl: "http://workbench.test", fetch: request });
+  await expect(client.session("sample")).rejects.toThrow();
+  await expect(client.transcript("sample")).rejects.toThrow();
+  const first = await new Promise<WorkbenchEvent>(resolve => {
+    const release = client.subscribe(event => { release(); resolve(event); });
+  });
+  expect(first).toMatchObject({ type: "connection", connected: false });
 });
