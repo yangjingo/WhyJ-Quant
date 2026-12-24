@@ -103,12 +103,8 @@ summary { cursor: pointer; min-height: 36px; display: list-item; align-content: 
 .tool-record-state { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; flex: none; white-space: nowrap; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .tool-record[data-state=running] .tool-record-state { color: var(--text); }
 .tool-record[data-state=failed] .tool-record-state { color: var(--red); }
-.tool-outcome { margin: 4px 0; padding: 8px 12px; background: var(--panel); min-width: 0; }
-.tool-outcome small { color: var(--muted); }
-.tool-outcome p { margin: 4px 0 0; color: var(--text); overflow-wrap: anywhere; }
-.tool-outcome-fields { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 0; font-size: 12px; }
-.tool-outcome-fields dt { color: var(--muted); }
-.tool-outcome-fields dd { margin: 0; color: var(--text); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.tool-excerpt { margin: 4px 0; overflow-wrap: anywhere; }
+.tool-excerpt small { color: var(--muted); }
 .tool-record-details > summary { font-size: 12px; }
 .tool-record-details > dl { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 4px 12px; }
 .tool-record-details :is(dl, p, h4) { margin: 4px 0 8px; font-size: 12px; }
@@ -386,35 +382,8 @@ details:not([open]) > .watch-heading > .ui-icon { transform: rotate(-90deg); }
 .tsp-daily-card > .tsp-daily-evidence { flex: 0 0 auto; margin: 0 0 10px; }
 .tsp-card-content { flex: 1 1 auto; min-height: 0; overflow: auto; scrollbar-gutter: stable; }
 .tsp-card-content:focus-visible { outline: 1px solid var(--outline); outline-offset: -1px; }
-.tsp-summary-values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; }
-.tsp-summary-values > div { min-width: 0; }
-.tsp-summary-values dt, .tsp-momentum-summary dt { color: var(--interaction-accent); font-size: 12px; }
 .tsp-card-content [data-indicator] { color: var(--text); font-family: Mono, monospace; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.tsp-summary-values dd { margin: 2px 0 0; }
-.tsp-price-summary .tsp-summary-values { gap: 6px; }
-.tsp-price-summary .tsp-summary-values > div { padding: 12px 8px; border-top: 1px solid var(--line); }
-.tsp-price-summary dd { font-size: 18px; }
-.tsp-average-summary { table-layout: fixed; font-size: 12px; }
-.tsp-average-summary :is(th, td) { padding: 8px 6px; text-align: end; }
-.tsp-average-summary :is(th, td):first-child { width: 25%; text-align: start; }
-.tsp-average-summary thead th { color: var(--interaction-accent); font-weight: 500; }
-.tsp-oscillator-row { display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 4px; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--line); }
-.tsp-oscillator-row > strong { color: var(--interaction-accent); font-size: 11px; font-weight: 500; }
-.tsp-oscillator-row .tsp-summary-values { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; text-align: end; }
-.tsp-oscillator-row dd { font-size: 12px; }
-.tsp-range-summary .tsp-summary-values > div { padding: 7px 5px; border-bottom: 1px solid var(--line); }
-.tsp-range-summary .tsp-summary-values > div:nth-child(even) { text-align: end; }
-.tsp-volume-summary .tsp-summary-values { padding: 8px 5px; gap: 8px; border-bottom: 1px solid var(--line); }
-.tsp-volume-summary .tsp-summary-values:first-child { grid-template-columns: minmax(0, 1fr); }
-.tsp-volume-summary .tsp-summary-values:first-child dd { font-size: 24px; }
-.tsp-volume-summary .supporting { margin: 8px 5px 0; }
-.tsp-momentum-summary { margin: 0; }
-.tsp-momentum-summary > div { display: grid; grid-template-columns: minmax(76px, 1fr) minmax(0, 2fr); gap: 8px; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--line); }
-.tsp-momentum-summary dd { display: grid; grid-template-columns: minmax(28px, 2fr) minmax(62px, 1fr); gap: 8px; align-items: center; margin: 0; text-align: end; font-size: 12px; }
-.tsp-momentum-track { position: relative; display: block; height: 14px; }
-.tsp-momentum-track::after { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 1px; background: var(--outline); }
-.tsp-momentum-bar { position: absolute; top: 3px; height: 8px; background: var(--text); }
-.tsp-momentum-scale { margin: 6px 0 0; text-align: end; font: 10px Mono, monospace; color: var(--muted); }
+.tsp-daily-cards .tsp-daily-table :is(th, td) { padding-block: 1px; line-height: 1.25; }
 .tsp-daily-table thead th { color: var(--interaction-accent); }
 .tsp-daily-table thead th:first-child { width: 64%; }
 .tsp-daily-table tr:not(.tsp-indicator-note) :is(th, td) { vertical-align: middle; }

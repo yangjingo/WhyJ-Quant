@@ -141,7 +141,14 @@ test("session, transcript and SSE reject a GenUI block pointing at another turn'
   const block = { id: "gcall", type: "genui", toolCallId: "call", revision: 1 };
   const owner = { ...sample.turns[1], blocks: [block], activity: [{ id: "call", name: "fetch_snapshot", state: "completed", marketCard: card }] };
   const snapshot = { ...sample, revision: 1, turns: [owner, { ...sample.turns[1], id: "forged", blocks: [block] }] };
-  expect(isWorkbenchSnapshot({ ...snapshot, turns: [owner] })).toBe(true);
+  const valid = (turn: unknown) => isWorkbenchSnapshot({ ...snapshot, turns: [turn] });
+  expect(valid(owner)).toBe(true);
+  expect(valid({ ...owner, activity: [...owner.activity, ...owner.activity] })).toBe(false);
+  expect(valid({ ...owner, blocks: [block, { ...block, id: "duplicate" }] })).toBe(false);
+  expect(valid({ ...owner, blocks: [block, { id: block.id, type: "markdown", revision: 1, text: "same ID" }] })).toBe(false);
+  const unrelated = { ...owner.activity[0], id: "unused", marketCard: { kind: "unknown" } };
+  expect(valid({ ...owner, activity: [unrelated, ...owner.activity, unrelated] })).toBe(true);
+  expect(valid({ ...owner, activity: [unrelated], blocks: [{ ...block, toolCallId: "unused" }] })).toBe(false);
   const request = (async (url: RequestInfo | URL, init?: RequestInit) => {
     if (String(url).endsWith("bootstrap")) return bootstrap();
     if (String(url).endsWith("events")) {

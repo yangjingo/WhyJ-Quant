@@ -115,7 +115,7 @@ test("a newer full snapshot wins during selection without repeating the read on 
   } finally { detach(); }
 });
 
-test("a post-flush summary enriches an active or background row once, without replacing the transcript", async () => {
+test("only a newer revision enriches an active or background row and preserves unchanged turns", async () => {
   const base = createDemoClient(), initial = await base.session("sample"), row = (await base.workspaces())[0]!;
   const identity = { ...initial.identity, runId: "current" };
   let emit!: (event: WorkbenchEvent) => void;
@@ -123,8 +123,8 @@ test("a post-flush summary enriches an active or background row once, without re
   const detach = store.connect();
   try {
     await store.load();
-    for (const revision of [3, 4]) {
-      if (revision === 4) await store.select("empty");
+    for (const revision of [3, 5]) {
+      if (revision === 5) await store.select("empty");
       const snapshot = { ...initial, identity, revision, state: "running" as const };
       const summary = { ...row, state: snapshot.state, revision, code: "ABC" + revision };
       emit({ type: "snapshot", identity, snapshot });
@@ -133,10 +133,14 @@ test("a post-flush summary enriches an active or background row once, without re
       emit({ type: "snapshot", identity: late, snapshot: { ...snapshot, identity: late, summary } });
       expect(store.getSnapshot()).toBe(before);
       emit({ type: "snapshot", identity, snapshot: { ...snapshot, summary } });
-      expect(store.getSnapshot().sessions[0]).toEqual(summary);
-      expect(store.getSnapshot().snapshot).toBe(before.snapshot);
+      expect(store.getSnapshot()).toBe(before);
+      const committed = { ...summary, revision: revision + 1 };
+      emit({ type: "snapshot", identity, snapshot: { ...snapshot, revision: committed.revision, summary: committed } });
+      expect(store.getSnapshot().sessions[0]).toEqual(committed);
+      expect(store.getSnapshot().snapshot?.turns).toBe(before.snapshot?.turns);
+      if (revision === 5) expect(store.getSnapshot().snapshot).toBe(before.snapshot);
       const enriched = store.getSnapshot();
-      emit({ type: "snapshot", identity, snapshot: { ...snapshot, summary: { ...summary, code: "duplicate" } } });
+      emit({ type: "snapshot", identity, snapshot: { ...snapshot, revision: committed.revision, summary: { ...committed, code: "duplicate" } } });
       expect(store.getSnapshot()).toBe(enriched);
     }
   } finally { detach(); }

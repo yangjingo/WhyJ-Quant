@@ -56,9 +56,9 @@ export function createDemoClient(options: { settleAfterMs?: number; storage?: Pi
     };
   } catch { /* Corrupt or blocked optional browser preferences are not application state. */ }
   const seed = (id: string, code: string, name: string, sample = false) => {
-    summaries.set(id, { workspaceId: "demo-workspace", sessionId: id, code, name, runCount: sample ? 1 : 0, state: sample ? "settled" : "idle" });
+    summaries.set(id, { workspaceId: "demo-workspace", sessionId: id, code, name, revision: 0, runCount: sample ? 1 : 0, state: sample ? "settled" : "idle" });
     sessions.set(id, {
-      identity: { workspaceId: "demo-workspace", sessionId: id, runId: null },
+      identity: { workspaceId: "demo-workspace", sessionId: id, runId: null }, revision: 0,
       state: sample ? "settled" : "idle",
       turns: sample ? [
         { id: "sample-user", role: "user", blocks: markdownBlocks("中际旭创最近的回撤，是市场波动，还是自身结构变弱？"), state: "settled", at: "14:32 · 示例" },
@@ -74,11 +74,11 @@ export function createDemoClient(options: { settleAfterMs?: number; storage?: Pi
     if (!session) throw new Error("会话不存在");
     return session;
   };
-  const emit = (event: WorkbenchEvent) => listeners.forEach(listener => listener(structuredClone(event)));
-  const publish = (id: string, snapshot: SessionSnapshot) => {
-    sessions.set(id, snapshot);
-    const summary = summaries.get(id)!;
-    summaries.set(id, { ...summary, state: snapshot.state });
+  const publish = (id: string, next: SessionSnapshot) => {
+    const revision = next.revision + 1;
+    sessions.set(id, { ...next, revision });
+    summaries.set(id, { ...summaries.get(id)!, state: next.state, revision });
+    for (const listener of listeners) listener({ type: "snapshot", identity: { ...next.identity }, snapshot: read(id) });
   };
   const read = (id: string): SessionSnapshot => {
     const snapshot = requireSession(id);
@@ -126,17 +126,12 @@ export function createDemoClient(options: { settleAfterMs?: number; storage?: Pi
       const user = { id: runId + "-user", role: "user" as const, blocks: markdownBlocks(request.text), state: "settled" as const, at: "示例" };
       const assistant = { id: runId + "-assistant", role: "assistant" as const, blocks: markdownBlocks(""), state: "running" as const, at: "示例" };
       publish(request.sessionId, { ...current, identity, state: "running", turns: [...current.turns, user, assistant] });
-      emit({ type: "state", identity, state: "running" });
-      emit({ type: "turn", identity, turn: user });
-      emit({ type: "turn", identity, turn: assistant });
       timers.set(runId, setTimeout(() => {
         timers.delete(runId);
         const latest = requireSession(request.sessionId);
         if (latest.identity.runId !== runId || latest.state !== "running") return;
         const answer = { ...assistant, state: "settled" as const, blocks: markdownBlocks("演示运行已结束。这是独立的开发适配器，没有调用模型、读取本地文件或核验新证据。真实研究由 Host 执行。") };
         publish(request.sessionId, { ...latest, state: "settled", turns: latest.turns.map(t => t.id === answer.id ? answer : t) });
-        emit({ type: "turn", identity, turn: answer });
-        emit({ type: "state", identity, state: "settled" });
       }, options.settleAfterMs ?? 1800));
       return { sessionId: request.sessionId, runId };
     },
@@ -150,8 +145,6 @@ export function createDemoClient(options: { settleAfterMs?: number; storage?: Pi
       clearTimeout(timers.get(runId)); timers.delete(runId);
       const turns = current.turns.map(t => t.state === "running" ? { ...t, state: "cancelled" as const, blocks: markdownBlocks("已停止示例运行。") } : t);
       publish(id, { ...current, state: "cancelled", turns });
-      turns.filter(t => t.state === "cancelled").forEach(turn => emit({ type: "turn", identity: current.identity, turn }));
-      emit({ type: "state", identity: current.identity, state: "cancelled" });
     },
     subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
   };

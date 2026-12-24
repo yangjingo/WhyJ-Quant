@@ -210,17 +210,20 @@ export async function captureSessionLanguages(browser, origin, output) {
     assert.equal(await history.getAttribute("open"), null);
     await historyToggle.click();
     const record = history.locator(".tool-record").first();
-    const outcome = record.getByRole("region", exact("Tool result"));
-    await outcome.getByText("600519.SH", { exact: true }).waitFor();
-    assert.match(await outcome.innerText(), /Close\s+1,407\.19/);
-    assert.match(await outcome.innerText(), /Trading days\s+12/);
-    assert.match(await outcome.innerText(), /Data date\s+2026-06-16/);
-    assert.match(await outcome.innerText(), /Source\s+akshare/i);
+    assert.equal(await record.locator(".tool-outcome, .tool-excerpt").count(), 0);
+    assert.equal(await record.getAttribute("data-state"), "completed");
+    assert.equal(await chart.locator(".research-market-symbol").innerText(), "600519.SH");
+    assert.match(await chart.locator(".research-market-range").innerText(), /12 trading days/);
+    assert.match(await chart.locator(".research-market-source").last().innerText(), /akshare/i);
+    const daily = chart.locator(".research-price-table tbody tr");
+    assert.equal(await daily.count(), 12);
+    assert.equal(await daily.last().locator("time").textContent(), "2026-06-16");
+    assert.equal(await daily.last().locator("td").nth(3).textContent(), "1,407.19");
     const details = record.getByText("Call details", { exact: true });
     const raw = record.locator(".tool-result pre");
     assert.equal(await raw.isVisible(), false);
     await historyToggle.evaluate(node => node.scrollIntoView({ block: "start" }));
-    await screenshot("session-tool-outcome");
+    await screenshot("session-tool-record");
     await details.click();
     await record.getByText("Input summary", { exact: true }).waitFor();
     await raw.waitFor();
@@ -280,7 +283,7 @@ export async function captureSessionLanguages(browser, origin, output) {
     await panel.locator("h3").evaluate(node => node.scrollIntoView({ block: "start" }));
     await screenshot("session-zh-observations");
     await historyToggle.click();
-    await record.getByRole("region", exact("工具结果")).getByText("收盘价", { exact: true }).waitFor();
+    assert.equal(await record.locator(".tool-outcome, .tool-excerpt").count(), 0);
     await record.getByText("调用详情", { exact: true }).waitFor();
     await historyToggle.click();
     await page.reload();
@@ -318,7 +321,8 @@ export async function captureSessionLanguages(browser, origin, output) {
     await panel.locator("h3").evaluate(node => node.scrollIntoView({ block: "start" }));
     await screenshot("session-en-narrow");
     await historyToggle.click();
-    await outcome.waitFor();
+    await details.waitFor();
+    assert.equal(await record.locator(".tool-outcome, .tool-excerpt").count(), 0);
     assert.equal(await stream.evaluate(node => node.scrollWidth <= node.clientWidth), true);
     await historyToggle.click();
     const leak = await stream.evaluate(node => {

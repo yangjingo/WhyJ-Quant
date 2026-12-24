@@ -63,6 +63,11 @@ test("all six TSP cards share the 37 indicator values and source dates with thei
   const fields = (html: string) => new Map([...html.matchAll(/data-indicator="([^"]+)"[^>]*>([^<]*)</g)].map(match => [match[1], match[2]]));
   const summaries = fields(session);
   expect(session.match(/data-indicator-group=/g)).toHaveLength(6);
+  const tables = parseHTML(session).document.querySelectorAll(".tsp-daily-card table");
+  expect(Array.from(tables, table => table.querySelectorAll("tbody tr").length)).toEqual([4, 10, 9, 6, 3, 5]);
+  expect(session).toContain("成交量单位");
+  expect(session).toContain("股");
+  expect(session).not.toContain("tsp-indicator-note");
   expect(summaries.size).toBe(37);
   expect(summaries.get("prev_close")).toBe("0");
   expect(summaries.get("ma60")).toBe("—");
@@ -71,6 +76,9 @@ test("all six TSP cards share the 37 indicator values and source dates with thei
     const panel = render(<ResearchCard card={card} dailyGroup={group} pane="canvas" changeView={() => {}} />);
     expect(panel).toContain('data-indicator-group="' + group + '"');
     expect(panel).toContain(card.date);
+    expect(panel).toContain(card.archiveRevision);
+    expect(panel).toContain(card.formulaRevision);
+    expect(panel).toContain("tsp-indicator-note");
     for (const [field, value] of fields(panel)) details.set(field, value);
   }
   expect(details).toEqual(summaries);
@@ -89,7 +97,7 @@ test("a correction refreshes the selected range while a different tool keeps its
     const card = { ...history, rows: [...rows.slice(0, -1), { ...rows.at(-1)!, close }] };
     const next = { id: "bars", name: "fetch_bars", state };
     root.render(<>
-      <ToolHistory turn={{ id: "a", role: "assistant", at: bar.date, state: "running", blocks: [], activity: [fixed, next] }} />
+      <ToolHistory state="running" activity={[fixed, next]} />
       <ResearchCard card={card} view={view} changeView={() => {}} />
     </>);
   });

@@ -1,5 +1,5 @@
 import { useText } from "../i18n";
-import { useLayoutEffect, useRef, useState } from "react";
+import { memo, useLayoutEffect, useRef, useState } from "react";
 import type { Turn } from "../client/contract";
 import { Icon } from "./UI";
 
@@ -10,23 +10,23 @@ export function thinkingSummary(text: string | undefined, active: boolean): stri
 }
 
 /** Provider text is plain process content; expansion and scroll position belong to the reader. */
-export function Thinking({ turn }: { turn: Turn }) {
+export const Thinking = memo(function Thinking({ state, phase, thinking }: Pick<Turn, "state" | "phase" | "thinking">) {
   const t = useText();
   const [open, setOpen] = useState(false);
   const summary = useRef<HTMLSpanElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const following = useRef(true);
-  const active = turn.state === "running" && turn.phase === "thinking";
-  const preview = thinkingSummary(turn.thinking, active);
+  const active = state === "running" && phase === "thinking";
+  const preview = thinkingSummary(thinking, active);
   useLayoutEffect(() => {
     if (summary.current) summary.current.scrollLeft = active && !open ? summary.current.scrollWidth : 0;
   }, [preview, active, open]);
   useLayoutEffect(() => {
     if (open && body.current && following.current) body.current.scrollTop = body.current.scrollHeight;
-  }, [turn.thinking, open]);
-  if (!turn.thinking?.trim() && !active) return null;
-  const status = active ? t("正在输出") : turn.state === "running" ? t("已输出") : turn.state === "cancelled" ? t("已停止")
-    : turn.state === "interrupted" ? t("已中断") : turn.state === "failed" ? t("已保留") : t("已结束");
+  }, [thinking, open]);
+  if (!thinking?.trim() && !active) return null;
+  const status = active ? t("正在输出") : state === "running" ? t("已输出") : state === "cancelled" ? t("已停止")
+    : state === "interrupted" ? t("已中断") : state === "failed" ? t("已保留") : t("已结束");
   return <details className="thinking-process" data-active={active} onToggle={event => {
     setOpen(event.currentTarget.open);
     if (event.currentTarget.open && following.current && body.current) body.current.scrollTop = body.current.scrollHeight;
@@ -40,7 +40,7 @@ export function Thinking({ turn }: { turn: Turn }) {
     <div className="thinking-body" ref={body} tabIndex={0} role="region" aria-label={t("模型思考内容")} onScroll={event => {
       const element = event.currentTarget;
       following.current = element.scrollHeight - element.scrollTop - element.clientHeight <= 32;
-    }}><p>{turn.thinking || t("模型正在思考，尚未返回可显示的思考文本。")}</p></div>
+    }}><p>{thinking || t("模型正在思考，尚未返回可显示的思考文本。")}</p></div>
     <small className="thinking-note">{t("模型返回的过程文本，可能包含尚未核对的判断。")}</small>
   </details>;
-}
+});
