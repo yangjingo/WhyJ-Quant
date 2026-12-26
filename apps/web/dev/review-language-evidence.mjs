@@ -11,6 +11,59 @@ export async function newChineseContext(browser, options) {
   return context;
 }
 
+async function exercisePreferenceFeedback(page, screenshot) {
+  const button = page.getByRole('button', { name: 'Interface settings', exact: true });
+  const font = page.getByLabel('Message font size');
+  const status = page.locator('.settings-dialog [role="status"]');
+  const draft = page.locator('#input');
+  let submits = 0;
+  page.on('request', request => {
+    if (request.url().endsWith('/api/workbench/rpc') && request.postDataJSON()?.method === 'submit') submits++;
+  });
+  const check = async (expected, capture) => {
+    assert.equal(await status.innerText(), expected);
+    assert.ok(await status.evaluate(node => {
+      const { top, bottom, left, right } = node.getBoundingClientRect();
+      const panel = node.closest('dialog').getBoundingClientRect();
+      return top >= panel.top && bottom <= panel.bottom && left >= 0 && right <= innerWidth && bottom <= innerHeight;
+    }));
+    await screenshot(capture);
+  };
+  await draft.fill('Unsent draft');
+  await button.click();
+  await check('Changes apply immediately.', 'preferences-initial');
+  await font.selectOption('18');
+  await check('Saved on this device.', 'preferences-saved');
+  await page.evaluate(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'whyj:client-settings:1') {
+        Storage.prototype.setItem = write;
+        throw new DOMException('Test write denied', 'QuotaExceededError');
+      }
+      return write.call(this, key, value);
+    };
+  });
+  await font.selectOption('13');
+  const warning = 'Could not save settings. They apply until this window closes.';
+  await check(warning, 'preferences-error');
+  assert.equal(await page.locator('.reading-preview').evaluate(el => getComputedStyle(el).fontSize), '13px');
+  const persisted = () => page.evaluate(() => JSON.parse(localStorage.getItem('whyj:client-settings:1')).fontSize);
+  assert.equal(await persisted(), 18);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Interface settings');
+  assert.equal(await draft.inputValue(), 'Unsent draft');
+  await button.click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await check(warning, 'preferences-error-narrow');
+  await page.getByLabel('Language', { exact: true }).selectOption('zh-CN');
+  await check('已保存在当前客户端。', 'preferences-recovered-narrow');
+  assert.equal(await persisted(), 13);
+  await page.keyboard.press('Escape');
+  assert.equal(await draft.inputValue(), 'Unsent draft');
+  assert.equal(submits, 0);
+}
+
 export async function captureLanguages(browser, origin, output, disconnected) {
   const context = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1280, height: 800 } });
   try {
@@ -58,6 +111,9 @@ export async function captureLanguages(browser, origin, output, disconnected) {
     assert.equal(await page.locator('html').getAttribute('lang'), 'en');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await screenshot('language-en-narrow');
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await exercisePreferenceFeedback(page, screenshot);
     if (disconnected) {
       await page.goto(disconnected);
       await page.getByRole('alert').filter({ hasText: 'The workbench is disconnected' }).waitFor();

@@ -49,7 +49,7 @@ export function Workbench({ client }: { client: WorkbenchClient }) {
   const t = textFor(clientSettings.language);
   const connectionError = typeof view.error === "string" ? t(view.error) : view.error && t(view.error.message, view.error.values);
   useLayoutEffect(() => { document.documentElement.lang = clientSettings.language; }, [clientSettings.language]);
-  const [settingsSaved, setSettingsSaved] = useState(true);
+  const [settingsSaved, setSettingsSaved] = useState<boolean>();
   const updateClientSettings = (next: ClientSettings) => { setClientSettings(next); setSettingsSaved(writeClientSettings(next)); };
   const [operationError, setOperationError] = useState("");
   const session = view.sessions.find(s => s.sessionId === view.selected);
@@ -204,7 +204,7 @@ export function Workbench({ client }: { client: WorkbenchClient }) {
     <Footer preferences={view.preferences} mode={client.mode} onOpen={openSettings} />
     <Suspense fallback={<div className="overlay-loading" role="status">{t("正在打开面板…")}</div>}>
     {dialog && <Settings key={selected} page={dialog} setPage={page => { setFocusPortfolio(false); setFocusVersion(false); setDialog(page); }} onClose={() => {
-      setDialog(null);
+      setDialog(null); if (settingsSaved) setSettingsSaved(undefined);
       if (returnToDraft.current) { returnToDraft.current = false; focusInput(); }
     }} focusPortfolio={focusPortfolio} focusVersion={focusVersion} preferences={view.preferences}
       onPreferences={p => store.preferences(p)} client={client} onSettingsSaved={() => store.refreshPreferences()} snapshot={snapshot} title={session?.name ?? ""} onRename={title => store.rename(title)}
