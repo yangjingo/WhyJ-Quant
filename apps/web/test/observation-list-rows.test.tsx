@@ -309,7 +309,8 @@ test("presents provider data and WHYJ metrics with distinct zero and missing val
   expect(html).toContain("<dt>成交量（股）</dt><dd>0</dd>");
   expect(html).toContain("<dt>成交额（元）</dt><dd>暂无</dd>");
   expect(html).toContain("<dt>涨跌幅</dt><dd>0%</dd>");
-  expect(html).toContain("<dt>涨跌幅</dt><dd>5%</dd>");
+  const dailyChange = [...parseHTML(html).document.querySelectorAll(".observation-daily-rows dt")].find(row => row.textContent === "涨跌幅");
+  expect(dailyChange!.nextElementSibling!.querySelector("span")!.textContent).toBe("5%");
   expect(html).toContain("<dt>signal_limit_up</dt><dd>未命中</dd>");
   expect(renderToStaticMarkup(<ObservationListResult result={{ ...result, rows: [] }} />)).toContain("清单没有请求股票");
   expect(renderToStaticMarkup(<ObservationListRows read={undefined} />)).toContain("当前服务不支持历史股票列表");
