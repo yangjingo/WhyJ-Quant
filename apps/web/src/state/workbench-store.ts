@@ -84,7 +84,7 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
   const recoveryRequests = new Map<string, { action: RecoveryAction }>();
   const publish = (patch: Partial<ViewState>) => {
     view = { ...view, ...patch };
-    if (patch.phase || patch.snapshot) view.recoveryError = null;
+    if (patch.phase === "loading" || patch.phase === "error" || "snapshot" in patch) view.recoveryError = null;
     view.recoveryPending = view.snapshot && recoveryRequests.size ? recoveryRequests.get(recoveryKey(view.snapshot))?.action ?? null : null;
     listeners.forEach(listener => listener());
   };
@@ -114,7 +114,7 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
       && summary.revision === revision && summary.state === state ? summary : { ...row, state, revision };
     return sessions;
   };
-  const select = async (id: string, review?: SessionSnapshot) => {
+  const select = async (id: string) => {
     const keepReady = !!view.snapshot && view.phase === "ready";
     const ticket = ++generation;
     const request: NonNullable<typeof reading> = { id };
@@ -124,16 +124,12 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
       const read = await client.session(id);
       if (ticket !== generation) return;
       const snapshot = request.latest && request.latest.revision >= read.revision ? request.latest : read;
-      if (review && snapshot.identity.runId === review.identity.runId &&
-        (snapshot.revision <= review.revision || snapshot.recovery?.acknowledgementRequired !== false))
-        throw new Error("尚未收到核对结果，请重新读取会话。草稿已保留。");
       if (snapshot.identity.sessionId !== id || (workspace && snapshot.identity.workspaceId !== workspace)
         || !acceptRun(snapshot)) throw new Error("会话已变化，请重新读取后再操作。");
       publish({ selected: id, snapshot: reconcile(view.snapshot, snapshot), sessions: sessionsWithSnapshot(snapshot), draft: draft(id), phase: "ready" });
       persistence(() => storage?.setItem(selectionKey(workspace), id));
     } catch (error) {
       if (ticket === generation) {
-        if (review) { reportRecovery(error); return; }
         const target = view.sessions.find(session => session.sessionId === id)?.name ?? id;
         publish({ phase: keepReady ? "ready" : "error", error: {
           message: "切换会话“{0}”失败：{1}", values: [target, error instanceof Error ? error.message : String(error)],
@@ -172,6 +168,9 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
     const key = recoveryKey(snapshot), ticket = generation;
     const current = () => view.snapshot && recoveryKey(view.snapshot) === key;
     const request = { action };
+    const active = () => current() && recoveryRequests.get(key) === request && view.phase === "ready";
+    const confirmedReview = () => !!active() && !reading && !view.recoveryError &&
+      view.snapshot?.recovery?.runId === runId && view.snapshot.recovery.acknowledgementRequired === false;
     recoveryRequests.set(key, request);
     publish({ recoveryError: null });
     try {
@@ -184,12 +183,24 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
       }
       if (!snapshot.recovery?.acknowledgementRequired || snapshot.recovery.runId !== runId || !client.acknowledgeInterruption) return false;
       await client.acknowledgeInterruption({ workspaceId, sessionId, runId, expectedRevision });
-      // Do not supersede a session switch. The Host event may precede the RPC reply.
-      if (generation !== ticket || !current()) return false;
-      if (view.snapshot?.recovery?.acknowledgementRequired) await select(sessionId, snapshot);
-      return !!current() && !reading && !view.recoveryError && view.phase === "ready" && view.snapshot?.recovery?.acknowledgementRequired === false;
+      // A failed switch leaves the same run selected. Refresh only its projection
+      // without taking the selection ticket, changing drafts or clearing switch errors.
+      if (!active()) return false;
+      if (view.snapshot?.recovery?.acknowledgementRequired) {
+        const confirmed = await client.session(sessionId);
+        if (!active()) return false;
+        // A newer Host event can confirm the review while this read is in flight.
+        if (view.snapshot?.recovery?.acknowledgementRequired) {
+          if (recoveryKey(confirmed) !== key || confirmed.recovery?.runId !== runId ||
+            confirmed.revision <= expectedRevision || confirmed.recovery.acknowledgementRequired !== false || !acceptRun(confirmed))
+            throw new Error("尚未收到核对结果，请重新读取会话。草稿已保留。");
+          publish({ snapshot: reconcile(view.snapshot, confirmed), sessions: sessionsWithSnapshot(confirmed) });
+        }
+      }
+      return confirmedReview();
     } catch (error) {
-      if (generation === ticket && current()) reportRecovery(error);
+      if (action === "acknowledge" && confirmedReview()) return true;
+      if (active() && (action === "acknowledge" ? view.snapshot?.recovery?.acknowledgementRequired : generation === ticket)) reportRecovery(error);
       return false;
     } finally {
       if (recoveryRequests.get(key) === request) {

@@ -109,3 +109,67 @@ test("a late continuation failure stays with its own session and cannot run twic
   await store.select("sample");
   expect(store.getSnapshot().draft).toBe("A");
 });
+
+for (const failFirst of [true, false]) test(`a failed switch ${failFirst ? "before" : "after"} review confirmation preserves its error and refreshes only A`, async () => {
+  const { base, snapshot, reviewed } = await interrupted();
+  const ack = Promise.withResolvers<void>(), next = Promise.withResolvers<SessionSnapshot>();
+  let saved = snapshot, attempts = 0;
+  const store = createWorkbenchStore({ ...base, session: async id => id === "empty" ? next.promise : saved,
+    acknowledgeInterruption: async () => { attempts++; await ack.promise; saved = reviewed; } });
+  await store.load(); store.setDraft("A");
+  const pending = store.acknowledgeInterruption(), switching = store.select("empty");
+  if (failFirst) { next.reject(new Error("offline")); await switching; }
+  ack.resolve(); expect(await pending).toBe(failFirst);
+  if (!failFirst) { next.reject(new Error("offline")); await switching; }
+  expect(store.getSnapshot()).toMatchObject({ selected: "sample", draft: "A", snapshot: reviewed,
+    recoveryPending: null, recoveryError: null, error: { values: [expect.any(String), "offline"] } });
+  expect(attempts).toBe(1);
+});
+
+test("a review fallback read completing after the switch cannot redirect the new session", async () => {
+  const { base, snapshot, reviewed } = await interrupted();
+  const late = Promise.withResolvers<SessionSnapshot>(), reading = Promise.withResolvers<void>();
+  let loaded = false;
+  const store = createWorkbenchStore({ ...base, session: async id => {
+    if (id !== "sample") return base.session(id);
+    if (!loaded) { loaded = true; return snapshot; }
+    reading.resolve(); return late.promise;
+  }, acknowledgeInterruption: async () => {} });
+  await store.load(); store.setDraft("A");
+  const pending = store.acknowledgeInterruption();
+  await reading.promise; await store.select("empty"); store.setDraft("B");
+  late.resolve(reviewed); expect(await pending).toBe(false);
+  expect(store.getSnapshot()).toMatchObject({ selected: "empty", draft: "B", error: null, recoveryError: null });
+});
+
+test("a failed switch and failed review keep both recovery paths visible", async () => {
+  const { base, snapshot } = await interrupted();
+  const next = Promise.withResolvers<SessionSnapshot>();
+  const store = createWorkbenchStore({ ...base, session: async id => id === "empty" ? next.promise : snapshot,
+    acknowledgeInterruption: async () => { throw new Error("check again"); } });
+  await store.load(); store.setDraft("原稿");
+  const review = store.acknowledgeInterruption(), selection = store.select("empty");
+  expect(await review).toBe(false);
+  next.reject(new Error("offline")); await selection;
+  expect(store.getSnapshot()).toMatchObject({ draft: "原稿", recoveryError: "check again",
+    error: { values: [expect.any(String), "offline"] }, snapshot });
+});
+
+test("a valid Host confirmation restores focus even if the fallback read fails", async () => {
+  const { base, snapshot, reviewed } = await interrupted();
+  const read = Promise.withResolvers<void>(), late = Promise.withResolvers<SessionSnapshot>();
+  let loaded = false, emit!: (event: WorkbenchEvent) => void;
+  const store = createWorkbenchStore({ ...base, session: async () => {
+    if (!loaded) { loaded = true; return snapshot; }
+    read.resolve(); return late.promise;
+  }, acknowledgeInterruption: async () => {}, subscribe(listener) { emit = listener; return () => {}; } });
+  const detach = store.connect();
+  try {
+    await store.load(); store.setDraft("原稿");
+    const pending = store.acknowledgeInterruption(); await read.promise;
+    emit({ type: "snapshot", identity: reviewed.identity, snapshot: reviewed });
+    late.reject(new Error("offline"));
+    expect(await pending).toBe(true);
+    expect(store.getSnapshot()).toMatchObject({ draft: "原稿", recoveryError: null, snapshot: reviewed });
+  } finally { detach(); }
+});
