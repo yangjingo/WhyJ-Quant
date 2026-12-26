@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
 import { parseHTML } from "linkedom";
+import { act } from "react";
+import { TextContext, textFor } from "../src/i18n";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "./fixtures/render";
 import type { ObservationListRowsPreview } from "../src/client/contract";
 import { ObservationCandleChart } from "../src/components/ObservationCandleChart";
@@ -117,9 +120,9 @@ test("builds a bounded ordered Host request from the CLI manifest", () => {
     .toThrow("一种限价归档");
 });
 
-test("presents provider data and WHYJ metrics with distinct zero and missing values", () => {
-  const meta = { tradeDate: date, observedAt, coverage: "unknown" } as const;
-  const result: ObservationListRowsPreview = {
+const meta = { tradeDate: date, observedAt, coverage: "unknown" } as const;
+function listPreview(): ObservationListRowsPreview {
+  return {
     marketRef: { version: 1, kind: "market-cross-section", revision: marketRevision }, source: "tushare", market: "A",
     tradeDate: date, adjustment: "forward",
     observations: {
@@ -142,6 +145,60 @@ test("presents provider data and WHYJ metrics with distinct zero and missing val
       },
     }],
   };
+}
+
+test("average volumes use only the matching daily archive unit in rows and expanded explanations", async () => {
+  const result = listPreview();
+  const row = result.rows[0]!;
+  const history = {
+    ref: { version: 2, revision: dailyRevision }, source: "tushare", endpoint: "daily", symbol, observedAt,
+    calendarTimeZone: "Asia/Shanghai", adjustment: "forward", firstTradeDate: date, lastTradeDate: date,
+    requested: { startDate: date, endDate: date }, coverage: "unknown", finality: "unknown",
+  } as const;
+  type Candles = NonNullable<typeof row.observations.dailyCandles>;
+  const candles: Candles = {
+    ...history, requestedBars: 10, volumeUnit: "hand", amountUnit: "CNY-thousand",
+    rows: [{ tradeDate: date, sourceTimestamp: null, open: 10, high: 10, low: 10, close: 10, volume: 0, amount: null }],
+  };
+  const { window, document } = parseHTML("<html><body><main></main></body></html>");
+  const globals = { window, document, IS_REACT_ACT_ENVIRONMENT: true };
+  const before = Object.getOwnPropertyDescriptors(globalThis);
+  for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { configurable: true, value });
+  const root = createRoot(document.querySelector("main")!);
+  const display = (dailyCandles?: Candles, archive: typeof row.metrics.history = history) => act(async () => {
+    root.render(<TextContext.Provider value={textFor("en")}><ObservationListResult result={{ ...result, rows: [{
+      ...row, observations: { ...row.observations, dailyCandles },
+      metrics: { ...row.metrics, history: archive, daily: { ...row.metrics.daily!, values: { vol_ma5: 0, vol_ma10: null } } },
+    }] }} /></TextContext.Provider>);
+  });
+  const units = () => Array.from(document.querySelectorAll(".observation-daily-rows dd > small"), el => el.textContent?.trim());
+  const explanation = () => document.querySelector(".observation-daily-rows .indicator-reading small")?.textContent;
+  try {
+    await display(candles);
+    expect(units()).toEqual(["lots", "lots"]);
+    for (const button of document.querySelectorAll<HTMLButtonElement>(".observation-daily-rows dt button")) {
+      await act(async () => button.click());
+      expect(explanation()).toContain("lots");
+    }
+    for (const other of [undefined, { ...candles, volumeUnit: "unknown" as const },
+      { ...candles, ref: { ...candles.ref, revision: rawRevision } }, { ...candles, lastTradeDate: "2024-03-01" }]) {
+      await display(other);
+      expect(units()).toEqual(["Source unit unknown", "Source unit unknown"]);
+      expect(explanation()).toContain("Source unit unknown");
+    }
+    await display(candles, null);
+    expect(explanation()).toContain("Source unit unknown");
+  } finally {
+    await act(async () => root.unmount());
+    for (const key of Object.keys(globals)) {
+      if (before[key]) Object.defineProperty(globalThis, key, before[key]);
+      else Reflect.deleteProperty(globalThis, key);
+    }
+  }
+});
+
+test("presents provider data and WHYJ metrics with distinct zero and missing values", () => {
+  const result = listPreview();
   const html = renderToStaticMarkup(<ObservationListResult result={result} />);
   expect(html).toContain(date);
   expect(html).toContain(observedAt);

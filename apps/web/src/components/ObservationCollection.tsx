@@ -59,11 +59,12 @@ type PreviewState =
 const indicatorLabels = { rsi6: "RSI 6", rsi14: "RSI 14", rsi24: "RSI 24", atr14: "ATR 14" } as const;
 const indicatorKeys = Object.keys(indicatorLabels) as (keyof typeof indicatorLabels)[];
 
-export function ObservationDailyValues({ values, fields, barCount, input }: {
+export function ObservationDailyValues({ values, fields, barCount, input, volumeUnit }: {
   values: Record<string, number | null>;
   fields: readonly string[];
   barCount?: number;
   input?: ObservationIndicatorPreview["input"];
+  volumeUnit?: Parameters<typeof unitFor>[1];
 }) {
   const t = useText();
   const id = useId();
@@ -89,11 +90,11 @@ export function ObservationDailyValues({ values, fields, barCount, input }: {
               aria-controls={description} onClick={() => setExpanded(isExpanded ? null : field)}>{label}</button> : label}</dt>
             <dd>
               <span>{value !== undefined ? fmt(value, known ? indicators[field][1] : "index") : t("未提供")}</span>
-              <small>{known && t(unitFor(field))} {isInitialRsi(field, value, barCount) && t("初始值")}</small>
+              <small>{known && t(unitFor(field, volumeUnit))} {isInitialRsi(field, value, barCount) && t("初始值")}</small>
               {known && value !== undefined && <div id={description} hidden={!isExpanded}>
                 {isExpanded && <>
                   {input && <p className="supporting">{input.symbol} · {input.lastTradeDate} · {input.source} · {t(input.adjustment === "none" ? "未复权" : "前复权")}</p>}
-                  <IndicatorNote field={field} value={value} barCount={barCount} />
+                  <IndicatorNote field={field} value={value} barCount={barCount} volumeUnit={volumeUnit} />
                 </>}
               </div>}
             </dd>

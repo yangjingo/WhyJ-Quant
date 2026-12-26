@@ -396,6 +396,12 @@ function StockListRow({ row, quote }: { row: ListRow; quote?: ObservationListQuo
   const { display, displayFraction } = listNumber(t);
   const { instrument, membership, observations: { bar, basic, quantities, financial, tradingLimits, dailyCandles, intraday: minuteObservation },
     metrics: { liquidity, history, daily, signals, limitStreaks, intraday: minuteMetric, watchlistReturn, screener, deviation } } = row;
+  // Only candles from the indicator archive can supply its original volume unit.
+  const volumeUnit = history && daily && dailyCandles?.volumeUnit === "hand"
+    && isRevision(history.ref.revision) && dailyCandles.ref.version === history.ref.version && dailyCandles.ref.revision === history.ref.revision
+    && dailyCandles.symbol === history.symbol && history.symbol === instrument.symbol
+    && dailyCandles.lastTradeDate === daily.date && history.lastTradeDate === daily.date
+    && dailyCandles.source === history.source && dailyCandles.adjustment === history.adjustment ? "hand" : "unknown";
   return <details className="observation-list-stock">
     <summary>
       <span><strong>{instrument.name || instrument.symbol}</strong><span className="supporting">{instrument.symbol}</span></span>
@@ -458,7 +464,7 @@ function StockListRow({ row, quote }: { row: ListRow; quote?: ObservationListQuo
       {daily ? <details>
         <summary>{t("日线技术指标")}</summary>
         <p className="supporting observation-ref">{daily.formula.id} v{daily.formula.version} · <code>{daily.formula.revision}</code></p>
-        <ObservationDailyValues values={daily.values} fields={Object.keys(daily.values)} />
+        <ObservationDailyValues values={daily.values} fields={Object.keys(daily.values)} volumeUnit={volumeUnit} />
       </details> : <p className="supporting">{t("目标交易日暂无日线技术指标。")}</p>}
       {signals && <details>
         <summary>{t("日线信号")}</summary>

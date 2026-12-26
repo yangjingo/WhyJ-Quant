@@ -30,7 +30,10 @@ function describe(dir) {
   const web = join(dir, "apps/web");
   const git = (...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
   const files = audited.map(name => "src/" + name + ".tsx");
-  if (existsSync(join(web, dailyModule))) files.push(dailyModule);
+  // Keep both the extracted definition table and the shared explanation in the original audit.
+  for (const file of [dailyModule, "src/features/research-market/IndicatorNote.tsx"]) {
+    if (existsSync(join(web, file))) files.push(file);
+  }
   const sizes = files.map(file => {
     const lines = readFileSync(join(web, file), "utf8").split(/\r?\n/);
     if (lines.at(-1) === "") lines.pop();
