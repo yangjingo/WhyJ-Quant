@@ -1,5 +1,5 @@
 import { useText } from "../i18n";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ArtifactRequest, ArtifactSummary, SessionSnapshot, WorkbenchClient } from "../client/contract";
 import type { ThesisBaselineRequest, ThesisReviewRequest, ThesisView } from "../../../../src/types/thesis-workbench";
 import type { ThesisReviewInput } from "../../../../src/types/thesis-review";
@@ -40,7 +40,7 @@ export function ThesisRecords({ active, onEditing, client, snapshot, portfolio, 
   const request = useRef<{ payload: string; id: string } | null>(null);
   const form = useRef<HTMLFormElement>(null), feedback = useRef<HTMLParagraphElement>(null);
   useEffect(() => { onBusy(working); }, [working, onBusy]);
-  useEffect(() => { onEditing(page !== "list" && !saved); }, [page, saved, onEditing]);
+  useLayoutEffect(() => { onEditing(page !== "list" && !saved); }, [page, saved, onEditing]);
   const artifacts = snapshot.output.artifacts;
   const sources = artifacts.filter(item => !item.kind && (!source || keyOf(item) === keyOf(source)));
   const views = recordsFor(allViews, source);

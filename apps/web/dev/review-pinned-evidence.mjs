@@ -167,8 +167,29 @@ export async function capturePinnedReport(browser, fixture, directory) {
     await button('Back to versions').waitFor();
     await verifySecond();
     await shot('daily-10-second-source');
+    await button('Pinned record').click();
+    await tab('Report versions');
+    await button('Back to versions').click();
+    const delayed = Promise.withResolvers();
+    const holdRead = async route => {
+      if (route.request().postDataJSON().method === 'reload') await delayed.promise;
+      await route.continue();
+    };
+    await page.route('**/api/workbench/rpc', holdRead);
+    try {
+      const pendingRead = page.waitForRequest(r => r.url().endsWith('/api/workbench/rpc') && r.postDataJSON().method === 'reload');
+      await report(1).getByRole('button', { name: 'View records' }).click();
+      await pendingRead;
+      await verifySecond();
+      await field('statement').fill('Only v2 contains the second day');
+      delayed.resolve();
+      await tab('Report versions');
+      await button('Back to versions').waitFor();
+      await verifySecond();
+      assert.equal(await field('statement').inputValue(), 'Only v2 contains the second day');
+    } finally { delayed.resolve(); await page.unroute('**/api/workbench/rpc', holdRead); }
     assert.equal((await state()).modelRequests, 0);
     return { synthetic: true, source: saved, close: 11.25, laterClose: 18.5, unpublishedClose: 99, downloads,
-      trace: readTrace, scroll, draftPreserved: true, reviewScopedToFirstVersion: true, secondSourceRestored: true, retryIdReused: true, formDraftsPreserved: true };
+      trace: readTrace, scroll, draftPreserved: true, reviewScopedToFirstVersion: true, secondSourceRestored: true, retryIdReused: true, formDraftsPreserved: true, lateReadKeptSource: true };
   } finally { await context.close(); }
 }
