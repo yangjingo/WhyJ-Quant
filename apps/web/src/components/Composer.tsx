@@ -87,6 +87,15 @@ export function Composer(props: {
     try { await props.onSubmit(text); }
     finally { setPending(false); input.current?.focus(); }
   };
+  const handleAction = (event: React.MouseEvent<HTMLButtonElement>) => {
+    // A double-click may land on Stop after Send. A separate click must still stop immediately.
+    if (event.detail > 1) { event.preventDefault(); return; }
+    if (props.running) {
+      event.preventDefault();
+      props.onCancel();
+      requestAnimationFrame(() => input.current?.focus());
+    }
+  };
   return <form id="composer" className="composer" onSubmit={e => { e.preventDefault(); void send(); }}>
     <div className="input-box"><div className="input-tools"><span aria-hidden="true" className="prompt">›</span></div>
       <div className="editor-wrap"><textarea ref={input} id="input" aria-label={t("研究问题")} value={props.text} rows={1}
@@ -106,7 +115,7 @@ export function Composer(props: {
           }
           if (e.key === "Enter" && !e.shiftKey && (props.sendKey === "enter" ? !e.ctrlKey && !e.metaKey : e.ctrlKey || e.metaKey)) { e.preventDefault(); void send(); }
         }} /></div>
-      <div className="composer-actions"><button key={props.running ? "stop" : "send"} id="send" type={props.running ? "button" : "submit"} onClick={props.running ? event => { event.preventDefault(); props.onCancel(); requestAnimationFrame(() => input.current?.focus()); } : undefined} className="icon-button send-button" disabled={props.disabled || props.submitBlocked || pending || (!props.running && !props.text.trim())}
+      <div className="composer-actions"><button key={props.running ? "stop" : "send"} id="send" type={props.running ? "button" : "submit"} onClick={handleAction} className="icon-button send-button" disabled={props.disabled || props.submitBlocked || pending || (!props.running && !props.text.trim())}
         aria-label={props.running ? t("停止生成") : t("发送问题")} title={props.running ? t("停止生成 · Ctrl + G") : (props.sendKey === "enter" ? t("发送 · Enter") : t("发送 · Ctrl/⌘ + Enter"))}><Icon name={props.running ? "square" : "corner-down-left"} /></button></div>
     </div>
     {open && <section id="cmdMenu" className="suggestion-panel" aria-label={t("输入候选")}>

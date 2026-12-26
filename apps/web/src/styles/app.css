@@ -153,6 +153,9 @@ summary { cursor: pointer; min-height: 36px; display: list-item; align-content: 
 .research-welcome { max-width: 640px; margin: auto; padding: clamp(24px,5vh,64px) 20px; }
 #stream > .research-welcome { margin-inline: var(--transcript-gutter); padding-inline: 0; }
 .research-welcome > p { font-size: 15px; }
+.research-welcome .text-action { padding-inline: 0; font-size: inherit; }
+.app-dialog.draft-dialog { max-width: 480px; }
+.draft-dialog p { margin: 0 0 20px; }
 .starter-questions { display: grid; gap: 10px; margin-top: 28px; }
 .starter-questions button { display: flex; justify-content: space-between; gap: 16px; text-align: left; border: 1px solid var(--line); padding: 13px 16px; color: var(--text); min-height: 48px; font-size: 14px; line-height: 1.7; }
 .starter-questions button:hover { border-color: var(--outline); }
