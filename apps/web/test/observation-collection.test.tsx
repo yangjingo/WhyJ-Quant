@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { parseHTML } from "linkedom";
 import { renderToStaticMarkup } from "./fixtures/render";
 import { ObservationCollection, ObservationIndicatorResult, observationRequest, type CollectionFields } from "../src/components/ObservationCollection";
 import { IntradayIndicatorResult } from "../src/components/ObservationIntraday";
@@ -56,12 +57,28 @@ test("renders all daily fields with provenance, percentages, and distinct missin
   const current: ObservationIndicatorPreview = { ...legacy, daily: { producer: "whyj",
     formula: { id: "tsp_daily_ohlcv", version: 1, revision }, fields: TSP_DAILY_INDICATOR_FIELDS, rows: [{ date, values }] } };
   const html = renderToStaticMarkup(<ObservationIndicatorResult result={current} />);
-  expect(html.match(/<dt>/g)).toHaveLength(37);
-  expect(html).toContain("<dt>MA 5</dt><dd>暂无</dd>");
-  expect(html).toContain("<dt>RSI 14</dt><dd>0</dd>");
-  expect(html).toContain("<dt>涨跌幅</dt><dd>1.25%</dd>");
+  const doc = parseHTML(html).document;
+  const labels = [...doc.querySelectorAll("dt")];
+  const reading = (name: string) => labels.find(dt => dt.textContent === name)!.nextElementSibling!;
+  expect(labels).toHaveLength(37);
+  expect(doc.querySelectorAll(".observation-indicator-groups > details")).toHaveLength(6);
+  expect(reading("MA 5").querySelector("span")!.textContent).toBe("—");
+  expect(reading("RSI 14").querySelector("span")!.textContent).toBe("0");
+  expect(reading("RSI 14").textContent).toContain("无量纲 初始值");
+  expect(reading("涨跌幅").querySelector("span")!.textContent).toBe("1.25%");
+  expect(reading("ATR 14").textContent).toContain("价格单位");
+  expect(reading("5 日均量").textContent).toContain("来源单位未知");
+  expect(doc.querySelector("h5")!.textContent).toContain(legacy.input.symbol);
+  expect(html).toContain(legacy.archiveRef.revision);
   expect(html).toContain("数据源 tickflow");
   expect(html).toContain("WhyJ 计算");
+  const withoutAtr = { ...current.daily!, fields: current.daily!.fields.filter(field => field !== "atr_14") };
+  const missing = renderToStaticMarkup(<ObservationIndicatorResult result={{ ...current, daily: withoutAtr }} />);
+  expect(missing).toContain("本次未提供 ATR 14。");
+  expect(missing).not.toContain(">ATR 14</button>");
+  const english = renderToStaticMarkup(<ObservationIndicatorResult result={current} />, "en");
+  expect(english).toContain("Unitless Initial value");
+  expect(english).not.toMatch(/\p{Script=Han}/u);
   const old = renderToStaticMarkup(<ObservationIndicatorResult result={legacy} />);
   expect(old.match(/<dt>/g)).toHaveLength(4);
   expect(old).toContain("<dt>ATR 14</dt><dd>3.00</dd>");

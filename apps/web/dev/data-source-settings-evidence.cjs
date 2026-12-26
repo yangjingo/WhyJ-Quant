@@ -117,10 +117,11 @@ async ({ page, control, output }) => {
       if (previews === 3) await new Promise(resolve => { releasePreview = resolve; });
       const date = '2024-01-02', revision = 'f9cb383c5918c6a88a412f3ce43d59fe81b94ccc';
       const values = Object.assign(Object.fromEntries(fullFields.map(field => [field, null])),
-        { prev_close: 11.28, change_pct: 0, change_amount: 0, amplitude: 0.0125, ma5: 10.82, ema5: 10.88, atr_14: 3 });
+        { prev_close: 11.28, change_pct: 0, change_amount: 0, amplitude: 0.0125, ma5: 10.82, ema5: 10.88, atr_14: 3, rsi_14: 0 });
       return route.fulfill({ status: 200, json: { ok: true, result: { archiveRef,
         formula: { version: 1, revision },
-        input: { source: 'tushare', adjustment: 'none', firstTradeDate: '2024-01-02', lastTradeDate: '2024-01-02' },
+        input: { symbol: previews === 6 ? '600519.SH' : '600000.SH', source: 'tushare', adjustment: 'none',
+          firstTradeDate: date, lastTradeDate: previews === 7 ? '2024-01-03' : date },
         rows: [{ date, rsi6: 0, rsi14: 0, rsi24: 0, atr14: 3 }],
         ...(previews === 2 ? { daily: { producer: 'whyj', formula: { id: 'tsp_daily_ohlcv', version: 1, revision },
           fields: fullFields, rows: [{ date, values }] } } : {}) } } });
@@ -170,7 +171,15 @@ async ({ page, control, output }) => {
   const averages = preview.locator('summary').filter({ hasText: /^均线$/ });
   await averages.focus(); await page.keyboard.press('Enter');
   assert(await preview.getByText('MA 20', { exact: true }).isVisible(), 'keyboard did not expand moving averages');
-  assert(await preview.locator('details[open]').getByText('暂无', { exact: true }).count() > 0, 'warm-up null must remain unavailable');
+  assert(await preview.locator('details[open]').getByText('—', { exact: true }).count() > 0, 'warm-up null must remain unavailable');
+  await preview.locator('summary').filter({ hasText: /^振荡指标$/ }).click();
+  const rsi = preview.getByRole('button', { name: 'RSI 14', exact: true });
+  await rsi.press('Enter');
+  const note = preview.locator('.indicator-reading');
+  assert((await note.innerText()).includes('归档首条按公式初始化为 0') && (await note.innerText()).includes('无量纲'), 'initial RSI and unit');
+  assert(starts === 3 && previews === 2, 'reading a field must not recollect or replay');
+  await rsi.press('Enter');
+  await preview.locator('summary').filter({ hasText: /^振荡指标$/ }).click();
   await preview.scrollIntoViewIfNeeded();
   assert(await page.locator('.settings-main').evaluate(element => element.scrollWidth <= element.clientWidth), 'indicator preview narrow overflow');
   await page.screenshot({ path: output + '/indicator-narrow.png' });
@@ -206,6 +215,13 @@ async ({ page, control, output }) => {
   await previewAction.click();
   await page.getByText('当前服务版本不支持日线指标预览。').waitFor();
   assert(await start.isEnabled() && starts === 8 && previews === 5, 'older Host preview broke collection');
+  await start.click();
+  await previewAction.click();
+  await retry.waitFor();
+  assert(await preview.count() === 0 && previews === 6, 'another symbol must not be shown in this archive');
+  await retry.click();
+  await retry.waitFor();
+  assert(await preview.count() === 0 && previews === 7 && starts === 9, 'conflicting data dates must fail without recollection');
   assert(!pageErrors.length, 'unexpected page errors: ' + pageErrors.join('; '));
   return { synthetic: true, checks: saved.checks, screenshots: ['source-wide.png', 'source-narrow.png', 'source-old-host.png', 'trading-date-wide.png', 'trading-date-rejected.png', 'trading-date-unknown.png', 'trading-date-narrow.png', 'indicator-unavailable.png', 'indicator-narrow.png', 'indicator-wide.png', 'indicator-old-host.png'], expectedConflict: true };
 }

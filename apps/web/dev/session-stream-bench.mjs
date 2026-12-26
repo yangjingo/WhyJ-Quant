@@ -1,7 +1,7 @@
 // Standalone production replay. Never import this module from the client or the Host.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { arch, cpus, platform, release } from "node:os";
 import { join, resolve } from "node:path";
@@ -24,11 +24,17 @@ const audited = [
   "features/research-market/DailyIndicators", "features/research-market/PriceChart",
 ];
 
+const dailyModule = "src/features/research-market/daily-indicators.ts";
+
 function describe(dir) {
   const web = join(dir, "apps/web");
   const git = (...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
-  const sizes = audited.map(name => {
-    const file = "src/" + name + ".tsx";
+  const files = audited.map(name => "src/" + name + ".tsx");
+  // Keep both the extracted definition table and the shared explanation in the original audit.
+  for (const file of [dailyModule, "src/features/research-market/IndicatorNote.tsx"]) {
+    if (existsSync(join(web, file))) files.push(file);
+  }
+  const sizes = files.map(file => {
     const lines = readFileSync(join(web, file), "utf8").split(/\r?\n/);
     if (lines.at(-1) === "") lines.pop();
     return { file, lines: lines.length, nonblank: lines.filter(line => line.trim()).length };
@@ -75,8 +81,13 @@ async function bundle(dir, trace) {
   }
   const historyGuard = rows ? "if (!items?.length)" : "if (!items.length)";
   counters["ToolHistory.tsx"] = [...counters["ToolHistory.tsx"], [historyGuard, "window.calls.toolLists++; " + historyGuard]];
-  const pending = new Set(Object.keys(counters));
   const web = join(dir, "apps/web");
+  // Historical baselines keep the formatter in the component.
+  if (existsSync(join(web, dailyModule))) {
+    counters["daily-indicators.ts"] = counters["DailyIndicators.tsx"];
+    delete counters["DailyIndicators.tsx"];
+  }
+  const pending = new Set(Object.keys(counters));
   if (readFileSync(join(web, "src/features/research-market/PriceChart.tsx"), "utf8").includes("<svg ")) {
     const format = probes["Cards.tsx"].find(([anchor]) => anchor === "=> value === null");
     counters["Cards.tsx"] = counters["Cards.tsx"].filter(pair => pair !== format);

@@ -1,6 +1,8 @@
 import { useText } from "../i18n";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ObservationIndicatorPreview, ObservationJobRequest, ObservationJobView, WorkbenchClient } from "../client/contract";
+import { fmt, groups, indicators, isDailyField, isInitialRsi, unitFor } from "../features/research-market/daily-indicators";
+import { IndicatorNote } from "../features/research-market/IndicatorNote";
 import { ObservationIntraday } from "./ObservationIntraday";
 
 type Dataset = "daily" | "daily-date" | "minute" | "factor" | "historical-minute-bars";
@@ -57,57 +59,50 @@ type PreviewState =
 const indicatorLabels = { rsi6: "RSI 6", rsi14: "RSI 14", rsi24: "RSI 24", atr14: "ATR 14" } as const;
 const indicatorKeys = Object.keys(indicatorLabels) as (keyof typeof indicatorLabels)[];
 
-const indicatorGroups = [
-  { label: "价格与区间", fields: {
-    prev_close: "前收盘", change_amount: "涨跌额", change_pct: "涨跌幅", amplitude: "振幅",
-    high_60d: "60 日最高收盘", low_60d: "60 日最低收盘",
-  } },
-  { label: "均线", fields: {
-    ma5: "MA 5", ma10: "MA 10", ma20: "MA 20", ma30: "MA 30", ma60: "MA 60",
-    ema5: "EMA 5", ema10: "EMA 10", ema20: "EMA 20", ema30: "EMA 30", ema60: "EMA 60",
-  } },
-  { label: "趋势与摆动", fields: {
-    macd_dif: "MACD DIF", macd_dea: "MACD DEA", macd_hist: "MACD 柱值", boll_upper: "布林上轨", boll_lower: "布林下轨",
-    kdj_k: "KDJ K", kdj_d: "KDJ D", kdj_j: "KDJ J", rsi_6: "RSI 6", rsi_14: "RSI 14", rsi_24: "RSI 24",
-  } },
-  { label: "波动与成交量", fields: {
-    atr_14: "ATR 14", annual_vol_20d: "20 日年化波动率", vol_ma5: "5 日均量", vol_ma10: "10 日均量", vol_ratio_5d: "5 日量比",
-  } },
-  { label: "区间动量", fields: {
-    momentum_5d: "5 日动量", momentum_10d: "10 日动量", momentum_20d: "20 日动量", momentum_30d: "30 日动量", momentum_60d: "60 日动量",
-  } },
-] as const;
-const namedFields = new Set(indicatorGroups.flatMap(group => Object.keys(group.fields)));
-const percentFields = new Set(["change_pct", "amplitude", "annual_vol_20d", "momentum_5d", "momentum_10d", "momentum_20d", "momentum_30d", "momentum_60d"]);
-const decimal = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 4 });
-const percent = new Intl.NumberFormat("zh-CN", { style: "percent", maximumFractionDigits: 4 });
-
-function indicatorValue(field: string, value: number | null): string {
-  if (value === null) return "暂无";
-  if (percentFields.has(field)) return percent.format(value);
-  return decimal.format(value) + (field === "vol_ratio_5d" ? "×" : "");
-}
-
-export function ObservationDailyValues({ values, fields: suppliedFields }: {
+export function ObservationDailyValues({ values, fields, barCount, input, volumeUnit }: {
   values: Record<string, number | null>;
   fields: readonly string[];
+  barCount?: number;
+  input?: ObservationIndicatorPreview["input"];
+  volumeUnit?: Parameters<typeof unitFor>[1];
 }) {
   const t = useText();
-  const fields = new Set(suppliedFields);
-  const groups: { label: string; entries: [string, string][] }[] = indicatorGroups.map(group => ({
-    label: group.label, entries: Object.entries(group.fields).filter(([field]) => fields.has(field)),
+  const id = useId();
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const sections: { label: string; fields: string[] }[] = groups.map(group => ({
+    label: group.label, fields: group.fields.filter(field => fields.includes(field)),
   }));
-  const other = [...fields].filter(field => !namedFields.has(field));
-  if (other.length) groups.push({ label: t("其他指标"), entries: other.map(field => [field, field]) });
-
+  const other = fields.filter(field => !isDailyField(field));
+  if (other.length) sections.push({ label: "其他指标", fields: other });
   return <div className="observation-indicator-groups">
-      {groups.filter(group => group.entries.length).map((group, i) => <details key={group.label} open={i === 0}>
-        <summary>{t(group.label)}</summary>
-        <dl className="observation-indicator-values">
-          {group.entries.map(([field, label]) => <div key={field}><dt>{t(label)}</dt><dd>{t(indicatorValue(field, values[field]!))}</dd></div>)}
-        </dl>
-      </details>)}
-      <p className="supporting">{t("暂无表示计算窗口或输入不足。")}</p>
+    {sections.filter(group => group.fields.length).map((group, i) => <details key={group.label} open={i === 0}>
+      <summary>{t(group.label)}</summary>
+      <dl className="observation-daily-rows">
+        {group.fields.map(field => {
+          const raw = Object.hasOwn(values, field) ? values[field] : undefined;
+          const value = raw === null || (raw !== undefined && Number.isFinite(raw)) ? raw : undefined;
+          const known = isDailyField(field);
+          const label = known ? t(indicators[field][0]) : field;
+          const description = id + "-" + field;
+          const isExpanded = expanded === field;
+          return <div key={field}>
+            <dt>{known && value !== undefined ? <button type="button" className="text-action" aria-expanded={isExpanded}
+              aria-controls={description} onClick={() => setExpanded(isExpanded ? null : field)}>{label}</button> : label}</dt>
+            <dd>
+              <span>{value !== undefined ? fmt(value, known ? indicators[field][1] : "index") : t("未提供")}</span>
+              <small>{known && t(unitFor(field, volumeUnit))} {isInitialRsi(field, value, barCount) && t("初始值")}</small>
+              {known && value !== undefined && <div id={description} hidden={!isExpanded}>
+                {isExpanded && <>
+                  {input && <p className="supporting">{input.symbol} · {input.lastTradeDate} · {input.source} · {t(input.adjustment === "none" ? "未复权" : "前复权")}</p>}
+                  <IndicatorNote field={field} value={value} barCount={barCount} volumeUnit={volumeUnit} />
+                </>}
+              </div>}
+            </dd>
+          </div>;
+        })}
+      </dl>
+    </details>)}
+    <p className="supporting">{t("— 表示窗口或输入不足。")}</p>
   </div>;
 }
 
@@ -118,20 +113,28 @@ export function ObservationIndicatorResult({ result }: { result: ObservationIndi
   const latest = rows.at(-1)!;
   const formula = daily?.formula ?? result.formula;
   const values = daily?.rows.at(-1)?.values;
+  const missing = daily ? groups.flatMap(group => group.fields.filter(field => !daily.fields.includes(field))) : [];
 
   return <>
-    <h5>{t("日线指标预览 ")}<time dateTime={latest.date}>{latest.date}</time></h5>
+    <h5>{t("日线指标预览 ")}{input.symbol}<time dateTime={latest.date}>{latest.date}</time></h5>
     <p className="supporting">{t("数据源 ")}{input.source} · {input.adjustment === "none" ? t("未复权") : t("前复权")} · {input.firstTradeDate}{t(" 至 ")}{input.lastTradeDate} · {rows.length}{t(" 条")}</p>
-    <p className="supporting observation-ref">{t("WhyJ 计算 · 公式 v")}{formula.version}{t(" · TSP 修订 ")}<code>{formula.revision}</code></p>
-    {values && daily ? <ObservationDailyValues values={values} fields={daily.fields} /> : <dl className="observation-indicator-values">
+    <p className="supporting">{t("WhyJ 计算 · 公式 v")}{formula.version} · {t("归档修订")} <code>{result.archiveRef.revision.slice(0, 8)}…</code></p>
+    <details className="observation-ref">
+      <summary>{t("归档与公式")}</summary>
+      <p className="supporting">{t("归档修订")} <code>{result.archiveRef.revision}</code></p>
+      <p className="supporting">{t("公式版本")} {formula.version} · <code>{formula.revision}</code></p>
+    </details>
+    {missing.length > 0 && <p className="supporting">{t("本次未提供 {0}。", [missing.map(field => t(indicators[field][0])).join(", ")])}</p>}
+    {values && daily ? <ObservationDailyValues values={values} fields={daily.fields} barCount={daily.rows.length} input={input} /> : <dl className="observation-indicator-values">
       {indicatorKeys.map(key => <div key={key}><dt>{indicatorLabels[key]}</dt><dd>{latest[key].toFixed(2)}</dd></div>)}
     </dl>}
     <p className="supporting">{t("指标从归档首日开始计算。历史覆盖和 K 线最终状态未知。")}</p>
   </>;
 }
 
-function ObservationIndicators({ read, archiveRef }: {
+function ObservationIndicators({ read, archiveRef, request }: {
   read: WorkbenchClient["readObservationIndicators"];
+  request: ObservationJobRequest;
   archiveRef: ObservationIndicatorPreview["archiveRef"];
 }) {
   const t = useText();
@@ -147,11 +150,17 @@ function ObservationIndicators({ read, archiveRef }: {
       const result = await read(archiveRef);
       const latest = result.rows.at(-1);
       if (result.archiveRef.version !== archiveRef.version || result.archiveRef.revision !== archiveRef.revision
-        || !latest || !indicatorKeys.every(key => Number.isFinite(latest[key]))) throw new Error("Invalid indicator preview");
+        || !latest || !indicatorKeys.every(key => Number.isFinite(latest[key]))
+        || request.dataset !== "daily" || !("timeMode" in request)
+        || result.input.symbol !== request.symbol || result.input.adjustment !== request.adjustment
+        || result.input.firstTradeDate !== result.rows[0]!.date || result.input.lastTradeDate !== latest.date
+        || result.input.firstTradeDate < request.startDate || latest.date > request.endDate) throw new Error("Invalid indicator preview");
       if (result.daily) {
         const { fields, rows, producer } = result.daily;
         const day = rows.at(-1);
-        if (producer !== "whyj" || day?.date !== latest.date || fields.length === 0 || new Set(fields).size !== fields.length
+        if (producer !== "whyj" || day?.date !== latest.date || rows.length !== result.rows.length
+          || rows.some((row, i) => row.date !== result.rows[i]!.date)
+          || fields.length === 0 || new Set(fields).size !== fields.length
           || !fields.every(field => Object.hasOwn(day.values, field) && (day.values[field] === null || Number.isFinite(day.values[field])))) {
           throw new Error("Invalid daily indicator preview");
         }
@@ -268,7 +277,8 @@ export function ObservationCollection({ client }: { client: WorkbenchClient }) {
         <p>{job.request.symbol} · {({ daily: t("日 K"), minute: t("分钟 K"), factor: t("复权因子"), "daily-trading-limits": t("涨跌停价"), "historical-minute-bars": t("历史分时") } as const)[job.request.dataset]}{job.receipt && t(" · {0} · {1} 条 · 获取时间 {2}", [job.receipt.source, job.receipt.rowCount, job.receipt.observedAt])}</p>
         {job.receipt?.ref && <p className="supporting observation-ref">{t("归档引用（版本 ")}{job.receipt.ref.version}）：<code>{job.receipt.ref.revision}</code></p>}
         <p className="supporting">{t("状态仅保留在当前服务进程；关闭此面板不会取消任务。")}</p></div>}
-      {previewRef && <ObservationIndicators key={`${jobId}:${previewRef.revision}`} archiveRef={previewRef} read={client.readObservationIndicators} />}
+      {previewRef && job && <ObservationIndicators key={`${jobId}:${previewRef.revision}`} archiveRef={previewRef}
+        request={job.request} read={client.readObservationIndicators} />}
       {minuteRef && job?.request.dataset === "historical-minute-bars" && <ObservationIntraday key={`${jobId}:${minuteRef.revision}`}
         archiveRef={minuteRef} startDate={job.request.startDate} endDate={job.request.endDate} read={client.readObservationIntraday} />}
       {problem && <p className="operation-feedback error-feedback" role="alert">{problem}</p>}
