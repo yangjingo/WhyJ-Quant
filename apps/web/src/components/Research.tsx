@@ -85,6 +85,22 @@ const TurnRow = memo(function TurnRow({ turn, charts, actions, onCopy }: Omit<Ro
   </article>;
 });
 
+export function EvidenceCounts({ snapshot }: { snapshot: SessionSnapshot }) {
+  const t = useText();
+  const { evidence } = snapshot.output;
+  let tools = 0, succeeded = 0;
+  for (const turn of snapshot.turns) {
+    for (const item of turn.activity ?? []) {
+      tools++;
+      if (item.state === "completed") succeeded++;
+    }
+  }
+  return <span className="evidence-counts">
+    <span>{evidence.length ? t("可用来源 {0}/{1}", [evidence.filter(item => item.available).length, evidence.length]) : t("无来源记录")}</span>
+    {tools > 0 && <span>{t("工具成功 {0}/{1}", [succeeded, tools])}</span>}
+  </span>;
+}
+
 export function TurnRows({ snapshot, views, ...props }: RowsProps & { snapshot: Pick<SessionSnapshot, "identity" | "turns"> }) {
   return snapshot.turns.map(turn => <TurnRow key={turnKey(snapshot.identity.sessionId, turn.id)} turn={turn} charts={views?.[turnKey(snapshot.identity.sessionId, turn.id)]} {...props} />);
 }
@@ -96,6 +112,8 @@ export function Transcript({ snapshot, positions, actions, views, onReport, chil
   const stream = useRef<HTMLDivElement>(null);
   const thread = useRef<HTMLDivElement>(null);
   const id = snapshot.identity.sessionId;
+  const hasResults = snapshot.output.evidence.length > 0 || snapshot.output.artifacts.length > 0;
+  const hasEvidenceEntry = hasResults || snapshot.output.conclusion.statement || snapshot.turns.some(turn => turn.activity?.length);
   const [away, setAway] = useState(() => positions.has(id));
   const [copyStatus, setCopyStatus] = useState("");
   useEffect(() => {
@@ -151,7 +169,12 @@ export function Transcript({ snapshot, positions, actions, views, onReport, chil
     <div className="thread-inner" ref={thread}>
     <TurnRows snapshot={snapshot} views={views} actions={actions} onCopy={setCopyStatus} />
     {snapshot.output.conclusion.statement && <section className="conclusion"><span className="eyebrow">{snapshot.state === "running" ? t("上次已记录的结论 · 本轮尚未结束") : t("已记录的研究结论")}</span><h2>{snapshot.output.conclusion.statement}</h2><p>{snapshot.output.conclusion.boundary}</p><small>{snapshot.output.conclusion.settled ? t("结论已记录") : t("尚未完成")}{t(" · 模型置信度")}{snapshot.output.conclusion.confidence ? ": " + t(confidenceLabels[snapshot.output.conclusion.confidence]) : t("未提供")}{t(" · 不代表独立核验")}</small></section>}
-    {!!(snapshot.output.evidence.length || snapshot.output.artifacts.length) && <div className="result-links"><button onClick={actions.evidence}>{t("查看证据 ")}<span>{snapshot.output.evidence.filter(e => e.available).length} / {snapshot.output.evidence.length}</span> ↗</button><button onClick={onReport}>{t("研究报告 ")}<span>{snapshot.output.artifacts.length}{t(" 个版本")}</span> ↗</button></div>}
+    {hasEvidenceEntry && <div className="result-links">
+      <button className="evidence-link" onClick={actions.evidence}>
+        <span>{t("查看证据")} <span aria-hidden="true">↗</span></span><EvidenceCounts snapshot={snapshot} />
+      </button>
+      {hasResults && <button onClick={onReport}>{t("研究报告 ")}<span>{snapshot.output.artifacts.length}{t(" 个版本")}</span> ↗</button>}
+    </div>}
     </div>
   </div>{copyStatus && <span className="copy-feedback" role="status">{copyStatus}</span>}{away && <IconButton className="jump-latest" name="arrow-down" label={t("回到底部")} onClick={jumpToLatest} />}</>;
 }

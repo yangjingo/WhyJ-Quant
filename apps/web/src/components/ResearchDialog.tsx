@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ArtifactSummary, SavedResearch, SessionSnapshot } from "../client/contract";
 import { confidenceLabels, researchSummary } from "../presentation";
 import { Dialog } from "./UI";
-import { TurnRows, type ChartViews } from "./Research";
+import { EvidenceCounts, TurnRows, type ChartViews } from "./Research";
 import { ResearchMarkdown } from "./Markdown";
 import { ToolResult } from "./ToolResult";
 import { toolStateLabels } from "./ToolHistory";
@@ -37,7 +37,6 @@ export function ResearchDialog({ page, setPage, snapshot, views, title, canSave,
   const output = snapshot.output;
   const calls = snapshot.turns.flatMap(turn => (turn.activity ?? []).map(item => ({ item, turnId: turn.id, at: turn.at })));
   const artifacts = [...output.artifacts].sort((a, b) => b.version - a.version);
-  const available = output.evidence.filter(item => item.available).length;
   const returned = calls.filter(call => !!call.item.result).length;
   const download = () => {
     const url = URL.createObjectURL(new Blob([researchSummary(title, snapshot, t)], { type: "text/markdown;charset=utf-8" }));
@@ -53,23 +52,27 @@ export function ResearchDialog({ page, setPage, snapshot, views, title, canSave,
       const next = event.key === "Home" ? 0 : event.key === "End" ? pages.length - 1 : (index + (event.key === "ArrowRight" ? 1 : pages.length - 1)) % pages.length;
       setPage(pages[next]!);
       event.currentTarget.querySelectorAll<HTMLButtonElement>("[role=tab]")[next]?.focus();
-    }}>{pages.map(item => <button key={item} id={"research-tab-" + item} role="tab" aria-selected={page === item} aria-controls="research-content" tabIndex={page === item ? 0 : -1} onClick={() => setPage(item)}>{t(labels[item])}{item === "evidence" && <span className="count">{calls.length ? t("{0} 条调用", [calls.length]) : `${available}/${output.evidence.length}`}</span>}</button>)}</div>
+    }}>{pages.map(item => <button key={item} id={"research-tab-" + item} role="tab" aria-selected={page === item} aria-controls="research-content" tabIndex={page === item ? 0 : -1} onClick={() => setPage(item)}>{t(labels[item])}</button>)}</div>
     <section id="research-content" className="research-content" role="tabpanel" aria-labelledby={"research-tab-" + page} tabIndex={0}>
       {page === "conclusion" && <>
         <p className="eyebrow">{t("当前判断")}</p><div className="markdown-body"><ResearchMarkdown text={output.conclusion.statement ?? t("尚未提供研究结论。")} /></div>
         <div className="boundary"><h3>{t("继续观察的条件")}</h3><p>{output.conclusion.boundary ?? t("尚未提供观察条件。")}</p></div>
-        <div className="research-facts"><span>{t("记录状态：")}{output.conclusion.settled ? t("结论已记录") : t("尚未完成")}</span><span>{t("模型置信度：")}{output.conclusion.confidence ? t(confidenceLabels[output.conclusion.confidence]) : t("未提供")}</span><span>{t("证据：")}{available}{t(" 份已记录，")}{output.evidence.length - available}{t(" 份缺失")}</span></div>
+        <div className="research-facts"><span>{t("记录状态：")}{output.conclusion.settled ? t("结论已记录") : t("尚未完成")}</span><span>{t("模型置信度：")}{output.conclusion.confidence ? t(confidenceLabels[output.conclusion.confidence]) : t("未提供")}</span><EvidenceCounts snapshot={snapshot} /></div>
         <p className="notice">{t("记录状态和模型置信度不代表独立核验。请检查来源、日期和缺失证据后再作判断。")}</p>
       </>}
       {page === "evidence" && <>
-        <div className="section-intro"><h3>{t("判断依据在哪里")}</h3><p>{t("来源摘要 ")}{available} / {output.evidence.length}{t("；工具返回记录 ")}{returned} / {calls.length}{t("。失败与缺失项分别保留，不能视为核验通过。")}</p></div>
+        <div className="section-intro">
+          <h3>{t("判断依据在哪里")}</h3>
+          <EvidenceCounts snapshot={snapshot} />
+          {calls.length > 0 && <p>{t("请核对来源、数据日期和缺失项。工具成功不代表结论已核验。")}</p>}
+        </div>
         {output.evidence.map(item => <article className="evidence-card" key={item.id}>
           <div className="evidence-heading"><h3>{item.label}</h3><span className={"badge " + (item.available ? "" : "badge-warning")}>{item.available ? t("已记录") : t("缺失")}</span></div>
-          <dl className="evidence-facts"><dt>{t("来源")}</dt><dd>{item.source ?? t("未提供")}</dd><dt>{t("数据日期")}</dt><dd>{item.asOf ?? t("未提供")}</dd></dl>
+          <dl className="evidence-facts"><dt>{t("来源")}</dt><dd>{item.source?.trim() || t("未提供")}</dd><dt>{t("数据日期")}</dt><dd>{item.asOf?.trim() || t("未提供")}</dd></dl>
           <details><summary>{t("证据标识")}</summary><code>{item.id}</code></details>
         </article>)}
-        {!output.evidence.length && !calls.length && <div className="empty-state"><h3>{t("尚无工具返回记录")}</h3><p>{t("请先发起研究。新工具调用返回后会保留可查看的文本；旧会话未保存的结果不会补造。")}</p></div>}
-        {!!calls.length && <section aria-label={t("工具取证记录")}><h3>{t("工具取证记录")}</h3><p>{t("按本会话调用顺序保留。返回记录时间不是行情日期；来源、数据日期与计算口径请核对工具内容。成功状态只表示工具返回。")}</p>
+        {!output.evidence.length && !calls.length && <div className="empty-state"><h3>{t("尚无工具返回记录")}</h3><p>{t("当前会话没有工具记录，无法从回答还原原始数据。")}</p></div>}
+        {!!calls.length && <section aria-label={t("工具取证记录")}><h3>{t("工具取证记录")}</h3><p>{t("工具返回记录 {0} / {1}，包含失败时保存的内容。返回时间与行情日期可能不同。", [returned, calls.length])}</p>
           {calls.map(({ item, turnId, at }) => <article className="evidence-card" key={turnId + item.id}>
             <div className="evidence-heading"><h3>{item.title ?? item.name}</h3><span className={"badge " + (item.state === "completed" ? "" : "badge-warning")}>{t(toolStateLabels[item.state])}</span></div>
             <dl className="evidence-facts"><dt>{t("工具")}</dt><dd><code>{item.name}</code></dd><dt>{t("调用标识")}</dt><dd><code>{item.id}</code></dd><dt>{t("所属轮次")}</dt><dd>{at}</dd></dl>

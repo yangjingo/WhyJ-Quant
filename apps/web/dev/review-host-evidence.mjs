@@ -119,6 +119,15 @@ export async function captureHost({ browser, output, root }) {
     await page.waitForTimeout(1100); if (await page.locator('.turn-assistant').last().innerText() !== ended) throw new Error('Terminal timer advanced');
     await capture('host-09-result');
     const modelCallsBeforeEvidence = (await (await fetch(fixture.control + '/state')).json()).requests;
+    const evidence = page.getByRole('button', { name: /^查看证据/ });
+    await evidence.getByText('无来源记录', { exact: true }).waitFor();
+    await evidence.getByText('工具成功 1/1', { exact: true }).waitFor();
+    await evidence.press('Enter');
+    await page.getByRole('tabpanel').getByText('工具成功 1/1', { exact: true }).waitFor();
+    await capture('host-evidence-direct');
+    await page.keyboard.press('Escape');
+    await page.getByRole('dialog').waitFor({ state: 'hidden' });
+    if (!await evidence.evaluate(el => document.activeElement === el)) throw new Error('Evidence lost keyboard focus on close');
     await page.locator('.tool-history').last().locator('summary').first().click();
     await page.locator('.tool-record').last().getByText('调用详情', { exact: true }).click();
     await page.locator('.tool-record .tool-result pre').last().filter({ hasText: '100' }).waitFor();
