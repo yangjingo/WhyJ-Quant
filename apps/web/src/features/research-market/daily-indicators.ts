@@ -58,16 +58,9 @@ export const fmt = (value: number | null, format: Format) => value === null ? "�
 
 const volumeUnits = { share: "股", hand: "手", unknown: "来源单位未知" };
 
-export function unitFor(field: TspDailyIndicatorField, volume: ResearchTspDaily["volumeUnit"] = "unknown") {
-  const format = indicators[field][1];
-  return format === "volume" ? volumeUnits[volume]
-    : ({ price: "价格单位", percent: "%", index: "无量纲", multiple: "倍" })[format];
-}
+export const unitFor = (field: TspDailyIndicatorField, volume: ResearchTspDaily["volumeUnit"] = "unknown") =>
+  ({ price: "价格单位", percent: "%", index: "无量纲", multiple: "倍", volume: volumeUnits[volume] })[indicators[field][1]];
 
-export function isDailyField(field: string): field is TspDailyIndicatorField {
-  return Object.hasOwn(indicators, field);
-}
-
-export function isInitialRsi(field: string, value: number | null | undefined, barCount?: number) {
-  return barCount === 1 && value === 0 && field.startsWith("rsi_");
-}
+export const isDailyField = (field: string): field is TspDailyIndicatorField => Object.hasOwn(indicators, field);
+export const isInitialRsi = (field: string, value: number | null | undefined, barCount?: number) =>
+  barCount === 1 && value === 0 && field.startsWith("rsi_");

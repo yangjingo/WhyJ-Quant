@@ -559,3 +559,11 @@ details:not([open]) > .watch-heading > .ui-icon { transform: rotate(-90deg); }
 @media (max-width: 600px) {
   .observation-indicator-values { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.indicator-filter { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-block: 10px; }
+.indicator-filter :is(input, select) { min-height: 40px; min-width: 0; max-width: 100%; padding: 6px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; color: var(--text); font-size: 14px; }
+.indicator-filter input { flex: 1 1 150px; }
+.indicator-filter .supporting { margin: 0; }
+.tsp-indicator-label .indicator-jump { color: var(--interaction-accent); text-align: left; padding: 3px 0; font: inherit; text-decoration: underline dotted; text-underline-offset: 3px; }
+.indicator-jump:is(:hover, :focus-visible) { text-decoration-style: solid; }
+@media (pointer: coarse) { .tsp-indicator-label .indicator-jump { min-height: 44px; } }

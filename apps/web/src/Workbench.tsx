@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useCallback, useRef, useState, useSyncExternalStore } from "react";
 import type { ArtifactSummary, WorkbenchClient } from "./client/contract";
 import { isResearchMarketCard } from "../../../src/types/research-market-card";
-import type { DailyIndicatorGroup } from "./features/research-market/DailyIndicators";
+import type { DailyIndicatorTarget } from "./features/research-market/DailyIndicators";
 import { createWorkbenchStore } from "./state/workbench-store";
 import { ResearchWelcome } from "./components/ResearchWelcome";
 import { Composer } from "./components/Composer";
@@ -30,7 +30,7 @@ export function Workbench({ client }: { client: WorkbenchClient }) {
   const [sidebar, setSidebar] = useState(false);
   const [overview, setOverview] = useState(() => window.innerWidth > 760);
   const [overviewExpanded, setOverviewExpanded] = useState(false);
-  const [canvasSelection, setCanvasSelection] = useState<(CardSelection & { dailyGroup?: DailyIndicatorGroup }) | null>(null);
+  const [canvasSelection, setCanvasSelection] = useState<(CardSelection & { dailyGroup?: DailyIndicatorTarget }) | null>(null);
   const [expandedPrice, setExpandedPrice] = useState<(CardSelection & { trigger: HTMLButtonElement }) | null>(null);
   const [chartViews, setChartViews] = useState<ChartViews>({});
   const overviewElement = useRef<HTMLElement>(null);
@@ -107,15 +107,22 @@ export function Workbench({ client }: { client: WorkbenchClient }) {
       setCanvasSelection({ sessionId: selected, turnId, activityId, dailyGroup });
       setSidebar(false); setOverview(true);
       if (window.innerWidth <= 760) setOverviewExpanded(true);
-      focusOverviewAction(".overview-back-action");
+      if (typeof dailyGroup !== "object") focusOverviewAction(".overview-back-action");
     },
   }), [workspaceId, selected, openResearch, focusOverviewAction]);
   const returnToMarket = () => { setCanvasSelection(null); focusOverviewAction(".overview-size-action"); };
+  const fieldTarget = canvas?.card.kind === "tsp-daily" && typeof canvasSelection?.dailyGroup === "object"
+    ? canvasSelection.dailyGroup : null;
   const closeOverview = () => {
     if (overviewExpanded) restoreOverviewScroll.current = true;
     setOverviewExpanded(false);
     setOverview(false);
-    requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(".topbar [aria-controls=overview]")?.focus({ preventScroll: true }));
+    if (fieldTarget) setCanvasSelection(null);
+    requestAnimationFrame(() => {
+      const trigger = fieldTarget?.trigger;
+      if (trigger?.isConnected) trigger.focus();
+      else document.querySelector<HTMLButtonElement>(".topbar [aria-controls=overview]")?.focus({ preventScroll: true });
+    });
   };
   useLayoutEffect(() => {
     if (overview && !overviewExpanded && restoreOverviewScroll.current && overviewElement.current) {
@@ -149,7 +156,7 @@ export function Workbench({ client }: { client: WorkbenchClient }) {
   return <TextContext.Provider value={t}><div id="app" className={"app " + (sidebar ? "sidebar-open " : "") + (overview ? "" : "no-panel ") + (overviewExpanded ? "overview-expanded " : "") + (reportOpen ? "report-open" : "")} style={{ "--answer-font-size": clientSettings.fontSize + "px" } as React.CSSProperties}>
     <Header title={sessionName ?? t("研究工作台")} code={session?.code ?? ""} instruments={session?.instruments} desktop={window.location.protocol === "app:" && window.location.hostname === "desktop"}
       sidebar={sidebar} overview={overview} onSidebar={() => { closePriceDetails(false); if (window.innerWidth <= 760 && !overviewExpanded) setOverview(false); setSidebar(!sidebar); }} onNew={() => { closePriceDetails(false); void store.create().then(focusInput); }}
-      onSettings={() => openSettings("reading")} onOverview={() => { closePriceDetails(false); setSidebar(false); if (overviewExpanded) { restoreOverviewScroll.current = true; setOverviewExpanded(false); if (window.innerWidth <= 760) setOverview(false); } else { setOverview(!overview); } }} />
+      onSettings={() => openSettings("reading")} onOverview={() => { closePriceDetails(false); setSidebar(false); if (fieldTarget && overview) { closeOverview(); return; } if (overviewExpanded) { restoreOverviewScroll.current = true; setOverviewExpanded(false); if (window.innerWidth <= 760) setOverview(false); } else { setOverview(!overview); } }} />
     <div className="workspace">
       {sidebar && <Sessions sessions={view.sessions} active={selected} onSelect={id => void store.select(id).then(() => { if (window.innerWidth <= 760) setSidebar(false); focusInput(); })} onNew={() => void store.create().then(() => { if (window.innerWidth <= 760) setSidebar(false); focusInput(); })} onClose={closeSidebar}
         onArchive={client.archiveSession ? store.archiveSession : undefined} onDelete={client.deleteSession ? store.deleteSession : undefined} />}
@@ -178,7 +185,7 @@ export function Workbench({ client }: { client: WorkbenchClient }) {
         </Transcript>}
         {!snapshot && view.phase !== "loading" && <div className="empty-state research-welcome"><span className="eyebrow">{t("研究工作台")}</span><h2>{view.sessions.length ? t("这条会话暂时无法打开") : t("连接工作区后开始研究")}</h2><p>{view.sessions.length ? t("请切换其他会话或新建研究，原记录会保留。") : t("当前没有可打开的会话。请检查连接或新建研究。")}</p><div className="welcome-actions"><button className="action" onClick={() => client.mode !== "disconnected" ? void store.create().then(focusInput) : openSettings("reading", false, true)}>{client.mode !== "disconnected" ? t("新建研究") : t("了解当前连接方式")}</button><button className="text-action" onClick={() => void store.load()}>{t("重试连接")}</button></div></div>}
       </main>
-      <Overview elementRef={overviewElement} hidden={!overview} snapshot={market ?? null} error={view.marketError} onRefresh={client.refreshMarket ? failedOnly => void store.refreshMarket(failedOnly) : undefined} portfolio={view.preferences.portfolio} research={canvas && <MessageBody key={JSON.stringify([selected, canvas.turnId, canvas.block.id])} {...canvas} actions={actions} canvas dailyGroup={canvasSelection?.dailyGroup} />} onBackToMarket={returnToMarket} expanded={overviewExpanded} onExpand={() => { setSidebar(false); if (overviewExpanded) restoreOverviewScroll.current = true; else collapsedOverviewScroll.current = overviewElement.current?.scrollTop ?? 0; if (overviewExpanded && window.innerWidth <= 760) setOverview(false); setOverviewExpanded(!overviewExpanded); if (overviewExpanded && window.innerWidth <= 760) focusInput(); }}
+      <Overview elementRef={overviewElement} hidden={!overview} snapshot={market ?? null} error={view.marketError} onRefresh={client.refreshMarket ? failedOnly => void store.refreshMarket(failedOnly) : undefined} portfolio={view.preferences.portfolio} research={canvas && <MessageBody key={JSON.stringify([selected, canvas.turnId, canvas.block.id])} {...canvas} actions={actions} canvas dailyGroup={canvasSelection?.dailyGroup} />} onBackToMarket={returnToMarket} onDismissIndicator={fieldTarget ? closeOverview : undefined} expanded={overviewExpanded} onExpand={() => { if (fieldTarget && overviewExpanded && window.innerWidth <= 760) { closeOverview(); return; } setSidebar(false); if (overviewExpanded) restoreOverviewScroll.current = true; else collapsedOverviewScroll.current = overviewElement.current?.scrollTop ?? 0; if (overviewExpanded && window.innerWidth <= 760) setOverview(false); setOverviewExpanded(!overviewExpanded); if (overviewExpanded && window.innerWidth <= 760) focusInput(); }}
         onClose={closeOverview}>
         {snapshot && client.readThesis && client.establishThesis && client.saveThesisReview && <ThesisDashboard key={selected} client={client} snapshot={snapshot} portfolio={view.preferences.portfolio} refresh={() => store.select(selected)} onReport={artifact => { setReport({ workspaceId: snapshot.identity.workspaceId, sessionId: selected, artifact }); setResearch(null); }} />}
       </Overview>

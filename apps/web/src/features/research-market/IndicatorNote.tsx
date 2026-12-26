@@ -4,10 +4,7 @@ import { useText } from "../../i18n";
 import { indicators, isInitialRsi, kdjWindow, unitFor } from "./daily-indicators";
 
 export function IndicatorNote({ field, value, barCount, volumeUnit }: {
-  field: TspDailyIndicatorField;
-  value: number | null;
-  barCount?: number;
-  volumeUnit?: ResearchTspDaily["volumeUnit"];
+  field: TspDailyIndicatorField; value: number | null; barCount?: number; volumeUnit?: ResearchTspDaily["volumeUnit"];
 }) {
   const t = useText();
   const [, format, explanation, period] = indicators[field];
