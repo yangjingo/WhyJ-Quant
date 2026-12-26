@@ -70,7 +70,7 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
   let generation = 0;
   let reading: { id: string; latest?: SessionSnapshot } | undefined;
   let release: (() => void) | undefined;
-  const runs = new Map<string, { id: string | null; state: RunState; revision: number; retired: Set<string> }>();
+  const runs = new Map<string, { id: string | null; state: RunState; revision: number; retired: Set<string>; recoveryError?: string }>();
   const acceptRun = ({ identity: { sessionId, runId }, state, revision }: SessionSnapshot) => {
     const prior = runs.get(sessionId);
     if (prior && revision < prior.revision) return false;
@@ -78,18 +78,21 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
       (prior.id === runId && prior.state !== "running" && prior.state !== "idle" && prior.state !== state))) return false;
     const retired = prior?.retired ?? new Set<string>();
     if (prior?.id && prior.id !== runId) retired.add(prior.id);
-    runs.set(sessionId, { id: runId, state, revision, retired });
+    // Returning to the same checkpoint must restore a late refusal, never another run's error.
+    const recoveryError = prior?.id === runId && prior.revision === revision ? prior.recoveryError : undefined;
+    runs.set(sessionId, { id: runId, state, revision, retired, recoveryError });
     return true;
   };
   const recoveryRequests = new Map<string, { action: RecoveryAction }>();
   const publish = (patch: Partial<ViewState>) => {
     view = { ...view, ...patch };
-    if (patch.phase === "loading" || patch.phase === "error" || "snapshot" in patch) view.recoveryError = null;
+    const run = view.selected ? runs.get(view.selected) : undefined;
+    view.recoveryError = run && view.phase === "ready" && run.id === view.snapshot?.identity.runId &&
+      run.revision === view.snapshot.revision ? run.recoveryError ?? null : null;
     view.recoveryPending = view.snapshot && recoveryRequests.size ? recoveryRequests.get(recoveryKey(view.snapshot))?.action ?? null : null;
     listeners.forEach(listener => listener());
   };
   const report = (error: unknown) => publish({ error: error instanceof Error ? error.message : String(error) });
-  const reportRecovery = (error: unknown) => publish({ recoveryError: error instanceof Error ? error.message : String(error) });
   const drafts = new Map<string, string>();
   let workspace = "";
   const persistence = <T>(action: () => T): T | undefined => {
@@ -138,6 +141,8 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
     } finally { if (reading === request) reading = undefined; }
   };
   const load = async () => {
+    const selectedRun = view.selected ? runs.get(view.selected) : undefined;
+    if (selectedRun) delete selectedRun.recoveryError;
     const ticket = ++generation;
     publish({ phase: "loading", error: null });
     try {
@@ -146,6 +151,7 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
       ]);
       if (ticket !== generation) return;
       if (workspace !== identity.workspaceId) {
+        recoveryRequests.clear();
         runs.clear();
         if (workspace) publish({ selected: null, snapshot: null, draft: "", market: null });
       }
@@ -165,20 +171,29 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
   const recover = async (action: RecoveryAction, snapshot: SessionSnapshot | null) => {
     if (!snapshot?.identity.runId || snapshot !== view.snapshot || view.phase !== "ready" || view.recoveryPending || reading) return false;
     const { workspaceId, sessionId, runId } = snapshot.identity;
-    const key = recoveryKey(snapshot), ticket = generation;
+    const key = recoveryKey(snapshot);
+    const run = runs.get(sessionId);
+    if (!run || run.id !== runId || run.revision !== snapshot.revision) return false;
     const current = () => view.snapshot && recoveryKey(view.snapshot) === key;
     const request = { action };
     const active = () => current() && recoveryRequests.get(key) === request && view.phase === "ready";
     const confirmedReview = () => !!active() && !reading && !view.recoveryError &&
       view.snapshot?.recovery?.runId === runId && view.snapshot.recovery.acknowledgementRequired === false;
     recoveryRequests.set(key, request);
-    publish({ recoveryError: null });
+    delete run.recoveryError;
+    publish({});
     try {
       const expectedRevision = snapshot.revision;
       if (action === "continue") {
         if (!client.continue || snapshot.recovery?.acknowledgementRequired || !["cancelled", "failed", "interrupted"].includes(snapshot.state)) return false;
-        await client.continue({ workspaceId, sessionId, previousRunId: runId, expectedRevision, requestId: crypto.randomUUID() });
-        if (generation === ticket && current()) await select(sessionId);
+        const accepted = await client.continue({ workspaceId, sessionId, previousRunId: runId, expectedRevision, requestId: crypto.randomUUID() });
+        if (!active()) return true;
+        const next = await client.session(sessionId);
+        if (!active()) return true;
+        if (accepted.sessionId !== sessionId || next.identity.workspaceId !== workspaceId || next.identity.sessionId !== sessionId ||
+          !accepted.runId || accepted.runId === runId || next.identity.runId !== accepted.runId || next.revision <= expectedRevision || !acceptRun(next))
+          throw new Error("会话已变化，请重新读取后再操作。");
+        publish({ snapshot: reconcile(view.snapshot, next), sessions: sessionsWithSnapshot(next) });
         return true;
       }
       if (!snapshot.recovery?.acknowledgementRequired || snapshot.recovery.runId !== runId || !client.acknowledgeInterruption) return false;
@@ -200,7 +215,9 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
       return confirmedReview();
     } catch (error) {
       if (action === "acknowledge" && confirmedReview()) return true;
-      if (active() && (action === "acknowledge" ? view.snapshot?.recovery?.acknowledgementRequired : generation === ticket)) reportRecovery(error);
+      const owner = runs.get(sessionId);
+      if (recoveryRequests.get(key) === request && workspace === workspaceId && owner?.id === runId && owner.revision === snapshot.revision)
+        owner.recoveryError = error instanceof Error ? error.message : String(error);
       return false;
     } finally {
       if (recoveryRequests.get(key) === request) {
@@ -227,6 +244,7 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
         if (event.type === "connection") {
           if (event.connected) {
             // A restarted Host may resume from an earlier durable checkpoint.
+            recoveryRequests.clear();
             runs.clear();
             void load();
           }

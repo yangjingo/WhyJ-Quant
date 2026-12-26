@@ -107,7 +107,10 @@ test("a late continuation failure stays with its own session and cannot run twic
   expect(starts).toBe(1);
   expect(store.getSnapshot()).toMatchObject({ selected: "empty", draft: "B", error: null, recoveryError: null, recoveryPending: null });
   await store.select("sample");
-  expect(store.getSnapshot().draft).toBe("A");
+  expect(store.getSnapshot()).toMatchObject({ draft: "A", recoveryError: "failed", recoveryPending: null });
+  await store.load();
+  expect(store.getSnapshot()).toMatchObject({ draft: "A", recoveryError: null });
+  expect(starts).toBe(1);
 });
 
 for (const failFirst of [true, false]) test(`a failed switch ${failFirst ? "before" : "after"} review confirmation preserves its error and refreshes only A`, async () => {
@@ -172,4 +175,52 @@ test("a valid Host confirmation restores focus even if the fallback read fails",
     expect(await pending).toBe(true);
     expect(store.getSnapshot()).toMatchObject({ draft: "原稿", recoveryError: null, snapshot: reviewed });
   } finally { detach(); }
+});
+
+test("a refused continuation stays actionable after a failed switch until the run changes", async () => {
+  const { base, reviewed } = await interrupted();
+  const failure = Promise.withResolvers<never>();
+  let saved: SessionSnapshot = reviewed;
+  const store = createWorkbenchStore({ ...base, session: async id => {
+    if (id !== "sample") throw new Error("cannot switch");
+    return saved;
+  }, continue: async () => failure.promise });
+  await store.load(); store.setDraft("A");
+  const pending = store.continueRun();
+  await store.select("empty");
+  failure.reject(new Error("refused")); await pending;
+  expect(store.getSnapshot()).toMatchObject({ selected: "sample", draft: "A", recoveryError: "refused",
+    error: { values: [expect.any(String), "cannot switch"] } });
+  saved = { ...reviewed, identity: { ...reviewed.identity, runId: "next" }, revision: 10, recovery: undefined, state: "running" };
+  await store.select("sample");
+  expect(store.getSnapshot()).toMatchObject({ draft: "A", recoveryError: null, recoveryPending: null, snapshot: saved });
+});
+
+test("returning to a run before a continuation fails still shows its own error", async () => {
+  const { base, reviewed } = await interrupted();
+  const failure = Promise.withResolvers<never>();
+  const store = createWorkbenchStore({ ...base, session: async id => id === "sample" ? reviewed : base.session(id),
+    continue: async () => failure.promise });
+  await store.load(); store.setDraft("A");
+  const pending = store.continueRun();
+  await store.select("empty"); store.setDraft("B"); await store.select("sample");
+  failure.reject(new Error("check status")); await pending;
+  expect(store.getSnapshot()).toMatchObject({ draft: "A", recoveryError: "check status" });
+  await store.select("empty");
+  expect(store.getSnapshot()).toMatchObject({ draft: "B", recoveryError: null });
+});
+
+test("a continued run can refresh its own view without overtaking a pending session switch", async () => {
+  const { base, reviewed } = await interrupted();
+  const next = Promise.withResolvers<SessionSnapshot>();
+  const running: SessionSnapshot = { ...reviewed, identity: { ...reviewed.identity, runId: "next" }, revision: 10, recovery: undefined, state: "running" };
+  let saved: SessionSnapshot = reviewed;
+  const store = createWorkbenchStore({ ...base, session: async id => id === "sample" ? saved : next.promise,
+    continue: async () => { saved = running; return { sessionId: "sample", runId: "next" }; } });
+  await store.load(); store.setDraft("A");
+  const pending = store.continueRun(), selection = store.select("empty");
+  await pending;
+  next.reject(new Error("cannot switch")); await selection;
+  expect(store.getSnapshot()).toMatchObject({ selected: "sample", draft: "A", recoveryError: null,
+    error: { values: [expect.any(String), "cannot switch"] }, snapshot: running });
 });
