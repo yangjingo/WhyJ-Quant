@@ -30,6 +30,7 @@ export const turnKey = (sessionId: string, turnId: string) => JSON.stringify([se
 export type ChartViews = Record<string, Record<string, ChartView>>;
 export interface TurnActions {
   evidence(): void;
+  inspect?(turnId: string, activityId: string, date: string): void;
   open(turnId: string, activityId: string, group?: DailyIndicatorGroup): void;
   expand(turnId: string, activityId: string, trigger: HTMLButtonElement): void;
   changeView(turnId: string, activityId: string, chart: ChartView): void;
@@ -45,6 +46,7 @@ export const MessageBody = memo(function MessageBody({ block, streaming, turnId,
   const id = block.toolCallId, controls = !canvas && actions;
   return <Suspense fallback={<p className="supporting" role="status">{t("行情卡片加载中…")}</p>}>
     <ResearchCard card={card} pane={canvas ? "canvas" : "session"} dailyGroup={dailyGroup} view={localView ?? view}
+      onCheck={canvas && actions?.inspect ? date => actions.inspect!(turnId, id, date) : undefined}
       changeView={actions ? chart => actions.changeView(turnId, id, chart) : setLocalView}
       openDailyGroup={controls && card.kind === "tsp-daily" ? group => controls.open(turnId, id, group) : undefined}
       actions={controls && card.kind !== "tsp-daily" && <div className="research-market-actions">
