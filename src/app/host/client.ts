@@ -136,6 +136,12 @@ export function createHostClient(options: { baseUrl: string; fetch?: HostFetch; 
     readObservationAnalytics: ref => rpc("readObservationAnalytics", [ref]),
     identity: () => rpc("identity"), workspaces: () => rpc("workspaces"), preferences: () => rpc("preferences"),
     market: async () => { const value = await rpc("market"); if (!isMarketSnapshot(value)) throw new Error("行情响应无效。"); return value; },
+    editWatchlist: async input => {
+      const value: unknown = await rpc("editWatchlist", [input]);
+      if (!object(value) || typeof value.revision !== "string" || !value.revision || !Array.isArray(value.added)
+        || !value.added.every(code => input.action === "add" && input.codes.includes(code))) throw new Error("观察组响应无效，请重新核对。");
+      return { revision: value.revision, added: value.added };
+    },
     refreshMarket: async failedOnly => { const value = await rpc("refreshMarket", [failedOnly]); if (!isMarketSnapshot(value)) throw new Error("行情响应无效。"); return value; },
     session: async id => { const value: unknown = await rpc("session", [id]);
       if (!isWorkbenchSnapshot(value) || value.identity.sessionId !== id

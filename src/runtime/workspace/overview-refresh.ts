@@ -150,7 +150,10 @@ export class OverviewRefresh {
     try {
       const portfolio = selectResearchPortfolio((this.options.loadPortfolio ?? loadPanelPortfolio)());
       const portfolioKey = JSON.stringify([portfolio.groups, portfolio.symbols]);
-      if (this.portfolioKey !== undefined && this.portfolioKey !== portfolioKey) {
+      if (this.portfolioKey !== portfolioKey) {
+        // Publish the selected roster immediately. Even a shared symbol must not inherit
+        // a previous group's quote while new providers are pending.
+        for (const key of this.lastQuotes.keys()) if (key.startsWith("portfolio/")) this.lastQuotes.delete(key);
         this.sections = buildOverviewPanelSections({ portfolio, marketQuotes: [], portfolioRows: [], pullMeta: { sources: [], asOfDates: [] } });
       }
       this.portfolioKey = portfolioKey;

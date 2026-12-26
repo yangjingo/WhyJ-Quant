@@ -92,6 +92,8 @@ export async function captureSessionMetadata(browser, fixture, output) {
   try {
     const page = await context.newPage();
     await page.goto(fixture.origin);
-    return await exerciseSessionMetadata(page, { control: fixture.control, output });
+    const sessions = await exerciseSessionMetadata(page, { control: fixture.control, output });
+    const { exerciseWatchlists } = await import("./review-watchlist.mjs");
+    return { ...sessions, watchlists: await exerciseWatchlists(page, fixture.control, output) };
   } finally { await context.close(); }
 }

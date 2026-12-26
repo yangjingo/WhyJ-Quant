@@ -1,5 +1,5 @@
 import { browserViewStorage, draftKey, selectionKey, type ViewStorage } from "./view-persistence";
-import type { ArtifactSummary, MarketSnapshot, Preferences, RunState, SessionSnapshot, Turn, WorkbenchClient, WorkspaceSummary } from "../client/contract";
+import type { WatchlistEdit, ArtifactSummary, MarketSnapshot, Preferences, RunState, SessionSnapshot, Turn, WorkbenchClient, WorkspaceSummary } from "../client/contract";
 import { isWorkspaceSummary } from "../client/contract";
 
 type RecoveryAction = "acknowledge" | "continue";
@@ -152,7 +152,7 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
       if (ticket !== generation) return;
       if (workspace !== identity.workspaceId) {
         recoveryRequests.clear();
-        runs.clear();
+        runs.clear(); resetMarket();
         if (workspace) publish({ selected: null, snapshot: null, draft: "", market: null });
       }
       workspace = identity.workspaceId;
@@ -226,14 +226,24 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
       }
     }
   };
-  let marketRequest = 0;
+  let marketRequest = 0, marketSequence = -1, marketConnection = 0;
+  const resetMarket = () => { marketConnection++; marketSequence = -1; };
+  const acceptMarket = (market: MarketSnapshot) => {
+    if (market.sequence !== undefined && market.sequence < marketSequence) return;
+    marketSequence = market.sequence ?? -1;
+    marketRequest++;
+    publish({ market, marketError: null });
+  };
   const refreshMarket = async (explicit: boolean, failedOnly = false) => {
-    const ticket = ++marketRequest, scope = workspace;
+    const ticket = ++marketRequest, scope = workspace, connection = marketConnection;
     publish({ marketError: null });
     try {
       const market = await (explicit && client.refreshMarket ? client.refreshMarket(failedOnly) : client.market());
-      if (ticket === marketRequest && scope === workspace) publish({ market });
-    } catch { if (ticket === marketRequest && scope === workspace) publish({ marketError: "行情获取失败，请重试。已有数据保留，请核对日期。" }); }
+      // An older SSE frame can arrive after a newer RPC was issued. Prefer Host order
+      // when both carry a sequence; retain request order for legacy snapshots.
+      const newer = marketSequence >= 0 && market.sequence !== undefined && market.sequence > marketSequence;
+      if (connection === marketConnection && scope === workspace && (ticket === marketRequest || newer)) acceptMarket(market);
+    } catch { if (connection === marketConnection && ticket === marketRequest && scope === workspace) publish({ marketError: "行情获取失败，请重试。已有数据保留，请核对日期。" }); }
   };
   return {
     getSnapshot: () => view,
@@ -242,6 +252,7 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
       release?.();
       release = client.subscribe(event => {
         if (event.type === "connection") {
+          resetMarket();
           if (event.connected) {
             // A restarted Host may resume from an earlier durable checkpoint.
             recoveryRequests.clear();
@@ -258,7 +269,7 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
           return;
         }
         if (event.type === "market") {
-          if (event.identity.workspaceId === workspace) { marketRequest++; publish({ market: event.snapshot, marketError: null }); }
+          if (event.identity.workspaceId === workspace) acceptMarket(event.snapshot);
           return;
         }
         const { identity } = event;
@@ -284,9 +295,19 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
         else publish({ sessions });
       });
       void load();
-      return () => { generation++; marketRequest++; release?.(); release = undefined; };
+      return () => { generation++; resetMarket(); release?.(); release = undefined; };
     },
     load, select, refreshMarket: (failedOnly = false) => refreshMarket(true, failedOnly),
+    async editWatchlist(input: WatchlistEdit) {
+      if (view.phase !== "ready") throw new Error("研究服务连接已中断，请重新连接。");
+      if (!client.editWatchlist || input.workspaceId !== workspace) throw new Error("当前服务不支持修改观察组。");
+      const connection = marketConnection;
+      const current = () => input.workspaceId === workspace && connection === marketConnection;
+      const receipt = await client.editWatchlist(input).finally(() => current() ? refreshMarket(false) : undefined);
+      if (!current() || input.action === "select" && view.market?.watchlist?.activeId !== input.groupId)
+        throw new Error("观察组已变化，请重新核对分组后再操作。");
+      return receipt;
+    },
     setDraft(text: string) { if (view.selected) saveDraft(workspace, view.selected, text); },
     async create() {
       try { const session = await client.createSession(); workspace = session.workspaceId; publish({ sessions: await client.workspaces() }); await select(session.sessionId); }

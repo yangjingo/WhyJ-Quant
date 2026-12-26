@@ -1,0 +1,116 @@
+import assert from "node:assert/strict";
+import { join } from "node:path";
+
+/** Continue from the saved stock, fund and unconfirmed sessions in the metadata walkthrough. */
+export async function exerciseWatchlists(page, control, output) {
+  const exact = name => ({ name, exact: true });
+  const button = name => page.getByRole("button", exact(name));
+  const dialog = page.getByRole("dialog");
+  const sidebar = page.locator("#projects");
+  const stock = "Moutai valuation and ranges", fund = "Fund allocation and risk";
+  const input = page.locator("#input");
+  const shot = async name => {
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.screenshot({ path: join(output, "watchlist-" + name + ".png"), animations: "disabled" });
+  };
+  const state = async () => (await fetch(control + "/watchlists")).json();
+  const before = await state(), calls = [];
+  page.on("request", request => { if (request.url().endsWith("/api/workbench/rpc")) calls.push(request.postDataJSON().method); });
+  const add = async name => {
+    if (!await sidebar.isVisible()) await page.locator("#projectSwitch").click();
+    await button("Session actions · " + name).click();
+    await sidebar.getByRole("button", exact("Add to watchlist")).click();
+    await dialog.waitFor();
+  };
+  const confirm = () => dialog.getByRole("button", exact("Add to watchlist")).click();
+  const view = async () => {
+    await button("View watchlist").click();
+    await dialog.waitFor({ state: "hidden" });
+  };
+  const active = async name => {
+    await button("Select watchlist · " + name).waitFor();
+    await page.locator(".watch-heading", { hasText: name }).waitFor();
+  };
+  await input.fill("Preserve this draft");
+  await add("Naming unavailable");
+  await dialog.getByText(/No confirmed instruments/).waitFor();
+  await shot("01-unconfirmed-narrow");
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await add(stock);
+  await shot("02-stock-wide");
+  await confirm();
+  await dialog.getByText(/Added .*600519.SH.*Core/).waitFor();
+  await shot("03-stock-confirmed-wide");
+  await view();
+  await active("Core");
+  const rows = page.locator(".watch-heading + .quote-group .quote-row");
+  await rows.filter({ hasText: "600519.SH" }).waitFor();
+  assert.match(await rows.innerText(), /—/);
+  await shot("04-loading-wide");
+  await add(stock);
+  await confirm();
+  await dialog.getByText(/already in .*Core/).waitFor();
+  await shot("05-existing-wide");
+  await button("Done").click();
+  await add(fund);
+  await dialog.getByRole("combobox").selectOption("funds");
+  await confirm();
+  await dialog.getByText(/Added .*022364.OF.*Funds/).waitFor();
+  assert.equal((await state()).activeGroupId, "core");
+  assert.equal(await page.locator("#statusText").textContent(), "Core");
+  assert.doesNotMatch(await rows.innerText(), /022364/);
+  await shot("06-inactive-wide");
+  await view();
+  await active("Funds");
+  await fetch(control + "/watchlists", { method: "POST" });
+  await rows.filter({ hasText: "-2.00%" }).waitFor();
+  assert.doesNotMatch(await rows.innerText(), /600519/);
+  await page.reload();
+  await active("Funds");
+  assert.equal(await input.inputValue(), "Preserve this draft");
+  await shot("07-reconnected-wide");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator("#statusText").click();
+  await dialog.getByRole("combobox").selectOption("core");
+  await shot("08-select-narrow");
+  await view();
+  await active("Core");
+  await rows.filter({ hasText: "+1.00%" }).waitFor();
+  assert.doesNotMatch(await rows.innerText(), /022364/);
+  await shot("09-stock-narrow");
+  await button("Hide overview").click();
+  assert.equal(await input.inputValue(), "Preserve this draft");
+  await button("Interface settings").click();
+  await page.getByLabel("Language", { exact: true }).selectOption("zh-CN");
+  await page.getByLabel("语言", { exact: true }).waitFor();
+  await page.keyboard.press("Escape");
+  await page.locator("#projectSwitch").click();
+  await button("会话操作 · Compare stock and fund").click();
+  await button("加入自选").click();
+  const addBoth = dialog.getByRole("button", exact("加入自选"));
+  assert.ok(await addBoth.isDisabled());
+  const boxes = dialog.getByRole("checkbox");
+  assert.equal(await boxes.count(), 2);
+  await boxes.first().check();
+  await boxes.last().check();
+  await dialog.getByRole("combobox").selectOption("funds");
+  await shot("10-choose-both-zh");
+  // A second local editor renames the group after the dialog opens.
+  assert.ok((await fetch(control + "/watchlists", { method: "PATCH" })).ok);
+  const response = page.waitForResponse(reply => reply.url().endsWith("/api/workbench/rpc")
+    && reply.request().postDataJSON().method === "editWatchlist");
+  await addBoth.click();
+  assert.equal((await response).status(), 409);
+  await dialog.getByText("观察组已变化，请重新核对分组后再操作。").waitFor();
+  await shot("11-conflict-zh");
+  await button("重新选择").click();
+  assert.equal(await dialog.getByRole("combobox").inputValue(), "core");
+  await page.keyboard.press("Escape");
+  const after = await state();
+  assert.deepEqual(after.groups.map(item => item.symbolCodes), [["600519.SH"], ["022364.OF"]]);
+  assert.equal(after.requests, before.requests);
+  const starts = calls.filter(method => /startObservationJob|watch|submit/i.test(method) && method !== "editWatchlist");
+  assert.deepEqual(starts, []);
+  return { ...after, conflict: 409, automaticStarts: starts, draftPreserved: true, inactiveSelectionPreserved: true };
+}

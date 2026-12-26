@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import type { WorkspaceSummary } from "../client/contract";
 import { useText } from "../i18n";
+import { WatchlistDialog, type WatchlistControls } from "./Watchlist";
 import { Dialog, Icon } from "./UI";
 
-export function SessionActions({ session, name, pinned, onPin, onOpen, open, onArchive, onDelete }: {
+export function SessionActions({ watchlist, session, name, pinned, onPin, onOpen, open, onArchive, onDelete }: {
+  watchlist?: WatchlistControls;
   session: WorkspaceSummary;
   name: string;
   pinned: boolean;
@@ -17,6 +19,7 @@ export function SessionActions({ session, name, pinned, onPin, onOpen, open, onA
   const trigger = useRef<HTMLButtonElement>(null);
   const group = useRef<HTMLDivElement>(null);
   const [confirm, setConfirm] = useState<WorkspaceSummary | null>(null);
+  const [adding, setAdding] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const busy = session.state === "running" || session.revision === undefined || pending;
@@ -50,12 +53,14 @@ export function SessionActions({ session, name, pinned, onPin, onOpen, open, onA
       if (event.key === "Escape" && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); close(); }
     }}>
       <button type="button" onClick={() => { onPin(); close(); }}>{pinned ? t("取消置顶") : t("置顶")}</button>
+      {watchlist && <button type="button" disabled={busy} onClick={() => { close(); setAdding(true); }}>{t("加入自选")}</button>}
       {onArchive && <button type="button" disabled={busy} onClick={() => void apply(() => onArchive(session, !session.archivedAt))}>
         {session.archivedAt ? t("恢复会话") : t("归档会话")}
       </button>}
       {onDelete && <button type="button" className="danger-action" disabled={busy} onClick={() => { setError(""); setConfirm(session); }}>{t("删除会话")}…</button>}
       {!confirm && error && <p role="alert">{t(error)}</p>}
     </div>}
+    {adding && watchlist && <WatchlistDialog list={watchlist} session={session} onClose={() => setAdding(false)} />}
     {confirm && onDelete && <Dialog title={t("确认删除会话")} onClose={() => { if (!pending) setConfirm(null); }}>
       <div className="settings-main">
         <p>{t("确认删除“")}{name}{t("”？会话记录将从工作区移除。")}</p>

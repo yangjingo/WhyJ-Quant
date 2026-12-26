@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { DEFAULT_SETTINGS } from "../../../src/types/config.ts";
-import { resolveSettingsPath, saveSettings } from "../../../src/storage/index.ts";
+import { resolveSettingsPath, saveSettings, savePanelPortfolio, loadPanelPortfolio } from "../../../src/storage/index.ts";
 import { createDefaultSessionDependencies } from "../../../src/runtime/session-dependencies.ts";
 import { createWorkbenchService } from "../../../src/app/workbench/service.ts";
 import { startWorkbenchServer } from "../../../src/app/workbench/server.ts";
@@ -20,11 +20,26 @@ const keepSettings = process.env.WHYJ_REVIEW_KEEP_SETTINGS === "1";
 if (requestedRoot && existsSync(resolveSettingsPath()) && !keepSettings) throw new Error("Fixture refuses to overwrite existing settings");
 const sessionTranscript = process.argv.includes("--session-transcript");
 const sessionMetadata = process.argv.includes("--session-metadata");
+const watchlists = sessionMetadata && !requestedRoot;
+const quotesReady = Promise.withResolvers<void>();
+if (watchlists) savePanelPortfolio({ updated: "", activeGroupId: "core", symbols: [], groups: [
+  { id: "core", name: "Core", symbolCodes: [] }, { id: "funds", name: "Funds", symbolCodes: [] },
+] });
 let titleRequests = 0;
 let stage = "idle", advance: (() => void) | undefined, requests = 0, probes = 0, fail = false, legacy = false, sequence = 0, marketRound = 0;
 const legacyAnswer = "以下为合成展示，不是投资结论。\n\n\n观察摘要\n────────────────────────\n假设 A    2026-10-23    0.00 CNY    —\n假设 B    2026-10-22    80.00 USD   跨窗口，不能直接比较\n\n\n复核边界\n────────────────────────\n原始数据尚未独立复核，不代表实际行情。";
 const provider = Bun.serve({ hostname: "127.0.0.1", port: 0, idleTimeout: 255, async fetch(request) {
   const url = new URL(request.url);
+  if (watchlists && url.pathname === "/watchlists") {
+    if (request.method === "POST") quotesReady.resolve();
+    const data = loadPanelPortfolio();
+    if (request.method === "PATCH") {
+      data.groups.find(group => group.id === "funds")!.name = "New funds";
+      savePanelPortfolio(data);
+    }
+    const { groups, activeGroupId } = data;
+    return Response.json({ groups, activeGroupId, requests });
+  }
   if (url.pathname === "/state") return Response.json({ stage, requests, probes, titleRequests, canAdvance: !!advance });
   if (url.pathname === "/market" && request.method === "POST") { marketRound++; return Response.json({ marketRound }); }
   if (url.pathname === "/advance" && request.method === "POST") {
@@ -110,7 +125,15 @@ const provider = Bun.serve({ hostname: "127.0.0.1", port: 0, idleTimeout: 255, a
 const settings = structuredClone(DEFAULT_SETTINGS); settings.provider = "custom"; settings.model = "review-fixture"; settings.thinkingLevel = "off";
 settings.providers = { custom: { api: "openai-completions", baseUrl: provider.url.origin + "/v1", apiKey: "review-fixture-dummy-not-a-secret" } }; if (!keepSettings) saveSettings(settings);
 const service = createWorkbenchService({ cwd: root, sessionTitle: sessionMetadata ? requestSessionTitle : undefined, overview: {
-  loadPortfolio: () => ({ symbols: [] }), quoteFetcher: async entries => {
+  intervalMs: watchlists ? 0 : undefined,
+  loadPortfolio: watchlists ? undefined : () => ({ symbols: [] }),
+  holdingFetcher: async entries => {
+    await quotesReady.promise;
+    return entries.map(entry => ({ ...entry, price: 100, pct: entry.code.endsWith(".OF") ? -2 : 1,
+      observation: { symbol: entry.code, source: "akshare", sourceLabel: "Synthetic review fixture", asOfDate: "2026-10-23",
+        basis: "daily", fetchedAt: "2026-10-24T00:00:00Z", state: "available", fallback: false } }));
+  },
+  quoteFetcher: async entries => {
     const round = marketRound;
     if (round) await Bun.sleep(1500);
     return entries.map((entry, index) => ({ ...entry, price: round === 1 && index === 0 ? NaN : 100 + index, pct: index % 2 ? -1 : 1,

@@ -136,7 +136,22 @@ export interface SourceStatus {
   readonly total: number;
 }
 
+export interface WatchlistSummary {
+  readonly revision: string;
+  readonly activeId: string;
+  readonly groups: readonly { id: string; name: string }[];
+}
+
+export type WatchlistEdit = { workspaceId: string; groupId: string; revision: string } & (
+  | { action: "select" }
+  | { action: "add"; sessionId: string; expectedRevision: number; codes: readonly string[] }
+);
+
+export interface WatchlistReceipt { readonly revision: string; readonly added: readonly string[] }
+
 export interface MarketSnapshot {
+  readonly watchlist?: WatchlistSummary;
+  readonly sequence?: number;
   readonly pollIntervalMs?: number;
   readonly colorScheme?: "red-up" | "green-up";
   readonly status?: "idle" | "fetching" | "success" | "partial" | "unavailable" | "timeout" | "error";
@@ -358,6 +373,7 @@ export interface WorkbenchClient {
   workspaces(): Promise<readonly WorkspaceSummary[]>;
   transcript(sessionId: string): Promise<readonly Turn[]>;
   market(): Promise<MarketSnapshot>;
+  editWatchlist?(input: WatchlistEdit): Promise<WatchlistReceipt>;
   refreshMarket?(failedOnly: boolean): Promise<MarketSnapshot>;
   output(sessionId: string): Promise<WorkspaceOutput>;
   submit(request: SubmitRequest): Promise<SubmitResult>;
@@ -386,7 +402,12 @@ establishThesis?(request: ThesisBaselineRequest): Promise<ArtifactSummary>;
 export function isMarketSnapshot(value: unknown): value is MarketSnapshot {
   const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
   const nullable = (v: unknown) => v === null || typeof v === "string";
-  return object(value) && typeof value.refreshedAt === "string" && Array.isArray(value.quotes) && object(value.source)
+  if (!object(value)) return false;
+  const list = value.watchlist;
+  if (list !== undefined && (!object(list) || typeof list.revision !== "string" || !list.revision
+    || !Array.isArray(list.groups) || !list.groups.every(group => object(group) && typeof group.id === "string" && group.id && typeof group.name === "string" && group.name)
+    || !list.groups.some(group => group.id === list.activeId) || new Set(list.groups.map(group => group.id)).size !== list.groups.length)) return false;
+  return (value.sequence === undefined || Number.isSafeInteger(value.sequence) && Number(value.sequence) >= 0) && typeof value.refreshedAt === "string" && Array.isArray(value.quotes) && object(value.source)
     && nullable(value.source.provider) && nullable(value.source.updatedAt)
     && [value.source.available, value.source.total].every(v => typeof v === "number" && Number.isSafeInteger(v) && v >= 0)
     && (value.status === undefined || ["idle", "fetching", "success", "partial", "unavailable", "timeout", "error"].includes(String(value.status)))

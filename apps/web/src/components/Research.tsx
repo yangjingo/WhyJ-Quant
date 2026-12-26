@@ -237,7 +237,7 @@ export function Overview({ snapshot, portfolio, error, onRefresh, onClose, expan
               {onRefresh && snapshot?.retryable && <button type="button" className="text-action overview-retry" disabled={busy} onClick={() => onRefresh(true)}>{t("重试失败项")}</button>}
             </div>
           </div>
-          {!rows.length ? <p className="overview-empty">{busy ? t("正在获取行情…") : status === "error" || status === "timeout" || status === "unavailable" ? t("行情暂不可用，请重试") : t("尚无行情数据")}</p>
+          {!rows.length && !snapshot?.watchlist ? <p className="overview-empty">{busy ? t("正在获取行情…") : status === "error" || status === "timeout" || status === "unavailable" ? t("行情暂不可用，请重试") : t("尚无行情数据")}</p>
             : <Suspense fallback={<p className="overview-empty" role="status">{t("行情卡片加载中…")}</p>}><MarketOverviewCards rows={rows} portfolio={portfolio} /></Suspense>}
           <details className="overview-source-note">
             <summary><Icon name="chevron-down" />{t("行情时间说明")}</summary>

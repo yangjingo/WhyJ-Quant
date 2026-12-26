@@ -165,3 +165,78 @@ test("reconnecting after Host restart accepts an interrupted checkpoint behind t
     expect(store.getSnapshot().snapshot!.state).toBe("interrupted");
   } finally { detach(); }
 });
+
+test("market sequence keeps footer and quotes together across late events and resets on Host reconnect", async () => {
+  const base = createDemoClient(), identity = await base.identity(), market = await base.market();
+  const state = (activeId: string, sequence: number) => ({ ...market, sequence,
+    watchlist: { activeId, revision: "r" + sequence, groups: [{ id: activeId, name: activeId }] },
+    quotes: [{ code: activeId, name: activeId, value: 1, change: 0, group: "watchlist" as const }] });
+  let emit!: (event: WorkbenchEvent) => void;
+  const store = createWorkbenchStore({ ...base, market: async () => state("A", 1),
+    subscribe(listener) { emit = listener; return () => {}; } });
+  const detach = store.connect();
+  try {
+    await store.load();
+    emit({ type: "market", identity, snapshot: state("C", 3) });
+    emit({ type: "market", identity, snapshot: state("B", 2) });
+    emit({ type: "market", identity: { ...identity, workspaceId: "other" }, snapshot: state("D", 4) });
+    expect(store.getSnapshot().market).toEqual(state("C", 3));
+    emit({ type: "connection", connected: true });
+    await Bun.sleep(0);
+    expect(store.getSnapshot().market).toEqual(state("A", 1));
+  } finally { detach(); }
+});
+
+test("a newer watchlist RPC beats older events only within the same Host connection", async () => {
+  const base = createDemoClient(), identity = await base.identity(), market = await base.market();
+  const state = (activeId: string, sequence: number) => ({ ...market, sequence,
+    watchlist: { activeId, revision: "r" + sequence, groups: [{ id: "A", name: "A" }, { id: "B", name: "B" }] },
+    quotes: [{ code: activeId, name: activeId, value: 1, change: 0, group: "watchlist" as const }] });
+  const reading = Promise.withResolvers<void>(), selected = Promise.withResolvers<ReturnType<typeof state>>();
+  const oldHost = Promise.withResolvers<ReturnType<typeof state>>();
+  let emit!: (event: WorkbenchEvent) => void, switching = false;
+  const store = createWorkbenchStore({ ...base,
+    market: async () => {
+      if (!switching) return state("A", 1);
+      reading.resolve(); return selected.promise;
+    },
+    refreshMarket: () => oldHost.promise,
+    editWatchlist: async () => ({ revision: "r3", added: [] }),
+    subscribe(listener) { emit = listener; return () => {}; } });
+  const detach = store.connect();
+  try {
+    await store.load();
+    switching = true;
+    const edit = store.editWatchlist({ action: "select", workspaceId: identity.workspaceId, groupId: "B", revision: "r1" });
+    await reading.promise;
+    emit({ type: "market", identity, snapshot: state("A", 2) });
+    selected.resolve(state("B", 3));
+    await edit;
+    expect(store.getSnapshot().market).toEqual(state("B", 3));
+    const late = store.refreshMarket();
+    switching = false;
+    emit({ type: "connection", connected: false });
+    emit({ type: "connection", connected: true });
+    await Bun.sleep(0);
+    oldHost.resolve(state("B", 99)); await late;
+    expect(store.getSnapshot().market).toEqual(state("A", 1));
+  } finally { detach(); }
+});
+
+test("a disconnected view cannot mutate the watchlist through a still reachable RPC", async () => {
+  const base = createDemoClient(), identity = await base.identity();
+  let emit!: (event: WorkbenchEvent) => void, edits = 0;
+  const store = createWorkbenchStore({ ...base,
+    editWatchlist: async () => { edits++; return { revision: "r2", added: [] }; },
+    subscribe(listener) { emit = listener; return () => {}; } });
+  const detach = store.connect();
+  try {
+    await store.load(); store.setDraft("离线草稿");
+    emit({ type: "connection", connected: false });
+    const prior = store.getSnapshot().market;
+    await expect(store.editWatchlist({ action: "select", workspaceId: identity.workspaceId, groupId: "B", revision: "r1" }))
+      .rejects.toThrow("请重新连接");
+    expect(edits).toBe(0);
+    expect(store.getSnapshot()).toMatchObject({ phase: "error", draft: "离线草稿", market: prior });
+  } finally { detach(); }
+});
