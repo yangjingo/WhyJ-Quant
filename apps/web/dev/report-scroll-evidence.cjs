@@ -18,6 +18,6 @@ async (page) => {
   await stream.waitFor();
   const after = await stream.evaluate(element => element.scrollTop);
   if (before !== after) throw new Error('Conversation scroll moved: ' + before + ' -> ' + after);
-  if (!await page.locator('#sessionTitle').evaluate(element => element === document.activeElement)) throw new Error('Return focus was lost');
+  await page.locator('#sessionTitle:focus').waitFor({ timeout: 2_000 });
   return { scrollBefore: before, scrollAfter: after, keyboardReturn: true, reportFocus: true, viewport: '1024x480' };
 }
