@@ -10,7 +10,7 @@ import { Icon, IconButton } from "./components/UI";
 import { Transcript, Overview, MessageBody, turnKey, type ChartViews, type TurnActions } from "./components/Research";
 import type { DialogPage } from "./components/Settings";
 import type { EvidenceTarget } from "./components/ResearchEvidence";
-import type { ResearchPage } from "./components/ResearchDialog";
+import type { ResearchPage, ReportReturn } from "./components/ResearchDialog";
 import { SessionRunBadge } from "./components/RunStatus";
 import { ThesisDashboard } from "./components/ThesisReview";
 import { readClientSettings, writeClientSettings, type ClientSettings } from "./state/client-settings";
@@ -42,7 +42,8 @@ export function Workbench({ client }: { client: WorkbenchClient }) {
   const [focusVersion, setFocusVersion] = useState(false);
   const [evidenceTarget, setEvidenceTarget] = useState<EvidenceTarget>();
   const [research, setResearch] = useState<ResearchPage | null>(null);
-  const [report, setReport] = useState<{ sessionId: string; artifact: ArtifactSummary } | null>(null);
+  const [report, setReport] = useState<{ workspaceId: string; sessionId: string; artifact: ArtifactSummary; origin?: ReportReturn } | null>(null);
+  const [restoreReport, setRestoreReport] = useState<ReportReturn>();
   const [positions] = useState(() => new Map<string, number>());
   const [clientSettings, setClientSettings] = useState<ClientSettings>(readClientSettings);
   const t = textFor(clientSettings.language);
@@ -58,8 +59,9 @@ export function Workbench({ client }: { client: WorkbenchClient }) {
   const market = view.market ?? snapshot?.market;
   const running = snapshot?.state === "running";
   const selected = view.selected ?? "";
-  const reportOpen = !!report && report.sessionId === selected;
-  useEffect(() => { setReport(null); setExpandedPrice(null); }, [selected]);
+  const reportOpen = !!report && report.sessionId === selected && report.workspaceId === snapshot?.identity.workspaceId && snapshot.identity.sessionId === selected;
+  useEffect(() => { setReport(null); setExpandedPrice(null); setRestoreReport(undefined); }, [selected]);
+  useEffect(() => { if (!research) setRestoreReport(undefined); }, [research]);
   const closeReport = () => { setReport(null); requestAnimationFrame(() => document.getElementById("sessionTitle")?.focus()); };
 
   const openSettings = (page: DialogPage, portfolio = false, version = false) => { setResearch(null); setFocusPortfolio(portfolio); setFocusVersion(version); setDialog(page); };
@@ -185,10 +187,11 @@ export function Workbench({ client }: { client: WorkbenchClient }) {
       </main>
       <Overview elementRef={overviewElement} hidden={!overview} snapshot={market ?? null} error={view.marketError} onRefresh={client.refreshMarket ? failedOnly => void store.refreshMarket(failedOnly) : undefined} portfolio={view.preferences.portfolio} research={canvas && <MessageBody key={JSON.stringify([selected, canvas.turnId, canvas.block.id])} {...canvas} actions={actions} canvas dailyGroup={canvasSelection?.dailyGroup} />} onBackToMarket={returnToMarket} onDismissIndicator={fieldTarget ? closeOverview : undefined} expanded={overviewExpanded} onExpand={() => { if (fieldTarget && overviewExpanded && window.innerWidth <= 760) { closeOverview(); return; } setSidebar(false); if (overviewExpanded) restoreOverviewScroll.current = true; else collapsedOverviewScroll.current = overviewElement.current?.scrollTop ?? 0; if (overviewExpanded && window.innerWidth <= 760) setOverview(false); setOverviewExpanded(!overviewExpanded); if (overviewExpanded && window.innerWidth <= 760) focusInput(); }}
         onClose={closeOverview}>
-        {snapshot && client.readThesis && client.establishThesis && client.saveThesisReview && <ThesisDashboard key={selected} client={client} snapshot={snapshot} portfolio={view.preferences.portfolio} refresh={() => store.select(selected)} onReport={artifact => { setReport({ sessionId: selected, artifact }); setResearch(null); }} />}
+        {snapshot && client.readThesis && client.establishThesis && client.saveThesisReview && <ThesisDashboard key={selected} client={client} snapshot={snapshot} portfolio={view.preferences.portfolio} refresh={() => store.select(selected)} onReport={artifact => { setReport({ workspaceId: snapshot.identity.workspaceId, sessionId: selected, artifact }); setResearch(null); }} />}
       </Overview>
       {reportOpen && snapshot && <Suspense fallback={<p role="status">{t("正在打开报告视图…")}</p>}><ReportView key={report.artifact.id + report.artifact.sha256} client={client} language={clientSettings.language}
-        request={{ workspaceId: snapshot.identity.workspaceId, sessionId: selected, artifactId: report.artifact.id, sha256: report.artifact.sha256 }} artifact={report.artifact} onClose={closeReport} /></Suspense>}
+        request={{ workspaceId: snapshot.identity.workspaceId, sessionId: selected, artifactId: report.artifact.id, sha256: report.artifact.sha256 }} artifact={report.artifact} onClose={closeReport}
+        onVersions={report.origin && (() => { setRestoreReport(report.origin); setReport(null); openResearch("report"); })} /></Suspense>}
       {!reportOpen && expanded && "rows" in expanded.card && <Suspense fallback={null}>
         <ExpandedPriceView card={expanded.card} view={expanded.view} onClose={closePriceDetails} />
       </Suspense>}
@@ -208,7 +211,7 @@ export function Workbench({ client }: { client: WorkbenchClient }) {
       canDelete={!!client.deleteSession} onDelete={() => store.deleteSession()} clientSettings={clientSettings} onClientSettings={updateClientSettings} settingsSaved={settingsSaved} onStop={() => void store.cancel()} mode={client.mode} />}
     {research && snapshot && <ResearchDialog key={JSON.stringify([snapshot.identity.workspaceId, selected])} page={research} setPage={setResearch} evidenceTarget={evidenceTarget?.sessionId === selected ? evidenceTarget : undefined} snapshot={snapshot} views={chartViews} title={sessionName ?? t("当前研究")} onClose={() => setResearch(null)}
       canSave={!!client.save} canOpen={!!client.reload} canReview={!!client.review} onSave={() => store.saveReport()} onOpen={artifact => store.openReport(artifact)} onReview={async (artifact, text) => { if (await store.reviewReport(artifact, text)) setResearch(null); }}
-      onPreview={client.readReport ? artifact => { setReport({ sessionId: selected, artifact }); setResearch(null); } : undefined} />}
+      restoreReport={restoreReport} onPreview={client.readReport ? origin => { setReport({ workspaceId: snapshot.identity.workspaceId, sessionId: selected, artifact: origin.artifact, origin }); setResearch(null); } : undefined} />}
     </Suspense>
   </div></TextContext.Provider>;
 }

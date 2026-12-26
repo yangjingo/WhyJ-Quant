@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import type { ArtifactSummary, SavedResearch, SessionSnapshot } from "../client/contract";
 import { confidenceLabels, researchSummary } from "../presentation";
 import { Dialog } from "./UI";
-import { EvidenceCounts, TurnRows, type ChartViews } from "./Research";
+import { FixedRecord, matchesRecord, sameVersion } from "./FixedRecord";
+import { EvidenceCounts, type ChartViews } from "./Research";
 import { ResearchMarkdown } from "./Markdown";
 import { ResearchEvidence, type EvidenceTarget } from "./ResearchEvidence";
 
@@ -11,10 +12,12 @@ export type ResearchPage = "conclusion" | "evidence" | "report";
 const pages: ResearchPage[] = ["conclusion", "evidence", "report"];
 const labels = { conclusion: "结论与条件", evidence: "证据", report: "报告版本" };
 
-export function ResearchDialog({ page, setPage, snapshot, evidenceTarget, views, title, canSave, canOpen, canReview, onSave, onOpen, onReview, onClose, onPreview }: {
+export type ReportReturn = { artifact: ArtifactSummary; scrollTop: number; preview: boolean };
+
+export function ResearchDialog({ page, setPage, snapshot, evidenceTarget, views, title, canSave, canOpen, canReview, onSave, onOpen, onReview, onClose, onPreview, restoreReport }: {
   page: ResearchPage; setPage(page: ResearchPage): void; snapshot: SessionSnapshot; evidenceTarget?: EvidenceTarget; views?: ChartViews; title: string; onClose(): void;
   canSave: boolean; canOpen: boolean; canReview: boolean; onSave(): Promise<void>; onOpen(artifact: ArtifactSummary): Promise<SavedResearch>; onReview(artifact: ArtifactSummary, text: string): Promise<void>;
-  onPreview?(artifact: ArtifactSummary): void;
+  restoreReport?: ReportReturn; onPreview?(target: ReportReturn): void;
 }) {
   const t = useText();
   // Keep native disclosure state and nested scroll positions only for this dialog.
@@ -29,6 +32,20 @@ export function ResearchDialog({ page, setPage, snapshot, evidenceTarget, views,
   const [feedback, setFeedback] = useState<{ error: boolean; text: string } | null>(null);
   const feedbackElement = useRef<HTMLParagraphElement>(null);
   const [saved, setSaved] = useState<SavedResearch | null>(null);
+  const [returnRow, setReturnRow] = useState(restoreReport);
+  const rowButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (page !== "report" || saved || !returnRow) return;
+    const button = rowButton.current;
+    const panel = button?.closest(".research-content");
+    if (button && panel) {
+      panel.scrollTop = returnRow.scrollTop;
+      button.focus({ preventScroll: true });
+      button.scrollIntoView({ block: "nearest" });
+    }
+    setReturnRow(undefined);
+  }, [page, saved, returnRow]);
+  const backToList = () => { setSaved(null); setFeedback(null); };
   const [review, setReview] = useState<ArtifactSummary | null>(null);
   const [question, setQuestion] = useState("");
   useEffect(() => { if (feedback?.error) feedbackElement.current?.scrollIntoView({ block: "nearest" }); }, [feedback]);
@@ -40,14 +57,25 @@ export function ResearchDialog({ page, setPage, snapshot, evidenceTarget, views,
     finally { setPending(false); }
   };
   const output = snapshot.output;
-  const artifacts = [...output.artifacts].sort((a, b) => b.version - a.version);
+  const mixed = output.artifacts.some(item => item.id !== output.artifacts[0]?.id);
+  const artifacts = mixed ? output.artifacts : [...output.artifacts].sort((a, b) => b.version - a.version);
+  const openRecord = (artifact: ArtifactSummary, button: HTMLButtonElement) => {
+    const scrollTop = button.closest(".research-content")?.scrollTop ?? 0;
+    void perform(async () => {
+      const record = await onOpen(artifact);
+      if (!matchesRecord(record, artifact, snapshot.identity)) throw new Error(t("记录与所选报告版本不符，请重新读取。"));
+      setReview(null);
+      setReturnRow({ artifact, scrollTop, preview: false });
+      setSaved(record);
+    }, t("已打开固定版本。"));
+  };
   const download = () => {
     const url = URL.createObjectURL(new Blob([researchSummary(title, snapshot, t)], { type: "text/markdown;charset=utf-8" }));
     const link = document.createElement("a"); link.href = url; link.download = "research-summary.md"; link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
-  return <Dialog title={t("研究成果")} onClose={onClose} className="research-dialog">
-    <div className="research-context"><strong>{title}</strong><span>{t("当前会话的成果摘要")}</span></div>
+  return <Dialog title={t("研究成果")} onClose={onClose} onCancel={page === "report" && saved ? backToList : onClose} className="research-dialog">
+    <div className="research-context"><strong>{title}</strong><span>{page === "report" ? t("查看历史版本不会启动新的研究。") : t("当前会话的成果摘要")}</span></div>
     <div className="research-tabs" role="tablist" aria-label={t("研究成果分区")} onKeyDown={event => {
       if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
       event.preventDefault();
@@ -64,20 +92,27 @@ export function ResearchDialog({ page, setPage, snapshot, evidenceTarget, views,
         <div className="research-facts"><span>{t("记录状态：")}{output.conclusion.settled ? t("结论已记录") : t("尚未完成")}</span><span>{t("模型置信度：")}{output.conclusion.confidence ? t(confidenceLabels[output.conclusion.confidence]) : t("未提供")}</span><EvidenceCounts snapshot={snapshot} /></div>
         <p className="notice">{t("记录状态和模型置信度不代表独立核验。请检查来源、日期和缺失证据后再作判断。")}</p>
       </>}
-      {page === "report" && <>
-        <div className="section-intro"><h3>{t("保留版本，方便以后再看")}</h3><p>{t("保存已完成研究的固定版本；查看历史版本不会启动新的研究。")}</p><button className="action" disabled={!canSave || pending || snapshot.state !== "settled" || !snapshot.identity.runId} onClick={() => void perform(onSave, t("报告版本已保存。"))}>{t("保存当前研究")}</button></div>
+      {page === "report" && saved && <FixedRecord saved={saved} views={views} onCopy={setCopied} onBack={backToList}
+        onPreview={onPreview && returnRow ? () => onPreview(returnRow) : undefined} />}
+      {page === "report" && !saved && <>
+        <div className="section-intro"><h3>{t("保留版本，方便以后再看")}</h3><p>{t("先查看这份记录。需要阅读原始页面时，打开交互报告。")}</p><button className="action" disabled={!canSave || pending || snapshot.state !== "settled" || !snapshot.identity.runId} onClick={() => void perform(onSave, t("报告版本已保存。"))}>{t("保存当前研究")}</button></div>
         {artifacts.map((artifact, index) => <article className="evidence-card" key={artifact.id + artifact.version + artifact.sha256}>
-          <div className="evidence-heading"><h3>{artifact.title}</h3><span className="badge">v{artifact.version}{index === 0 ? t(" · 最新记录") : ""}</span></div>
+          <div className="evidence-heading"><h3>{artifact.title}</h3><span className="badge">v{artifact.version} · {artifact.sha256.slice(0, 8)}{!mixed && index === 0 ? t(" · 最新记录") : ""}</span></div>
           <p className="supporting">{artifact.createdAt}</p><details><summary>{t("文件校验标识 SHA-256")}</summary><code>{artifact.sha256}</code><button className="text-action" onClick={() => void navigator.clipboard.writeText(artifact.sha256).then(() => setCopied(t("校验标识已复制。")), () => setCopied(t("复制未完成，请展开后手动选择标识。")))}>{t("复制校验标识")}</button></details>
-          <div className="report-actions">{onPreview && <button className="action" onClick={() => onPreview(artifact)}>{t("打开交互报告")}</button>}<button className="text-action" disabled={!canOpen || pending} onClick={() => void perform(async () => { setSaved(await onOpen(artifact)); setReview(null); }, t("已打开固定版本。"))}>{t("查看记录")}</button><button className="text-action" disabled={!canReview || pending} onClick={() => { setReview(artifact); setSaved(null); setFeedback(null); }}>{t("发起复核")}</button></div>
+          <div className="report-actions">
+            <button className="action" disabled={!canOpen || pending} ref={returnRow && !returnRow.preview && sameVersion(returnRow.artifact, artifact) ? rowButton : undefined}
+              onClick={event => openRecord(artifact, event.currentTarget)}>{t("查看记录")}</button>
+            {onPreview && <button className="text-action" ref={returnRow?.preview && sameVersion(returnRow.artifact, artifact) ? rowButton : undefined}
+              onClick={event => onPreview({ artifact, scrollTop: event.currentTarget.closest(".research-content")?.scrollTop ?? 0, preview: true })}>{t("打开交互报告")}</button>}
+            <button className="text-action" disabled={!canReview || pending} onClick={() => { setReview(artifact); setFeedback(null); }}>{t("发起复核")}</button>
+          </div>
         </article>)}
-        {saved && <section className="saved-report" aria-label={t("保存的研究记录")}><h3>{t("固定记录 · v")}{saved.artifact.version}</h3><p className="supporting">{t("只读记录，未恢复或启动运行。证据 ")}{saved.evidence.filter(item => item.available).length} / {saved.evidence.length}{t(" 可用，数据仍需核对。")}</p><TurnRows key={saved.artifact.sha256} snapshot={saved} views={views} onCopy={setCopied} /></section>}
-        {review && <section className="saved-report"><h3>{t("复核版本 v")}{review.version}</h3><p className="supporting">{t("将从固定版本创建独立会话，并按你的问题开始新的研究。")}</p><label className="field-row">{t("复核问题")}<textarea aria-label={t("复核问题")} value={question} onChange={event => setQuestion(event.target.value)} rows={3} /></label><button className="action primary-action" disabled={pending || !question.trim()} onClick={() => void perform(async () => { await onReview(review, question); setReview(null); setQuestion(""); }, t("复核已提交；新会话会出现在会话列表中。"))}>{t("开始复核")}</button></section>}
-        {artifacts.length > 1 && <><button className="text-action" aria-expanded={compare} onClick={() => setCompare(!compare)}>{t("对照最近两个版本的标识")}</button>{compare && <div className="version-comparison"><div className="table-scroll" role="region" aria-label={t("版本标识对照")} tabIndex={0}><table><thead><tr><th>{t("字段")}</th>{artifacts.slice(0, 2).map(a => <th key={a.id + a.version + a.sha256}>v{a.version}</th>)}</tr></thead><tbody><tr><th>{t("记录时间")}</th>{artifacts.slice(0, 2).map(a => <td key={a.id + a.version + a.sha256}>{a.createdAt}</td>)}</tr><tr><th>SHA-256</th>{artifacts.slice(0, 2).map(a => <td key={a.id + a.version + a.sha256}><code>{a.sha256}</code></td>)}</tr></tbody></table></div><p className="supporting">{t("这是版本元数据对照。哈希不同不说明市场或结论发生了什么变化；当前尚未提供报告正文对比。")}</p></div>}</>}
+        {review && <section className="saved-report"><h3>{t("复核版本 v")}{review.version} · {review.sha256.slice(0, 8)}</h3><p className="supporting">{t("将从固定版本创建独立会话，并按你的问题开始新的研究。")}</p><label className="field-row">{t("复核问题")}<textarea aria-label={t("复核问题")} value={question} onChange={event => setQuestion(event.target.value)} rows={3} /></label><button className="action primary-action" disabled={pending || !question.trim()} onClick={() => void perform(async () => { await onReview(review, question); setReview(null); setQuestion(""); }, t("复核已提交；新会话会出现在会话列表中。"))}>{t("开始复核")}</button></section>}
+        {artifacts.length > 1 && <><button className="text-action" aria-expanded={compare} onClick={() => setCompare(!compare)}>{mixed ? t("对照前两份报告的标识") : t("对照最近两个版本的标识")}</button>{compare && <div className="version-comparison"><div className="table-scroll" role="region" aria-label={t("版本标识对照")} tabIndex={0}><table><thead><tr><th>{t("字段")}</th>{artifacts.slice(0, 2).map(a => <th key={a.id + a.version + a.sha256}>v{a.version} · {a.sha256.slice(0, 8)}</th>)}</tr></thead><tbody><tr><th>{t("记录时间")}</th>{artifacts.slice(0, 2).map(a => <td key={a.id + a.version + a.sha256}>{a.createdAt}</td>)}</tr><tr><th>SHA-256</th>{artifacts.slice(0, 2).map(a => <td key={a.id + a.version + a.sha256}><code>{a.sha256}</code></td>)}</tr></tbody></table></div><p className="supporting">{t("这是版本元数据对照。哈希不同不说明市场或结论发生了什么变化；当前尚未提供报告正文对比。")}</p></div>}</>}
         {!artifacts.length && <div className="empty-state"><h3>{t("还没有保存的报告版本")}</h3><p>{t("结束一次对话不会自动生成不可变报告。")}</p></div>}
-        {feedback && <p ref={feedbackElement} className={feedback.error ? "operation-feedback error-feedback" : "operation-feedback"} role={feedback.error ? "alert" : "status"}>{t(feedback.text)}</p>}
       </>}
+      {page === "report" && feedback && <p ref={feedbackElement} className={feedback.error ? "operation-feedback error-feedback" : "operation-feedback"} role={feedback.error ? "alert" : "status"}>{t(feedback.text)}</p>}
     </section>}
-    <footer className="research-footer"><span role="status">{copied || t("保留来源与缺失信息")}</span><button className="action" onClick={download}>{t("下载当前摘要 Markdown")}</button></footer>
+    <footer className="research-footer"><span role="status">{copied || t("保留来源与缺失信息")}</span>{!(page === "report" && saved) && <button className="action" onClick={download}>{t("下载当前摘要 Markdown")}</button>}</footer>
   </Dialog>;
 }

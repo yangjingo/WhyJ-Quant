@@ -19,6 +19,8 @@ async (page) => {
   await open();
   await page.getByRole('alert').waitFor();
   if (await page.getByRole('button', { name: '下载原始 HTML', exact: true }).isEnabled()) throw new Error('Invalid report enabled download');
+  await page.getByText('版本与内容校验', { exact: true }).click();
+  if (await page.locator('.report-digests dd').filter({ hasText: '无法核验' }).count() !== 2) throw new Error('Read error left pending verification fields');
   await page.screenshot({ path: 'output/playwright/report-ui/09-read-error.png' });
   await page.unroute('**/api/workbench/report');
   await page.getByRole('button', { name: '重新读取', exact: true }).click();
