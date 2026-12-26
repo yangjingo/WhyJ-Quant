@@ -28,13 +28,13 @@ New-Item -ItemType Directory -Path $dataDir -Force | Out-Null
 $sentinel = Join-Path $dataDir 'installer-acceptance.txt'
 $marker = [Guid]::NewGuid().ToString()
 Set-Content -LiteralPath $sentinel -Value $marker -NoNewline
-function Assert-InstalledApp {
+function Assert-InstalledApp([string]$ExpectedVersion = $version) {
   if (-not (Test-Path -LiteralPath $exe)) {
     Get-InstalledApp | Select-Object DisplayName, DisplayVersion, InstallLocation | ConvertTo-Json | Write-Host
     throw "Installed executable missing: $exe"
   }
   if ((Get-InstalledApp).Count -ne 1) { throw 'Per-user uninstall registration missing or duplicated.' }
-  if ((Get-InstalledApp)[0].DisplayVersion -ne $version) { throw 'Registered version does not match the installer.' }
+  if ((Get-InstalledApp)[0].DisplayVersion -ne $ExpectedVersion) { throw 'Registered version does not match the installer.' }
   if ((Get-Content -LiteralPath $sentinel -Raw) -ne $marker) { throw 'Research data changed during installation.' }
   # WScript.Shell.TargetPath replaces non-ANSI characters with '?'. Use the
   # Unicode-aware Windows shell link object to inspect Chinese destinations.
@@ -46,10 +46,10 @@ function Assert-InstalledApp {
     Assert-ShortcutIcon $shortcut $exe
   }
 }
-function Install-App([string[]]$InstallerArguments) {
-  $process = Start-Process -FilePath $installer -ArgumentList $InstallerArguments -PassThru -Wait -WindowStyle Hidden
+function Install-App([string[]]$InstallerArguments, [string]$Setup = $installer, [string]$ExpectedVersion = $version) {
+  $process = Start-Process -FilePath $Setup -ArgumentList $InstallerArguments -PassThru -Wait -WindowStyle Hidden
   if ($process.ExitCode -ne 0) { throw "Installer failed: $($process.ExitCode)" }
-  Assert-InstalledApp
+  Assert-InstalledApp $ExpectedVersion
 }
 # NSIS requires /D last, with no quotes around its value, including spaces.
 Install-App @('/S', '/currentuser', "/D=$installDir")
@@ -95,11 +95,68 @@ foreach ($small in @($false, $true)) {
   } finally { $reference.Dispose() }
 }
 Write-Host 'PASS executable, installer and both shortcut icons match the shared brand resource at large and small Shell sizes; captures saved for review'
-Push-Location $repoRoot
-try {
+function Test-InstalledStartup {
   bun run --cwd apps/desktop test:smoke
   if ($LASTEXITCODE) { throw "Installed application smoke failed: $LASTEXITCODE" }
-  @{ version = $version; installDir = $installDir; dataDir = $dataDir;
-    checks = @('unicode-spaces-non-system-drive', 'per-user-shortcuts', 'reinstall-location', 'data-retention')
+}
+
+function Uninstall-TestApp {
+  $uninstaller = Join-Path $installDir 'Uninstall WhyJ Quant.exe'
+  $process = Start-Process -FilePath $uninstaller -ArgumentList '/currentuser', '/S' -PassThru -Wait -WindowStyle Hidden
+  if ($process.ExitCode -ne 0) { throw "Uninstall failed: $($process.ExitCode)" }
+  $removed = @($exe, $uninstaller, (Join-Path $installDir 'resources'),
+    (Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'WhyJ Quant.lnk'),
+    (Join-Path ([Environment]::GetFolderPath('Programs')) 'WhyJ Quant.lnk'))
+  # NSIS may finish cleanup in a temporary child process.
+  $deadline = [DateTime]::UtcNow.AddSeconds(30)
+  do {
+    $remaining = @($removed | Where-Object { Test-Path -LiteralPath $_ })
+    if (!$remaining.Count -and (Get-InstalledApp).Count -eq 0) { break }
+    if ([DateTime]::UtcNow -ge $deadline) { throw "Uninstall left registration or files: $remaining" }
+    Start-Sleep -Milliseconds 250
+  } while ($true)
+  if ((Get-Content -LiteralPath $sentinel -Raw) -ne $marker) { throw 'Research data changed during uninstall.' }
+  Write-Host 'PASS uninstall: app, shortcuts and registration removed, research marker retained'
+}
+
+Push-Location $repoRoot
+try {
+  Test-InstalledStartup
+  Uninstall-TestApp
+  $checks = @('unicode-spaces-non-system-drive', 'per-user-shortcuts', 'reinstall-location', 'data-retention', 'uninstall-retains-data')
+  $upgradeFrom = $null
+  # Only an explicitly dispatched, non-publishing build downloads a previous installer.
+  if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and
+      [string](Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw | ConvertFrom-Json).inputs.publish_release -eq 'false') {
+    Copy-Item -LiteralPath (Join-Path $evidence 'result.json') -Destination (Join-Path $evidence 'reinstall-result.json')
+    $upgradeFrom = '1.5.0'
+    if ([version]$version -le [version]$upgradeFrom) { throw 'Expected a newer candidate version.' }
+    $baselineName = "WhyJ-Quant-Setup-$upgradeFrom-win-x64.exe"
+    $baseline = Join-Path $env:RUNNER_TEMP $baselineName
+    Invoke-WebRequest -Uri "https://github.com/yangjingo/WhyJ-Quant/releases/download/v$upgradeFrom/$baselineName" `
+      -OutFile $baseline -MaximumRetryCount 2 -RetryIntervalSec 5
+    if ((Get-FileHash -LiteralPath $baseline -Algorithm SHA256).Hash -ne '579172347269fc6a385426f1231d01a6a17e5603cbb594dea02950003cc69d11') {
+      throw 'Previous Windows Setup digest mismatch.'
+    }
+    Install-App @('/S', '/currentuser', "/D=$installDir") $baseline $upgradeFrom
+    $previous = & (Join-Path $installDir 'resources\runtime\whyj.exe') --version
+    if ($LASTEXITCODE -ne 0 -or $previous -notmatch 'v1\.5\.0\b') { throw "Unexpected baseline CLI: $previous" }
+    Install-App @('/S', '/currentuser') $fullInstaller $version
+    foreach ($relative in @('WhyJ Quant.exe', 'resources\app.asar', 'resources\runtime\whyj-host.exe')) {
+      $expected = Get-FileHash -LiteralPath (Join-Path $repoRoot "release/win-unpacked/$relative") -Algorithm SHA256
+      if ((Get-FileHash -LiteralPath (Join-Path $installDir $relative) -Algorithm SHA256).Hash -ne $expected.Hash) {
+        throw "Upgraded file differs from candidate: $relative"
+      }
+    }
+    & node (Join-Path $desktopRoot 'scripts/check-package.mjs') $installDir
+    if ($LASTEXITCODE -ne 0) { throw 'Upgraded payload verification failed.' }
+    Test-InstalledStartup
+    Uninstall-TestApp
+    $checks += 'full-setup-upgrade'
+    Write-Host "PASS full Setup upgrade: $upgradeFrom to $version, startup, retention and uninstall"
+  }
+  @{ version = $version; installDir = $installDir; dataDir = $dataDir; upgradeFrom = $upgradeFrom
+    setupSha256 = (Get-FileHash -LiteralPath $fullInstaller -Algorithm SHA256).Hash.ToLowerInvariant()
+    checks = $checks
   } | ConvertTo-Json | Set-Content output/playwright/desktop/installer-result.json
 } finally { Pop-Location }
