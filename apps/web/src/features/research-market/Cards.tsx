@@ -6,14 +6,13 @@ import { Icon, IconButton } from "../../components/UI";
 import { useText } from "../../i18n";
 import { isResearchMarketCard, researchNewsUrl, type ResearchBar, type ResearchMarketCard } from "../../../../../src/types/research-market-card";
 import { DailyIndicators, type DailyIndicatorGroup } from "./DailyIndicators";
-import { displayNumber, PriceChart } from "./PriceChart";
+import { displayNumber, PriceChart, rowsInRange } from "./PriceChart";
 
 const plotModes = [["line", "折线"], ["candle", "K 线"]] as const;
 type PlotMode = typeof plotModes[number][0];
 type PriceDisplay = "table" | PlotMode;
 export interface ChartView { range: "20" | "60" | "all"; mode: PlotMode }
 const defaultChartView: ChartView = { range: "all", mode: "line" };
-const rowsInRange = (rows: ResearchBar[], range: ChartView["range"]) => range === "all" ? rows : rows.slice(-Number(range));
 
 const labels = { quote: "行情摘要", history: "历史行情", news: "标的新闻", unavailable: "行情资料", "tsp-daily": "TSP 日线指标" };
 const adjustments = new Map([["forward-adjusted", "前复权"], ["unadjusted", "未复权"], ["unit-nav", "单位净值"], ["index-level", "指数点位"]]);
@@ -24,6 +23,7 @@ type Observation = Pick<ResearchBar, "date" | "close" | "volume"> & {
   id: string; capturedAt: number; symbol: string; source: string; basis: string;
 };
 type CardContext = {
+  onCheck?(date: string): void;
   observations?: readonly Observation[];
   card?: ResearchMarketCard; chart: ChartView; changeChart(view: ChartView): void;
   groups?: Record<string, MarketQuote[]>;
@@ -62,19 +62,21 @@ const PriceTable = memo(function PriceTable({ rows }: { rows: readonly ResearchB
   </div>;
 });
 
-function PricePlots({ rows, mode }: { rows: ResearchBar[]; mode: PlotMode }) {
+function PricePlots({ rows, mode, onSelectDate }: { rows: ResearchBar[]; mode: PlotMode; onSelectDate?(date: string): void }) {
   const t = useText();
   return <>
-    <PriceChart rows={rows} candle={mode === "candle"} volume={false} />
-    {rows.some(row => row.volume !== null) && <><p className="research-market-source">{t("成交量 · 来源原始单位")}</p><PriceChart rows={rows} candle={false} volume /></>}
+    <PriceChart rows={rows} candle={mode === "candle"} volume={false} onSelectDate={onSelectDate} />
+    {rows.some(row => row.volume !== null) && <><p className="research-market-source">{t("成交量 · 来源原始单位")}</p><PriceChart rows={rows} candle={false} volume onSelectDate={onSelectDate} /></>}
   </>;
 }
 
 function PriceHistory() {
   const t = useText();
-  const { card, chart, changeChart } = useContext(Context);
+  const { card, chart, changeChart, onCheck } = useContext(Context);
+  const [day, setDay] = useState<string>();
   const rows = useMemo(() => card?.kind === "history" && rowsInRange(card.rows, chart.range), [card, chart.range]);
   if (card?.kind !== "history" || !rows) return null;
+  const point = onCheck && (rows.find(row => row.date === day) ?? rows.at(-1));
   return <><div className="research-market-controls">
     <div role="group" aria-label={t("行情区间")}>{([["20", "20 日"], ["60", "60 日"], ["all", "全部"]] as const)
       .filter(([value]) => value === "all" || Number(value) < card.rows.length)
@@ -83,7 +85,11 @@ function PriceHistory() {
       <button key={value} type="button" aria-pressed={chart.mode === value} onClick={() => changeChart({ ...chart, mode: value })}>{t(title)}</button>)}</div>
   </div>
     <p className="research-market-range">{rows[0]?.date} → {rows.at(-1)?.date} <span>{t("{0} 个交易日", [rows.length])}</span></p>
-    <PricePlots rows={rows} mode={chart.mode} />
+    <PricePlots rows={rows} mode={chart.mode} onSelectDate={onCheck ? setDay : undefined} />
+    {point && <div className="chart-check">
+      <span aria-live="polite">{point.date} · {t("收盘")} {displayNumber(point.close)} · {t("成交量")} {displayNumber(point.volume)}</span>
+      <button className="text-action" onClick={() => onCheck(point.date)}>{t("核对这张图")} ↗</button>
+    </div>}
     <SourceCaption card={card} />
     <details className="research-market-data"><summary>{t("查看逐日数据")}</summary><PriceTable rows={rows} /></details>
   </>;
@@ -194,13 +200,14 @@ export const ResearchObservations = memo(function ResearchObservations({ activit
   return rows.size ? <RenderSpec spec={observationSpec} observations={[...rows.values()]} /> : null;
 });
 
-export function ResearchCard({ card, view = defaultChartView, changeView, actions, pane = "session", dailyGroup, openDailyGroup }: {
+export function ResearchCard({ card, view = defaultChartView, changeView, actions, onCheck, pane = "session", dailyGroup, openDailyGroup }: {
+  onCheck?(date: string): void;
   card: ResearchMarketCard; view?: ChartView; changeView(view: ChartView): void; actions?: ReactNode; pane?: "session" | "canvas";
   dailyGroup?: DailyIndicatorGroup; openDailyGroup?(group: DailyIndicatorGroup): void;
 }) {
   const t = useText();
   const title = t(labels[card.kind === "unavailable" ? card.label : card.kind]);
-  const content = <RenderSpec spec={cardSpecs[card.kind]} card={card} chart={view} changeChart={changeView}
+  const content = <RenderSpec spec={cardSpecs[card.kind]} card={card} chart={view} changeChart={changeView} onCheck={onCheck}
     dailyGroup={dailyGroup} openDailyGroup={openDailyGroup} />;
   if (card.kind === "tsp-daily") return content;
   return <section className="research-market-card" data-pane={pane} aria-label={title} data-card={card.kind}>

@@ -52,7 +52,7 @@ async (page, output = 'output/playwright/report-ui') => {
   const download = await downloading;
   await download.saveAs('output/playwright/report-ui/original.html');
   await page.getByRole('button', { name: '返回研究工作区', exact: true }).click();
-  if (!await page.locator('#sessionTitle').evaluate(el => el === document.activeElement)) throw new Error('Return focus was lost');
+  await page.locator('#sessionTitle:focus').waitFor({ timeout: 2_000 });
   const draft = await page.getByRole('combobox', { name: '研究问题', exact: true }).inputValue();
   if (draft !== '保留这条未发送草稿') throw new Error('Draft changed on return: ' + draft);
   await page.getByRole('button', { name: '研究成果', exact: true }).click();
