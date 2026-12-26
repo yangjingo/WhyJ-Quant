@@ -2,7 +2,12 @@ import { browserViewStorage, draftKey, selectionKey, type ViewStorage } from "./
 import type { ArtifactSummary, MarketSnapshot, Preferences, RunState, SessionSnapshot, Turn, WorkbenchClient, WorkspaceSummary } from "../client/contract";
 import { isWorkspaceSummary } from "../client/contract";
 
+type RecoveryAction = "acknowledge" | "continue";
+const recoveryKey = ({ identity: { workspaceId, sessionId, runId } }: SessionSnapshot) => JSON.stringify([workspaceId, sessionId, runId]);
+
 export interface ViewState {
+  recoveryPending: RecoveryAction | null;
+  recoveryError: string | null;
   phase: "loading" | "ready" | "error";
   sessions: readonly WorkspaceSummary[];
   selected: string | null;
@@ -58,14 +63,14 @@ function reconcile(old: SessionSnapshot | null, next: SessionSnapshot): SessionS
 /** Projection owner only. Services/client own runs; views own drafts and selection. */
 export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStorage | undefined = client.mode === "host" ? browserViewStorage() : undefined) {
   let view: ViewState = {
-    phase: "loading", sessions: [], selected: null, snapshot: null, error: null, draft: "", storageWarning: null, market: null, marketError: null,
+    recoveryPending: null, recoveryError: null, phase: "loading", sessions: [], selected: null, snapshot: null, error: null, draft: "", storageWarning: null, market: null, marketError: null,
     preferences: { model: "", source: "none", portfolio: "" },
   };
   const listeners = new Set<() => void>();
   let generation = 0;
   let reading: { id: string; latest?: SessionSnapshot } | undefined;
   let release: (() => void) | undefined;
-  const runs = new Map<string, { id: string | null; state: RunState; revision: number; retired: Set<string> }>();
+  const runs = new Map<string, { id: string | null; state: RunState; revision: number; retired: Set<string>; recoveryError?: string }>();
   const acceptRun = ({ identity: { sessionId, runId }, state, revision }: SessionSnapshot) => {
     const prior = runs.get(sessionId);
     if (prior && revision < prior.revision) return false;
@@ -73,11 +78,18 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
       (prior.id === runId && prior.state !== "running" && prior.state !== "idle" && prior.state !== state))) return false;
     const retired = prior?.retired ?? new Set<string>();
     if (prior?.id && prior.id !== runId) retired.add(prior.id);
-    runs.set(sessionId, { id: runId, state, revision, retired });
+    // Returning to the same checkpoint must restore a late refusal, never another run's error.
+    const recoveryError = prior?.id === runId && prior.revision === revision ? prior.recoveryError : undefined;
+    runs.set(sessionId, { id: runId, state, revision, retired, recoveryError });
     return true;
   };
+  const recoveryRequests = new Map<string, { action: RecoveryAction }>();
   const publish = (patch: Partial<ViewState>) => {
     view = { ...view, ...patch };
+    const run = view.selected ? runs.get(view.selected) : undefined;
+    view.recoveryError = run && view.phase === "ready" && run.id === view.snapshot?.identity.runId &&
+      run.revision === view.snapshot.revision ? run.recoveryError ?? null : null;
+    view.recoveryPending = view.snapshot && recoveryRequests.size ? recoveryRequests.get(recoveryKey(view.snapshot))?.action ?? null : null;
     listeners.forEach(listener => listener());
   };
   const report = (error: unknown) => publish({ error: error instanceof Error ? error.message : String(error) });
@@ -106,10 +118,11 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
     return sessions;
   };
   const select = async (id: string) => {
+    const keepReady = !!view.snapshot && view.phase === "ready";
     const ticket = ++generation;
     const request: NonNullable<typeof reading> = { id };
     reading = request;
-    publish({ phase: view.snapshot ? "ready" : "loading", error: null });
+    publish({ phase: keepReady ? "ready" : "loading", error: null });
     try {
       const read = await client.session(id);
       if (ticket !== generation) return;
@@ -121,13 +134,15 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
     } catch (error) {
       if (ticket === generation) {
         const target = view.sessions.find(session => session.sessionId === id)?.name ?? id;
-        publish({ phase: view.snapshot ? "ready" : "error", error: {
+        publish({ phase: keepReady ? "ready" : "error", error: {
           message: "切换会话“{0}”失败：{1}", values: [target, error instanceof Error ? error.message : String(error)],
         } });
       }
     } finally { if (reading === request) reading = undefined; }
   };
   const load = async () => {
+    const selectedRun = view.selected ? runs.get(view.selected) : undefined;
+    if (selectedRun) delete selectedRun.recoveryError;
     const ticket = ++generation;
     publish({ phase: "loading", error: null });
     try {
@@ -135,7 +150,11 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
         client.workspaces(), client.preferences(), client.identity(),
       ]);
       if (ticket !== generation) return;
-      if (workspace !== identity.workspaceId) runs.clear();
+      if (workspace !== identity.workspaceId) {
+        recoveryRequests.clear();
+        runs.clear();
+        if (workspace) publish({ selected: null, snapshot: null, draft: "", market: null });
+      }
       workspace = identity.workspaceId;
       const saved = view.selected ?? persistence(() => storage?.getItem(selectionKey(workspace)));
       publish({ sessions, preferences });
@@ -147,6 +166,64 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
       if (workspace === identity.workspaceId) void refreshMarket(false);
     } catch (error) {
       if (ticket === generation) { report(error); publish({ phase: "error" }); }
+    }
+  };
+  const recover = async (action: RecoveryAction, snapshot: SessionSnapshot | null) => {
+    if (!snapshot?.identity.runId || snapshot !== view.snapshot || view.phase !== "ready" || view.recoveryPending || reading) return false;
+    const { workspaceId, sessionId, runId } = snapshot.identity;
+    const key = recoveryKey(snapshot);
+    const run = runs.get(sessionId);
+    if (!run || run.id !== runId || run.revision !== snapshot.revision) return false;
+    const current = () => view.snapshot && recoveryKey(view.snapshot) === key;
+    const request = { action };
+    const active = () => current() && recoveryRequests.get(key) === request && view.phase === "ready";
+    const confirmedReview = () => !!active() && !reading && !view.recoveryError &&
+      view.snapshot?.recovery?.runId === runId && view.snapshot.recovery.acknowledgementRequired === false;
+    recoveryRequests.set(key, request);
+    delete run.recoveryError;
+    publish({});
+    try {
+      const expectedRevision = snapshot.revision;
+      if (action === "continue") {
+        if (!client.continue || snapshot.recovery?.acknowledgementRequired || !["cancelled", "failed", "interrupted"].includes(snapshot.state)) return false;
+        const accepted = await client.continue({ workspaceId, sessionId, previousRunId: runId, expectedRevision, requestId: crypto.randomUUID() });
+        if (!active()) return true;
+        const next = await client.session(sessionId);
+        if (!active()) return true;
+        if (accepted.sessionId !== sessionId || next.identity.workspaceId !== workspaceId || next.identity.sessionId !== sessionId ||
+          !accepted.runId || accepted.runId === runId || next.identity.runId !== accepted.runId || next.revision <= expectedRevision || !acceptRun(next))
+          throw new Error("会话已变化，请重新读取后再操作。");
+        publish({ snapshot: reconcile(view.snapshot, next), sessions: sessionsWithSnapshot(next) });
+        return true;
+      }
+      if (!snapshot.recovery?.acknowledgementRequired || snapshot.recovery.runId !== runId || !client.acknowledgeInterruption) return false;
+      await client.acknowledgeInterruption({ workspaceId, sessionId, runId, expectedRevision });
+      // A failed switch leaves the same run selected. Refresh only its projection
+      // without taking the selection ticket, changing drafts or clearing switch errors.
+      if (!active()) return false;
+      if (view.snapshot?.recovery?.acknowledgementRequired) {
+        const confirmed = await client.session(sessionId);
+        if (!active()) return false;
+        // A newer Host event can confirm the review while this read is in flight.
+        if (view.snapshot?.recovery?.acknowledgementRequired) {
+          if (recoveryKey(confirmed) !== key || confirmed.recovery?.runId !== runId ||
+            confirmed.revision <= expectedRevision || confirmed.recovery.acknowledgementRequired !== false || !acceptRun(confirmed))
+            throw new Error("尚未收到核对结果，请重新读取会话。草稿已保留。");
+          publish({ snapshot: reconcile(view.snapshot, confirmed), sessions: sessionsWithSnapshot(confirmed) });
+        }
+      }
+      return confirmedReview();
+    } catch (error) {
+      if (action === "acknowledge" && confirmedReview()) return true;
+      const owner = runs.get(sessionId);
+      if (recoveryRequests.get(key) === request && workspace === workspaceId && owner?.id === runId && owner.revision === snapshot.revision)
+        owner.recoveryError = error instanceof Error ? error.message : String(error);
+      return false;
+    } finally {
+      if (recoveryRequests.get(key) === request) {
+        recoveryRequests.delete(key);
+        if (current()) publish({});
+      }
     }
   };
   let marketRequest = 0;
@@ -167,10 +244,17 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
         if (event.type === "connection") {
           if (event.connected) {
             // A restarted Host may resume from an earlier durable checkpoint.
+            recoveryRequests.clear();
             runs.clear();
             void load();
           }
-          else publish({ phase: "error", error: event.error ?? "研究服务连接已中断，请重新连接。" });
+          else {
+            // A pre-disconnect read must never re-enable actions against a stale run.
+            generation++;
+            recoveryRequests.clear();
+            reading = undefined;
+            publish({ phase: "error", error: event.error ?? "研究服务连接已中断，请重新连接。" });
+          }
           return;
         }
         if (event.type === "market") {
@@ -240,13 +324,8 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
       if (workspace === scope && generation === ticket && view.selected === selected) { await select(result.sessionId); return view.selected === result.sessionId; }
       return false;
     },
-    async continueRun() {
-      const snapshot = view.snapshot, id = view.selected, ticket = generation;
-      if (!snapshot?.identity.runId || !client.continue || snapshot.recovery?.acknowledgementRequired) throw new Error("请先核对中断的研究并检查服务连接。");
-      await client.continue({ workspaceId: snapshot.identity.workspaceId, sessionId: snapshot.identity.sessionId, previousRunId: snapshot.identity.runId,
-        expectedRevision: snapshot.revision, requestId: crypto.randomUUID() });
-      if (view.selected === id && generation === ticket) await select(id!);
-    },
+    continueRun: (snapshot = view.snapshot) => recover("continue", snapshot),
+    acknowledgeInterruption: (snapshot = view.snapshot) => recover("acknowledge", snapshot),
     async archiveSession(target: WorkspaceSummary, archived: boolean) {
       if (!client.archiveSession || target.workspaceId !== workspace || target.revision === undefined) throw new Error("当前服务不支持会话归档。");
       const result = await client.archiveSession({ workspaceId: target.workspaceId, sessionId: target.sessionId, expectedRevision: target.revision, archived });
@@ -274,8 +353,8 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
     },
     async submit(text: string): Promise<boolean> {
       const snapshot = view.snapshot;
-      if (!snapshot || snapshot.state === "running" || snapshot.recovery?.acknowledgementRequired) return false;
-      const id = view.selected, scope = workspace;
+      if (!snapshot || view.phase !== "ready" || view.recoveryPending || snapshot.state === "running" || snapshot.recovery?.acknowledgementRequired) return false;
+      const id = view.selected, scope = workspace, ticket = generation;
       try {
         const request = { workspaceId: snapshot.identity.workspaceId, sessionId: snapshot.identity.sessionId,
           requestId: crypto.randomUUID(), expectedRevision: snapshot.revision, text };
@@ -288,18 +367,12 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
           persistence(() => { if (storage?.getItem(key) === text) storage.removeItem(key); });
           if (scope === workspace && view.selected === id) publish({ draft: "" });
         }
-        if (view.selected === id) await select(snapshot.identity.sessionId);
+        if (view.selected === id && generation === ticket) await select(snapshot.identity.sessionId);
         // Submission is already accepted: a metadata refresh failure cannot turn it into a retry.
         const summaryTicket = generation;
         try { const sessions = await client.workspaces(); if (workspace === scope && generation === summaryTicket) publish({ sessions }); } catch { /* Reconnect refreshes metadata. */ }
         return true;
-      } catch (error) { if (view.selected === id) report(error); return false; }
-    },
-    async acknowledgeInterruption() {
-      const id = view.selected, snapshot = view.snapshot, run = snapshot?.recovery?.runId;
-      if (!run || !snapshot || !client.acknowledgeInterruption) return;
-      try { await client.acknowledgeInterruption({ ...snapshot.identity, runId: run, expectedRevision: snapshot.revision }); if (view.selected === id) await select(id!); }
-      catch (error) { if (view.selected === id) report(error); }
+      } catch (error) { if (view.selected === id && generation === ticket) report(error); return false; }
     },
     async cancel() {
       const id = view.selected;
