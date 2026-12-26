@@ -1365,5 +1365,15 @@
   "当前成交量 ÷ 此前 5 条日线的平均成交量。1 倍表示持平。历史不足或均量为 0 时无值。": "Current volume ÷ average volume of the five preceding bars. 1× means equal volume. Unavailable if history is short or the prior mean is zero.",
   "最近 60 条收盘价中的最大值，含当前收盘。需要 60 条日线。": "Highest closing price among the last 60 bars, including this close. Requires 60 daily bars.",
   "最近 60 条收盘价中的最小值，含当前收盘。需要 60 条日线。": "Lowest closing price among the last 60 bars, including this close. Requires 60 daily bars.",
-  "最近 20 个相邻收盘收益率的样本标准差乘 √252。需要 21 条日线。": "Sample standard deviation of the last 20 close-to-close returns × √252. Requires 21 daily bars."
+  "最近 20 个相邻收盘收益率的样本标准差乘 √252。需要 21 条日线。": "Sample standard deviation of the last 20 close-to-close returns × √252. Requires 21 daily bars.",
+  "筛选日线指标": "Filter daily indicators",
+  "搜索指标": "Search indicators",
+  "搜索指标，如 RSI 或均量": "Search indicators, e.g. RSI or volume",
+  "指标分组": "Indicator group",
+  "全部分组": "All groups",
+  "{0} / {1} 项": "{0} / {1} indicators",
+  "没有匹配的指标": "No matching indicators",
+  "清除筛选": "Clear filters",
+  "在画布查看{0}的口径": "Inspect {0} in Canvas",
+  "仅预览本次归档，不重新采集。": "Read this archive without collecting data again."
 }

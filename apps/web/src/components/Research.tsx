@@ -2,7 +2,7 @@ import { lazy, memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useS
 import { turnText, type ContentBlock, type MarketSnapshot, type SessionSnapshot, type ToolActivity, type Turn } from "../client/contract";
 import { isResearchMarketCard } from "../../../../src/types/research-market-card";
 import type { ChartView } from "../features/research-market/Cards";
-import type { DailyIndicatorGroup } from "../features/research-market/DailyIndicators";
+import type { DailyIndicatorTarget } from "../features/research-market/DailyIndicators";
 import { useText } from "../i18n";
 import { Icon, IconButton } from "./UI";
 import { confidenceLabels } from "../presentation";
@@ -31,13 +31,13 @@ export type ChartViews = Record<string, Record<string, ChartView>>;
 export interface TurnActions {
   evidence(): void;
   inspect?(turnId: string, activityId: string, date: string): void;
-  open(turnId: string, activityId: string, group?: DailyIndicatorGroup): void;
+  open(turnId: string, activityId: string, group?: DailyIndicatorTarget): void;
   expand(turnId: string, activityId: string, trigger: HTMLButtonElement): void;
   changeView(turnId: string, activityId: string, chart: ChartView): void;
 }
 
 export const MessageBody = memo(function MessageBody({ block, streaming, turnId, card, view, actions, canvas, dailyGroup }: {
-  block: ContentBlock; streaming?: boolean; turnId: string; card?: ToolActivity["marketCard"]; view?: ChartView; actions?: TurnActions; canvas?: boolean; dailyGroup?: DailyIndicatorGroup;
+  block: ContentBlock; streaming?: boolean; turnId: string; card?: ToolActivity["marketCard"]; view?: ChartView; actions?: TurnActions; canvas?: boolean; dailyGroup?: DailyIndicatorTarget;
 }) {
   const t = useText();
   const [localView, setLocalView] = useState<ChartView>();
@@ -181,10 +181,10 @@ export function Transcript({ snapshot, positions, actions, views, onReport, chil
   </div>{copyStatus && <span className="copy-feedback" role="status">{copyStatus}</span>}{away && <IconButton className="jump-latest" name="arrow-down" label={t("回到底部")} onClick={jumpToLatest} />}</>;
 }
 
-export function Overview({ snapshot, portfolio, error, onRefresh, onClose, expanded, onExpand, hidden, elementRef, children, research, onBackToMarket }: {
+export function Overview({ snapshot, portfolio, error, onRefresh, onClose, expanded, onExpand, hidden, elementRef, children, research, onBackToMarket, onDismissIndicator }: {
   snapshot: MarketSnapshot | null; portfolio: string; error?: string | null; onRefresh?(failedOnly: boolean): void; onClose(): void;
   expanded: boolean; onExpand(): void; hidden?: boolean; elementRef?: React.Ref<HTMLElement>; children?: React.ReactNode; research?: React.ReactNode;
-  onBackToMarket?(): void;
+  onBackToMarket?(): void; onDismissIndicator?(): void;
 }) {
   const t = useText();
   const rows = snapshot?.quotes ?? [];
@@ -199,7 +199,10 @@ export function Overview({ snapshot, portfolio, error, onRefresh, onClose, expan
   const cadenceLabel = interval === undefined ? undefined : interval > 0 ? t("自动刷新 · 约 {0} 秒", [interval / 1000]) : t("自动刷新已暂停");
   const count = snapshot ? t("{0}/{1} 可用", [snapshot.source.available, snapshot.source.total]) : "";
   const stateLabel = error ? t(error) : t(states[status]);
-  return <aside id="overview" ref={elementRef} hidden={hidden} className="overview" data-market-colors={snapshot?.colorScheme ?? "red-up"} aria-label={title}>
+  return <aside id="overview" ref={elementRef} hidden={hidden} onKeyDown={event => {
+    if (!onDismissIndicator || event.key !== "Escape" || event.nativeEvent.isComposing || event.defaultPrevented) return;
+    event.preventDefault(); onDismissIndicator();
+  }} className="overview" data-market-colors={snapshot?.colorScheme ?? "red-up"} aria-label={title}>
     <div className="section-label overview-heading">
       <div className="overview-heading-title">
         {research && onBackToMarket && <IconButton name="arrow-left" className="overview-back-action" label={t("返回行情概览")} onClick={onBackToMarket} />}

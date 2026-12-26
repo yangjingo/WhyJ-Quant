@@ -2,6 +2,7 @@ import { useText } from "../i18n";
 import { useEffect, useId, useRef, useState } from "react";
 import type { ObservationIndicatorPreview, ObservationJobRequest, ObservationJobView, WorkbenchClient } from "../client/contract";
 import { fmt, groups, indicators, isDailyField, isInitialRsi, unitFor } from "../features/research-market/daily-indicators";
+import { useIndicatorFilter } from "../features/research-market/IndicatorFilter";
 import { IndicatorNote } from "../features/research-market/IndicatorNote";
 import { ObservationIntraday } from "./ObservationIntraday";
 
@@ -69,13 +70,15 @@ export function ObservationDailyValues({ values, fields, barCount, input, volume
   const t = useText();
   const id = useId();
   const [expanded, setExpanded] = useState<string | null>(null);
+  const { controls, active, visible } = useIndicatorFilter(fields);
   const sections: { label: string; fields: string[] }[] = groups.map(group => ({
-    label: group.label, fields: group.fields.filter(field => fields.includes(field)),
+    label: group.label, fields: group.fields.filter(field => visible.has(field)),
   }));
-  const other = fields.filter(field => !isDailyField(field));
+  const other = fields.filter(field => visible.has(field) && !isDailyField(field));
   if (other.length) sections.push({ label: "其他指标", fields: other });
   return <div className="observation-indicator-groups">
-    {sections.filter(group => group.fields.length).map((group, i) => <details key={group.label} open={i === 0}>
+    {controls}
+    {sections.filter(group => group.fields.length).map((group, i) => <details key={group.label} open={active || i === 0}>
       <summary>{t(group.label)}</summary>
       <dl className="observation-daily-rows">
         {group.fields.map(field => {
@@ -140,6 +143,10 @@ function ObservationIndicators({ read, archiveRef, request }: {
   const t = useText();
   const [preview, setPreview] = useState<PreviewState>({ status: read ? "idle" : "unsupported" });
   const resultRegion = useRef<HTMLElement>(null);
+  const entry = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    entry.current?.scrollIntoView?.({ block: "nearest" });
+  }, []);
   useEffect(() => {
     if (preview.status === "ready") resultRegion.current?.focus();
   }, [preview.status]);
@@ -177,11 +184,12 @@ function ObservationIndicators({ read, archiveRef, request }: {
     </section>;
   }
   if (preview.status === "unsupported") return <p role="status" className="supporting">{t("当前服务版本不支持日线指标预览。")}</p>;
-  return <div className="observation-indicators">
+  return <div className="observation-indicators" ref={entry}>
     {preview.status === "failed" && <p role="alert" className="operation-feedback error-feedback">{t("无法读取指标预览，请核对日线归档后重试。")}</p>}
     <button type="button" className="action" disabled={preview.status === "loading"} onClick={() => void load()}>
       {preview.status === "loading" ? t("正在读取指标…") : preview.status === "failed" ? t("重试指标预览") : t("预览日线指标")}
     </button>
+    {preview.status === "idle" && <span className="supporting">{t("仅预览本次归档，不重新采集。")}</span>}
     {preview.status === "loading" && <p role="status" className="supporting">{t("正在计算已归档日线。")}</p>}
   </div>;
 }
