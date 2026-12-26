@@ -2,8 +2,8 @@ async (page, control, output='output/playwright/thesis-sources') => {
   const state=async()=>await(await page.request.get(control+'/state')).json();
   const mode=async value=>{if(!(await page.request.get(control+'/source-mode?value='+value)).ok())throw new Error('Mode failed');};
   await page.reload();await page.getByRole('button',{name:'研究成果',exact:true}).waitFor();
-  if(!await page.getByRole('button',{name:'查看复核记录 ↗',exact:true}).isVisible())await page.getByRole('button',{name:'行情概览',exact:true}).click();
-  await page.getByRole('button',{name:'查看复核记录 ↗',exact:true}).click();await page.getByRole('button',{name:'登记事件复核',exact:true}).click();
+  await page.getByRole('button',{name:'研究成果',exact:true}).click();
+  await page.getByRole('tab',{name:'复核记录',exact:true}).click();await page.getByRole('button',{name:'登记事件复核',exact:true}).click();
   const field=name=>page.locator('.thesis-form [name="'+name+'"]');
   await field('summary').fill('合成来源失败后保留的事件');await field('eventUrl').fill('https://example.com/disclosure-needed');
   await page.getByLabel('核对开始日期',{exact:true}).fill('2020-01-02');await page.getByLabel('核对结束日期',{exact:true}).fill('2020-01-03');

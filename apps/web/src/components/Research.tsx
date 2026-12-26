@@ -181,9 +181,9 @@ export function Transcript({ snapshot, positions, actions, views, onReport, chil
   </div>{copyStatus && <span className="copy-feedback" role="status">{copyStatus}</span>}{away && <IconButton className="jump-latest" name="arrow-down" label={t("回到底部")} onClick={jumpToLatest} />}</>;
 }
 
-export function Overview({ snapshot, portfolio, error, onRefresh, onClose, expanded, onExpand, hidden, elementRef, children, research, onBackToMarket, onDismissIndicator }: {
+export function Overview({ snapshot, portfolio, error, onRefresh, onClose, expanded, onExpand, hidden, elementRef, research, onBackToMarket, onDismissIndicator }: {
   snapshot: MarketSnapshot | null; portfolio: string; error?: string | null; onRefresh?(failedOnly: boolean): void; onClose(): void;
-  expanded: boolean; onExpand(): void; hidden?: boolean; elementRef?: React.Ref<HTMLElement>; children?: React.ReactNode; research?: React.ReactNode;
+  expanded: boolean; onExpand(): void; hidden?: boolean; elementRef?: React.Ref<HTMLElement>; research?: React.ReactNode;
   onBackToMarket?(): void; onDismissIndicator?(): void;
 }) {
   const t = useText();
@@ -216,8 +216,7 @@ export function Overview({ snapshot, portfolio, error, onRefresh, onClose, expan
       </div>
     </div>
     <div className="overview-content">
-      {research ?? <div className="overview-grid">
-        <div className="overview-market">
+      {research ?? <div className="overview-market">
           <div className="refresh" data-state={status}>
             <div className="market-facts">
               <span className="market-fact" title={t("行情来源：{0}", [provider])}>
@@ -244,8 +243,6 @@ export function Overview({ snapshot, portfolio, error, onRefresh, onClose, expan
             <summary><Icon name="chevron-down" />{t("行情时间说明")}</summary>
             <p>{t("报价按源时间展示，可能延迟；历史日线回退单独标记。拉取时间不等于行情时间。")}</p>
           </details>
-        </div>
-        {children && <div className="overview-evidence">{children}</div>}
       </div>}
     </div>
   </aside>;

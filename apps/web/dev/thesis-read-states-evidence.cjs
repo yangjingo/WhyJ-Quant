@@ -10,7 +10,8 @@ async (page) => {
     await route.continue();
   };
   await page.route('**/api/workbench/rpc',route); await page.reload();
-  await page.getByRole('button',{name:'查看复核记录 ↗',exact:true}).click();
+  await page.getByRole('button',{name:'研究成果',exact:true}).click();
+  await page.getByRole('tab',{name:'复核记录',exact:true}).click();
   await page.locator('.thesis-content [role="alert"]').waitFor();
   await page.screenshot({path:'output/playwright/thesis-dashboard/11-unavailable.png'});
   fail = false;

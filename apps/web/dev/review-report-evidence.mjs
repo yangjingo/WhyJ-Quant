@@ -1,3 +1,4 @@
+import { capturePinnedReport } from "./review-pinned-evidence.mjs";
 import { newChineseContext } from "./review-language-evidence.mjs";
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -8,7 +9,7 @@ import { join } from 'node:path';
 export async function captureReport({ browser, output, root }) {
   const local = join(root, 'output/playwright/report-ui'), directory = join(output, 'report');
   await Promise.all([mkdir(local, { recursive: true }), mkdir(directory, { recursive: true })]);
-  const child = spawn('bun', ['run', 'tests/app/dev/report-preview-fixture.ts'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn('bun', ['run', 'tests/app/dev/report-preview-fixture.ts', '--daily'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
   let logs = '', exited = false;
   child.stdout.on('data', chunk => { logs += chunk; });
   child.stderr.on('data', chunk => { logs += chunk; });
@@ -78,7 +79,8 @@ export async function captureReport({ browser, output, root }) {
     page.off('request', trackPreview);
     if (previewRequests.length) throw new Error('Unexpected report requests: ' + JSON.stringify(previewRequests));
     const security = await (await run('report-security-evidence.cjs'))(page, directory);
-    return { synthetic: true, interaction, security, languageSwitchPreservesReport: true, archivedDownloadVerified: true, previewRequests };
+    const pinned = await capturePinnedReport(browser, fixture, directory);
+    return { synthetic: true, pinned, interaction, security, languageSwitchPreservesReport: true, archivedDownloadVerified: true, previewRequests };
   } finally {
     await context?.close();
     if (!exited) child.kill('SIGTERM');

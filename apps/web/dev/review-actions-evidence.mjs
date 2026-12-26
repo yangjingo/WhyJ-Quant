@@ -87,7 +87,7 @@ export async function captureActions({ browser, output, root }) {
     await page.locator('dialog[open]').waitFor({ state: 'hidden' });
     await page.getByRole('button', { name: '研究成果', exact: true }).click();
     await page.getByRole('tab', { name: '报告版本' }).click();
-    await page.getByRole('button', { name: '发起复核' }).first().click();
+    await page.getByRole('button', { name: '新建独立研究' }).first().click();
     const question = page.getByRole('textbox', { name: '复核问题' });
     await question.fill('Review @file:unavailable.md'); await page.getByRole('button', { name: '开始复核' }).click();
     const error = page.getByRole('alert').filter({ hasText: '引用' }); await error.waitFor();

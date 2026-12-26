@@ -2,13 +2,12 @@ async (page, output = 'output/playwright/thesis-tsp') => {
   const errors=[]; page.on('pageerror', error => errors.push(error.message));
   await page.setViewportSize({width:1440,height:900}); await page.reload();
   await page.getByRole('button',{name:'研究成果',exact:true}).waitFor();
-  if (!await page.getByRole('button',{name:'查看复核记录 ↗',exact:true}).isVisible()) await page.getByRole('button',{name:'行情概览',exact:true}).click();
   if (await page.getByTitle('展开会话侧栏',{exact:true}).isVisible()) await page.getByTitle('展开会话侧栏',{exact:true}).click();
   if (await page.locator('.session-select').filter({hasText:'报告体验 · 合成研究'}).isVisible()) await page.locator('.session-select').filter({hasText:'报告体验 · 合成研究'}).click();
   if (await page.getByRole('button',{name:'收起会话',exact:true}).count()) await page.getByRole('button',{name:'收起会话',exact:true}).click();
   await page.getByRole('combobox',{name:'研究问题',exact:true}).fill('TSP 查看后仍应保留的未发送草稿');
-  if (!await page.getByRole('button',{name:'查看复核记录 ↗',exact:true}).isVisible()) await page.getByRole('button',{name:'行情概览',exact:true}).click();
-  await page.getByRole('button',{name:'查看复核记录 ↗',exact:true}).click();
+  await page.getByRole('button',{name:'研究成果',exact:true}).click();
+  await page.getByRole('tab',{name:'复核记录',exact:true}).click();
   await page.getByRole('button',{name:'设立假设基线',exact:true}).click();
   const field=name=>page.locator('.thesis-form [name="'+name+'"]');
   for (const [name,value] of Object.entries({group:'合成 TSP 观察组',symbol:'600000.SH',statement:'合成毛利率基线不因价格提醒自动失效',metric:'margin',period:'2026-Q3',unit:'percent',definition:'consolidated gross margin',before:'22',threshold:'20'})) await field(name).fill(value);
@@ -28,7 +27,7 @@ async (page, output = 'output/playwright/thesis-tsp') => {
   for (const [width,height,name] of [[1440,900,'01-wide-source'],[1024,768,'02-medium-source'],[390,844,'03-narrow-source']]) {
     await page.setViewportSize({width,height}); await page.locator('.thesis-tsp h3').scrollIntoViewIfNeeded();
     if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth)) throw new Error('Page overflow '+name);
-    if(await page.locator('.thesis-dialog').evaluate(el=>el.scrollWidth>el.clientWidth)) throw new Error('Dialog overflow '+name);
+    if(await page.locator('.research-dialog').evaluate(el=>el.scrollWidth>el.clientWidth)) throw new Error('Dialog overflow '+name);
     await page.screenshot({path:output+'/'+name+'.png'});
     if(width===390){ await page.getByRole('combobox',{name:'确认 TSP 成交量单位',exact:true}).scrollIntoViewIfNeeded(); await page.screenshot({path:output+'/03b-narrow-window.png'}); }
   }
@@ -53,8 +52,8 @@ async (page, output = 'output/playwright/thesis-tsp') => {
   await page.screenshot({path:output+'/04-price-review.png'});
   await page.getByRole('button',{name:'返回研究工作区',exact:true}).click();
   if(await page.getByRole('combobox',{name:'研究问题',exact:true}).inputValue()!=='TSP 查看后仍应保留的未发送草稿') throw new Error('Draft lost');
-  if (!await page.getByRole('button',{name:'查看复核记录 ↗',exact:true}).isVisible()) await page.getByRole('button',{name:'行情概览',exact:true}).click();
-  await page.getByRole('button',{name:'查看复核记录 ↗',exact:true}).click();
+  await page.getByRole('button',{name:'研究成果',exact:true}).click();
+  await page.getByRole('tab',{name:'复核记录',exact:true}).click();
   await page.locator('.thesis-record').filter({hasText:'Synthetic source price move <safe>'}).first().getByRole('button',{name:'查看固定 TSP 来源',exact:true}).click();
   await page.getByRole('status').filter({hasText:'隔离交互预览'}).waitFor();
   await report.filter({hasText:'原始 JSON'}).waitFor();

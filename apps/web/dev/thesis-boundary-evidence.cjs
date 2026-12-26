@@ -1,6 +1,7 @@
 async (page) => {
   await page.setViewportSize({width:1440,height:900}); await page.reload();
-  await page.getByRole('button',{name:'查看复核记录 ↗',exact:true}).click();
+  await page.getByRole('button',{name:'研究成果',exact:true}).click();
+  await page.getByRole('tab',{name:'复核记录',exact:true}).click();
   const field = name => page.locator('.thesis-form [name="'+name+'"]');
   const inner = page.frameLocator('iframe[title="隔离交互报告"]').frameLocator('iframe[title="报告正文"]');
   const seen = [];
@@ -38,8 +39,8 @@ async (page) => {
     seen.push(expected);
     await page.getByRole('button',{name:'返回研究工作区',exact:true}).click();
     await page.setViewportSize({width:1440,height:900});
-    if (!await page.getByRole('button',{name:'查看复核记录 ↗',exact:true}).isVisible()) await page.getByRole('button',{name:'行情概览',exact:true}).click();
-    await page.getByRole('button',{name:'查看复核记录 ↗',exact:true}).click();
+    await page.getByRole('button',{name:'研究成果',exact:true}).click();
+    await page.getByRole('tab',{name:'复核记录',exact:true}).click();
   }
   // A lost response after the real service persisted the result must not duplicate it on retry.
   await page.getByRole('button',{name:'登记事件复核',exact:true}).click();
