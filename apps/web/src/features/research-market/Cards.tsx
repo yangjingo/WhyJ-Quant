@@ -129,7 +129,7 @@ function QuoteGroup({ element }: ComponentRenderProps<{ title: string; dataRef: 
   </section>;
   return group === "watchlist" ? <details open><summary className="watch-heading">
     <span className="quote-group-title"><Icon name="bookmark" />{title}</span><small>{rows.length}</small><Icon name="chevron-down" />
-  </summary>{body}</details> : body;
+  </summary>{rows.length ? body : <p className="overview-empty">{t("从会话菜单加入自选后，标的将在这里显示。")}</p>}</details> : body;
 }
 
 // Only local specs choose a registered component. Validated Host data stays in context.
@@ -255,7 +255,7 @@ export function MarketOverviewCards({ rows, portfolio }: { rows: readonly Market
   const t = useText();
   const watchlist = rows.filter(row => row.group === "watchlist"), market = rows.filter(row => row.group !== "watchlist");
   const spec: Spec = { root: "groups", elements: {
-    groups: { type: "Stack", props: {}, children: watchlist.length ? ["watchlist", "market"] : ["market"] },
+    groups: { type: "Stack", props: {}, children: watchlist.length || portfolio ? ["watchlist", "market"] : ["market"] },
     watchlist: { type: "QuoteGroup", props: { dataRef: "watchlist", title: portfolio || t("观察组") }, children: [] },
     market: { type: "QuoteGroup", props: { dataRef: "market", title: t("指数") }, children: [] },
   } };

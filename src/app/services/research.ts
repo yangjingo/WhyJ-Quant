@@ -11,12 +11,13 @@ import { completeRunActivity, recoverSnapshot } from "../workbench/session-recov
 import { thinkingText } from "../workbench/thinking.ts";
 import { reportPathSecrets, toolResult } from "../workbench/tool-result.ts";
 import { projectResearchMarketCard, redactResearchMarketCard } from "../workbench/research-market-card.ts";
+import { editWatchlist } from "../workbench/watchlist.ts";
 import { createMarketOverview } from "../workbench/market.ts";
 import type { OverviewRefreshOptions } from "../../runtime/workspace/overview-refresh.ts";
 import { toolPresentation } from "../workbench/tool-presentation.ts";
 import { redactModelText } from "../workbench/redaction.ts";
 import { hasExplicitReference } from "../workbench/references.ts";
-import { archiveSessionRequest, artifactRequest, deleteSessionRequest, nextRunRequest, preferencesRequest, renameSessionRequest, requestString, reviewRequest, runIdentity, runRevisionRequest, saveRequest, submitRequest } from "./requests.ts";
+import { watchlistRequest, archiveSessionRequest, artifactRequest, deleteSessionRequest, nextRunRequest, preferencesRequest, renameSessionRequest, requestString, reviewRequest, runIdentity, runRevisionRequest, saveRequest, submitRequest } from "./requests.ts";
 import { researchWorkspaceId } from "./workspace.ts";
 import { forkResearchReport, readOriginalReport, reloadResearchReport, saveResearchReport } from "./artifacts.ts";
 import { prepareThesisRecord, readThesisRecord, thesisRequest } from "./thesis-review.ts";
@@ -1079,6 +1080,27 @@ export function createResearchService(options: { cwd?: string; workspaceId?: str
     async session(id) { return read(id); },
     async transcript(id) { return (await read(id)).turns; },
     async market() { assertOpen(); return market.read(); },
+    async editWatchlist(value) {
+      assertOpen();
+      const input = watchlistRequest(value);
+      if (input.workspaceId !== workspaceId) throw new WorkbenchError("WORKSPACE_MISMATCH", "工作区不匹配。", 409);
+      if (options.overview?.loadPortfolio) throw new WorkbenchError("UNAVAILABLE", "当前服务不支持修改观察组。");
+      await ready; assertOpen();
+      const owner = input.action === "add" ? get(input.sessionId) : undefined;
+      try {
+        if (owner && input.action === "add") {
+          if (owner.active || owner.pending || operations.has(owner.id) || owner.revision !== input.expectedRevision)
+            throw new WorkbenchError("REVISION_CONFLICT", "会话已变化，请重新读取后再加入自选。", 409);
+          assertCurrentCheckpoint(owner);
+        }
+        const receipt = editWatchlist(input, owner?.instruments ?? [], [...sessions.values()].some(session => !!session.active?.portfolio));
+        market.reloadWatchlist(input, receipt);
+        return receipt;
+      } catch (error) {
+        if (error instanceof WorkbenchError && error.code === "REVISION_CONFLICT") market.reloadWatchlist();
+        throw error;
+      } finally { if (owner) unload(owner); }
+    },
     async refreshMarket(failedOnly) { assertOpen(); return market.refresh(failedOnly); },
     async output(id) { return (await read(id)).output; },
     async createSession() {

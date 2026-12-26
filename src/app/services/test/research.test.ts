@@ -4242,3 +4242,51 @@ test("archives and restores one revisioned row across Host restarts", async () =
   await service.client.deleteSession!({ workspaceId: active.workspaceId, sessionId: active.sessionId, expectedRevision: (await service.client.session(active.sessionId)).revision! });
   expect((await service.client.workspaces()).map(item => item.sessionId)).toEqual([target.sessionId]);
 });
+
+test("watchlist edits only accept the saved session's confirmed symbols and preserve the terminal run", async () => {
+  const first = editPortfolio({ type: "create", name: "First" }).groups[0]!;
+  const second = editPortfolio({ type: "create", name: "Second" }).groups.at(-1)!;
+  service = createWorkbenchService({ cwd: root, overview: { intervalMs: 0, quoteFetcher: async () => [], holdingFetcher: async () => [] },
+    dependencies: () => {
+      const deps = createDefaultSessionDependencies({ cwd: root });
+      return { ...deps, tools: deps.tools.map(tool => tool.name !== "search_symbols" ? tool : { ...tool, async execute() {
+        return { content: [{ type: "text", text: "Synthetic stock" }], details: { rows: [{ code: "600519.SH", name: "贵州茅台" }] } };
+      } }) };
+    } });
+  const client = service.client, { workspaceId, sessionId } = await client.identity();
+  scriptedCalls = [() => [{ name: "search_symbols", args: { keyword: "贵州茅台" } }]];
+  await client.submit(await requestFor(client, { workspaceId, sessionId }, "研究贵州茅台"));
+  const source = await terminal(client, sessionId);
+  const edit = { action: "add" as const, workspaceId, sessionId, expectedRevision: source.revision!,
+    groupId: first.id, revision: (await client.market()).watchlist!.revision, codes: ["600519.SH"] };
+  await expect(client.editWatchlist!({ ...edit, workspaceId: "foreign" })).rejects.toMatchObject({ code: "WORKSPACE_MISMATCH" });
+  await expect(client.editWatchlist!({ ...edit, expectedRevision: edit.expectedRevision - 1 })).rejects.toMatchObject({ code: "REVISION_CONFLICT" });
+  await expect(client.editWatchlist!({ ...edit, codes: [...edit.codes, "UNKNOWN"] })).rejects.toMatchObject({ code: "INPUT_INVALID" });
+  expect((await client.market()).watchlist!.revision).toBe(edit.revision);
+  const other = await client.createSession();
+  mode = "hold";
+  const started = new Promise<void>(resolve => { reached = resolve; });
+  const run = await service.terminal.submit(await requestFor(client, other, "Study the first watchlist"));
+  try {
+    await started;
+    await expect(client.editWatchlist!(edit)).rejects.toMatchObject({ code: "RUN_ACTIVE" });
+    const select = { action: "select" as const, groupId: second.id, workspaceId, revision: edit.revision };
+    await expect(client.editWatchlist!(select)).rejects.toMatchObject({ code: "RUN_ACTIVE" });
+    const result = await client.editWatchlist!({ ...edit, groupId: second.id });
+    expect(result.added).toEqual(edit.codes);
+    await expect(client.editWatchlist!(edit)).rejects.toMatchObject({ code: "REVISION_CONFLICT" });
+    expect((await client.market()).watchlist?.activeId).toBe(first.id);
+    expect((await client.session(other.sessionId)).state).toBe("running");
+  } finally { await client.cancel({ workspaceId, ...run }); await terminal(client, other.sessionId); }
+  const active = await client.editWatchlist!({ ...edit, revision: (await client.market()).watchlist!.revision });
+  const duplicate = await client.editWatchlist!({ ...edit, revision: active.revision });
+  expect(duplicate).toEqual({ revision: active.revision, added: [] });
+  const archived = await client.archiveSession!({ workspaceId, sessionId, expectedRevision: edit.expectedRevision, archived: true });
+  await client.deleteSession!({ workspaceId, sessionId, expectedRevision: archived.revision! });
+  await service.close();
+  service = createWorkbenchService({ cwd: root, overview: { intervalMs: 0, quoteFetcher: async () => [], holdingFetcher: async () => [] } });
+  const reloaded = await service.client.market();
+  expect(reloaded.watchlist?.activeId).toBe(first.id);
+  expect(reloaded.quotes.filter(row => row.group === "watchlist").map(row => row.code)).toEqual(edit.codes);
+  expect((await service.client.workspaces()).some(session => session.sessionId === sessionId)).toBe(false);
+});

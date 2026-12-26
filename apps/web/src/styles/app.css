@@ -162,7 +162,13 @@ summary { cursor: pointer; min-height: 36px; display: list-item; align-content: 
 #stream > .research-welcome { margin-inline: var(--transcript-gutter); padding-inline: 0; }
 .research-welcome > p { font-size: 15px; }
 .research-welcome .text-action { padding-inline: 0; font-size: inherit; }
-.app-dialog.draft-dialog { max-width: 480px; }
+.app-dialog.draft-dialog, .app-dialog.watchlist-dialog { max-width: 480px; }
+.watchlist-dialog .settings-main { overflow-wrap: anywhere; }
+.watchlist-dialog .field-row { grid-template-columns: minmax(0, 1fr); }
+.watchlist-item { display: flex; align-items: center; gap: 10px; font-size: 14px; cursor: pointer; }
+.watchlist-item input[type="checkbox"] { flex: none; width: 16px; height: 16px; min-height: 0; margin-block: 14px; }
+.watchlist-dialog .session-confirm-actions { flex-wrap: wrap; }
+.watchlist-dialog .action.primary { background: var(--text); color: var(--bg); }
 .draft-dialog p { margin: 0 0 20px; }
 .starter-questions { display: grid; gap: 10px; margin-top: 28px; }
 .starter-questions button { display: flex; justify-content: space-between; gap: 16px; text-align: left; border: 1px solid var(--line); padding: 13px 16px; color: var(--text); min-height: 48px; font-size: 14px; line-height: 1.7; }
@@ -249,7 +255,7 @@ details:not([open]) > .watch-heading > .ui-icon { transform: rotate(-90deg); }
 .status > button { display: flex; align-items: center; gap: 6px; }
 .status > button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .status-model { max-width: 40%; }
-.status > .status-portfolio { flex: 0 0 44px; min-height: 44px; justify-content: center; margin-inline-start: auto; }
+.status > .status-portfolio { flex: 0 1 auto; min-width: 44px; max-width: 36%; min-height: 44px; justify-content: center; margin-inline-start: auto; }
 .app-dialog { color: var(--text); background: var(--bg); border: 1px solid var(--outline); padding: 0; border-radius: 4px; width: min(840px,calc(100vw - 32px)); max-height: calc(100dvh - 32px); }
 .app-dialog[open] { display: flex; flex-direction: column; }.app-dialog::backdrop { background: #000a; }
 .app-dialog.settings-dialog { width: min(1040px, calc(100vw - 32px)); height: min(700px, calc(100dvh - 32px)); }

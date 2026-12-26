@@ -3,7 +3,7 @@ import { WorkbenchError } from "./errors.ts";
 import { thesisRequest } from "../services/thesis-review.ts";
 import { thesisSourcesRequest, thesisSourcesReadRequest } from "../services/thesis-sources.ts";
 import { thesisTspRequest } from "../services/thesis-tsp.ts";
-import { archiveSessionRequest, artifactRequest, deleteSessionRequest, nextRunRequest, preferencesRequest, renameSessionRequest, requestString, reviewRequest, runIdentity, runRevisionRequest, saveRequest, submitRequest } from "../services/requests.ts";
+import { watchlistRequest, archiveSessionRequest, artifactRequest, deleteSessionRequest, nextRunRequest, preferencesRequest, renameSessionRequest, requestString, reviewRequest, runIdentity, runRevisionRequest, saveRequest, submitRequest } from "../services/requests.ts";
 
 function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new WorkbenchError("INPUT_INVALID", "请求参数无效。");
@@ -136,6 +136,10 @@ export async function dispatchWorkbench(client: WorkbenchClient, payload: unknow
       return client.removeModelCredential(args[0] as Parameters<NonNullable<WorkbenchClient["removeModelCredential"]>>[0]);
     }
     case "market": count(0); return client.market();
+    case "editWatchlist": count(1); {
+      if (!client.editWatchlist) throw new WorkbenchError("UNAVAILABLE", "当前服务不支持修改观察组。");
+      return client.editWatchlist(watchlistRequest(args[0]));
+    }
     case "refreshMarket": count(1); {
       if (typeof args[0] !== "boolean") throw new WorkbenchError("INPUT_INVALID", "重试参数无效。");
       if (!client.refreshMarket) throw new WorkbenchError("UNAVAILABLE", "此连接不支持行情刷新。");

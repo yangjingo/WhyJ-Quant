@@ -1,4 +1,4 @@
-import type { ArchiveSessionRequest, ArtifactRequest, ContinueRequest, DeleteSessionRequest, FollowupRequest, Preferences, RenameSessionRequest, ReviewRequest, RunIdentity, RunRevisionRequest, SaveRequest, SubmitRequest } from "../../types/workbench.ts";
+import type { WatchlistEdit, ArchiveSessionRequest, ArtifactRequest, ContinueRequest, DeleteSessionRequest, FollowupRequest, Preferences, RenameSessionRequest, ReviewRequest, RunIdentity, RunRevisionRequest, SaveRequest, SubmitRequest } from "../../types/workbench.ts";
 import { WorkbenchError } from "../workbench/errors.ts";
 import type { TerminalCommandIdentity, TerminalContextRequest, TerminalQueueRequest, TerminalReferenceRequest, TerminalRestoreRequest, TerminalResearchRequest } from "../../types/terminal.ts";
 import { validateResearchTask } from "../../research/tasks.ts";
@@ -155,6 +155,18 @@ export function runRevisionRequest(value: unknown): RunRevisionRequest {
 export function requestString(value: unknown, max = 160, allowEmpty = false): string {
   if (typeof value !== "string" || value.length > max || !allowEmpty && !value.trim()) throw new WorkbenchError("INPUT_INVALID", "请求参数无效。");
   return value;
+}
+
+export function watchlistRequest(value: unknown): WatchlistEdit {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new WorkbenchError("INPUT_INVALID", "请求参数无效。");
+  const { action, workspaceId, groupId, revision, ...source } = value as Record<string, unknown>;
+  const target = { workspaceId: requestString(workspaceId), groupId: requestString(groupId), revision: requestString(revision) };
+  if (action === "select" && !Object.keys(source).length) return { ...target, action };
+  const { sessionId, expectedRevision, codes, ...extra } = source;
+  if (action !== "add" || Object.keys(extra).length || !Number.isSafeInteger(expectedRevision) || Number(expectedRevision) < 0
+    || !Array.isArray(codes) || !codes.length || codes.length > 12 || new Set(codes).size !== codes.length)
+    throw new WorkbenchError("INPUT_INVALID", "请选择已核实的会话标的。");
+  return { ...target, action, sessionId: requestString(sessionId), expectedRevision: Number(expectedRevision), codes: codes.map(code => requestString(code, 24)) };
 }
 
 export function preferencesRequest(value: unknown): Preferences {

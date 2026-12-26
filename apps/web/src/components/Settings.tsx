@@ -9,6 +9,7 @@ import { ObservationListRows } from "./ObservationListRows";
 import { ObservationMarketRegime } from "./ObservationMarketRegime";
 import { ModelSettings } from "./ModelSettings";
 import { runLabels } from "../presentation";
+import { GroupPicker, type WatchlistControls } from "./Watchlist";
 import { Dialog } from "./UI";
 import { defaultClientSettings, type ClientSettings } from "../state/client-settings";
 
@@ -16,6 +17,7 @@ export type DialogPage = "model" | "source" | "reading" | "session";
 const labels: Record<DialogPage, string> = { reading: "界面", session: "会话", model: "模型", source: "数据" };
 
 export function Settings(props: {
+  watchlist?: WatchlistControls;
   page: DialogPage; setPage(page: DialogPage): void; onClose(): void; focusPortfolio?: boolean; focusVersion?: boolean;
   preferences: Preferences; onPreferences(prefs: Preferences): Promise<void>;
   snapshot: SessionSnapshot | null; title: string; onRename(title: string): Promise<void>;
@@ -86,7 +88,9 @@ export function Settings(props: {
           read={props.client.readObservationListAuctionOverlay} />}
         {props.page === "source" && props.mode === "host" && props.client && <ObservationMarketRegime
           read={props.client.readObservationMarketRegime} />}
-        {props.page === "source" && <><h3 ref={portfolioHeading} tabIndex={-1}>{t("观察组")}</h3><p>{t("观察组用于行情概览，不代表真实持仓，也不改变已经保存的研究。")}</p>{props.preferences.availablePortfolios?.length ? <label className="field-row">{t("观察组")}<select aria-label={t("投资组合")} value={props.preferences.portfolio} disabled={pending} onChange={event => void savePreferences({ ...props.preferences, portfolio: event.target.value })}>{props.preferences.availablePortfolios.map(name => <option key={name}>{name}</option>)}</select></label> : <p className="notice">{t("研究服务尚未提供观察组。")}</p>}</>}
+        {props.page === "source" && <><h3 ref={portfolioHeading} tabIndex={-1}>{t("观察组")}</h3><p>{t("观察组用于行情概览，不代表真实持仓，也不改变已经保存的研究。")}</p>{props.watchlist ?
+          <GroupPicker list={props.watchlist} value={props.watchlist.activeId} disabled={pending}
+            onChange={id => void perform(async () => { await props.watchlist!.select(id); }, t("观察组已切换。"))} /> : props.preferences.availablePortfolios?.length ? <label className="field-row">{t("观察组")}<select aria-label={t("投资组合")} value={props.preferences.portfolio} disabled={pending} onChange={event => void savePreferences({ ...props.preferences, portfolio: event.target.value })}>{props.preferences.availablePortfolios.map(name => <option key={name}>{name}</option>)}</select></label> : <p className="notice">{t("研究服务尚未提供观察组。")}</p>}</>}
         {props.page === "session" && <><h3>{t("当前会话")}</h3><p className="supporting">{props.title || t("未命名会话")}</p><p>{props.snapshot ? t(runLabels[props.snapshot.state]) : t("研究服务未连接")}</p><button className="action" disabled={props.snapshot?.state !== "running"} onClick={props.onStop}>{t("停止生成")}</button><p className="supporting">{t("关闭面板、切换会话只改变查看位置，研究仍会继续。")}</p>{props.snapshot && <details><summary>{t("会话与运行标识")}</summary><p>{t("会话 ID")}</p><code>{props.snapshot.identity.sessionId}</code>{props.snapshot.identity.runId && <><p>{t("运行 ID")}</p><code>{props.snapshot.identity.runId}</code></>}</details>}</>}
         {props.page === "session" && <><label className="field-row">{t("会话名称")}<input aria-label={t("会话名称")} value={title} disabled={pending} onChange={event => { setTitle(event.target.value); setFeedback(null); }} /></label><button className="action primary-action" disabled={pending || !props.snapshot} onClick={() => void perform(() => props.onRename(title), t("会话名称已保存。"))}>{t("保存名称")}</button>
           <div className="delete-session"><h3>{t("删除会话")}</h3><p className="supporting">{t("运行中的会话不能删除。报告文件会保留，但删除后不能再从该会话查看或复核。")}</p>{!confirmDelete ? <button className="action" disabled={pending || !props.canDelete || props.snapshot?.state === "running"} onClick={() => setConfirmDelete(true)}>{t("删除当前会话")}</button> : <><p>{t("确认删除“")}{props.title}{t("”？会话记录将从工作区移除。")}</p><button className="action" disabled={pending} onClick={() => setConfirmDelete(false)}>{t("取消")}</button><button className="action danger-action" disabled={pending} onClick={() => void perform(async () => { await props.onDelete(); props.onClose(); }, t("会话已删除。"))}>{t("确认删除会话")}</button></>}</div></>}

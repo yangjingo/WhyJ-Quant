@@ -4,7 +4,9 @@ import type { Preferences, SessionInstrument, WorkspaceSummary } from "../client
 import type { DialogPage } from "./Settings";
 import { Icon, IconButton } from "./UI";
 import { runLabels } from "../presentation";
+import { WatchlistDialog, type WatchlistControls } from "./Watchlist";
 import { SessionActions } from "./SessionActions";
+export { watchlistControls } from "./Watchlist";
 
 const instrumentLabel = (value: SessionInstrument) => value.name ? value.name + " · " + value.code : value.code;
 
@@ -28,7 +30,7 @@ export function Header(props: { title: string; code: string; instruments?: reado
   </header>;
 }
 export function Sessions(props: {
-  sessions: readonly WorkspaceSummary[]; active: string; onSelect(id: string): void; onNew(): void; onClose(): void;
+  watchlist?: WatchlistControls; sessions: readonly WorkspaceSummary[]; active: string; onSelect(id: string): void; onNew(): void; onClose(): void;
   onArchive?(session: WorkspaceSummary, archived: boolean): Promise<void>; onDelete?(session: WorkspaceSummary): Promise<void>;
 }) {
   const t = useText();
@@ -85,7 +87,7 @@ export function Sessions(props: {
         <button className="session-select" type="button" onClick={() => { setOpenMenu(null); props.onSelect(session.sessionId); }} aria-current={isActive ? "true" : undefined}>
           <strong title={name}>{name}</strong><small title={instruments || undefined}>{isPinned && <Icon name="pin" />}{instruments && instruments + " · "}{t(runLabels[session.state])}</small>
         </button>
-        <SessionActions session={session} name={name} pinned={isPinned} open={openMenu === session.sessionId}
+        <SessionActions watchlist={props.watchlist} session={session} name={name} pinned={isPinned} open={openMenu === session.sessionId}
           onOpen={open => setOpenMenu(open ? session.sessionId : null)} onArchive={props.onArchive} onDelete={props.onDelete}
           onPin={() => setPinned(previous => isPinned ? previous.filter(id => id !== session.sessionId) : [...previous, session.sessionId])} />
       </div>;
@@ -93,18 +95,22 @@ export function Sessions(props: {
     {!sessions.length && <p className="empty-state" role="status">{scope.length ? t("没有匹配的会话。试试名称或证券代码。") : archived ? t("暂无归档会话。") : t("还没有会话。新建研究以开始。")}</p>}
   </aside>;
 }
-export function Footer({ preferences, mode, onOpen }: { preferences: Preferences; mode: string; onOpen(page: DialogPage, focusPortfolio?: boolean): void }) {
+export function Footer({ preferences, mode, onOpen, watchlist }: { watchlist?: WatchlistControls; preferences: Preferences; mode: string; onOpen(page: DialogPage, focusPortfolio?: boolean): void }) {
   const t = useText();
   const model = preferences.model || t("模型未连接");
   const source = mode === "host" && preferences.researchSource
     ? preferences.researchSources?.find(item => item.id === preferences.researchSource)?.label ?? preferences.researchSource
     : "";
   const sourceLabel = source ? t("研究源：") + source : t("数据源未连接");
-  const watchlist = preferences.portfolio;
-  const watchlistLabel = t("选择观察组") + (watchlist ? " · " + watchlist : "");
+  const [choosing, setChoosing] = useState(false);
+  const active = watchlist?.active ?? preferences.portfolio;
+  const watchlistLabel = t("选择观察组") + (active ? " · " + active : "");
   return <footer className="status">
     <button className="status-model" onClick={() => onOpen("model")} title={model}><Icon name="brain-circuit" /><span>{model}</span></button>
     <button className="status-source" onClick={() => onOpen("source")} aria-label={sourceLabel} title={sourceLabel}><Icon name="database" /><span>{source || t("未连接")}</span></button>
-    <button id="statusText" className="status-portfolio icon-button" onClick={() => onOpen("source", true)} aria-label={watchlistLabel} title={watchlist || watchlistLabel}><Icon name="bookmark" /></button>
+    <button id="statusText" className="status-portfolio" onClick={() => watchlist ? setChoosing(true) : onOpen("source", true)} aria-label={watchlistLabel} title={active || watchlistLabel}>
+      <Icon name="bookmark" />{watchlist && <span>{active}</span>}
+    </button>
+    {choosing && watchlist && <WatchlistDialog list={watchlist} onClose={() => setChoosing(false)} />}
   </footer>;
 }

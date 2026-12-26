@@ -1,5 +1,6 @@
 import { OverviewRefresh, type OverviewRefreshOptions } from "../../runtime/workspace/overview-refresh.ts";
-import type { MarketSnapshot } from "../../types/workbench.ts";
+import { readWatchlist } from "./watchlist.ts";
+import type { MarketSnapshot, WatchlistEdit, WatchlistReceipt, WatchlistSummary } from "../../types/workbench.ts";
 import type { PanelSection } from "../../types/ui.ts";
 import { normalizeMarketColorScheme } from "../../types/theme-colors.ts";
 import { fetchAkshareAIndexSpot } from "../../source/index.ts";
@@ -37,6 +38,12 @@ export const fetchMarketIndexQuotes: OverviewQuoteFetcher = async (entries, meta
 export function createMarketOverview(publish: (snapshot: MarketSnapshot) => void, options: OverviewRefreshOptions = {}, colorScheme: () => unknown = () => undefined) {
   const pollIntervalMs = options.intervalMs ?? 5_000;
   let current: MarketSnapshot = { refreshedAt: "", pollIntervalMs, quotes: [], source: { provider: null, updatedAt: null, available: 0, total: 0 }, status: "idle" };
+  let watchlist: WatchlistSummary | undefined;
+  const loadPortfolio = options.loadPortfolio ?? (() => {
+    const loaded = readWatchlist();
+    watchlist = loaded.summary;
+    return loaded.data;
+  });
   const accept = (sections: PanelSection[]) => {
     const refresh = sections[0]?.refresh;
     const quotes = sections.flatMap(section => section.kind === "keyvalue" ? [] : section.rows.map(row => ({
@@ -47,17 +54,33 @@ export function createMarketOverview(publish: (snapshot: MarketSnapshot) => void
       provider: row.observation?.sourceLabel ?? "暂无数据", freshness: row.refreshState ?? row.observation?.state ?? "unavailable",
     })));
     const refreshedAt = refresh?.status === "fetching" && current.status !== "fetching" ? new Date().toISOString() : current.refreshedAt;
-    current = { refreshedAt, pollIntervalMs, quotes, colorScheme: normalizeMarketColorScheme(colorScheme()), status: refresh?.status ?? "idle", retryable: !!refresh?.retryKey,
+    current = { refreshedAt, pollIntervalMs, quotes, watchlist, sequence: (current.sequence ?? 0) + 1, colorScheme: normalizeMarketColorScheme(colorScheme()), status: refresh?.status ?? "idle", retryable: !!refresh?.retryKey,
       source: { provider: [...new Set(quotes.filter(row => row.value !== null).map(row => row.provider))].join(" / ") || null,
         updatedAt: null, available: quotes.filter(row => row.value !== null && row.change !== null && !["stale", "refreshing", "unavailable", "outside-window"].includes(row.freshness)).length, total: quotes.length } };
     publish(structuredClone(current));
   };
-  const refresh = new OverviewRefresh({ timeoutMs: 25_000, quoteFetcher: fetchMarketIndexQuotes, ...options, intervalMs: pollIntervalMs, onPanel: accept });
-  let started = false;
+  const createRefresh = () => new OverviewRefresh({ timeoutMs: 25_000, quoteFetcher: fetchMarketIndexQuotes, ...options, loadPortfolio, intervalMs: pollIntervalMs, onPanel: accept });
+  let refresh = createRefresh(), started = false;
   return {
     read() { if (!started) { started = true; void refresh.start(); } return structuredClone(current); },
     snapshot: () => structuredClone(current),
     refresh(failedOnly: boolean) { started = true; void (failedOnly ? refresh.retryFailed() : refresh.start()); return structuredClone(current); },
+    reloadWatchlist(input?: WatchlistEdit, receipt?: WatchlistReceipt) {
+      if (receipt && receipt.revision === watchlist?.revision) return;
+      // An inactive add changes only the portfolio revision. Keep the active rows and in-flight quotes.
+      if (receipt && input?.action === "add" && watchlist?.revision === input.revision && input.groupId !== watchlist.activeId) {
+        watchlist = { ...watchlist, revision: receipt.revision };
+        current = { ...current, watchlist, sequence: (current.sequence ?? 0) + 1 };
+        publish(structuredClone(current));
+        return;
+      }
+      // A new selection starts a fresh generation synchronously, before old providers can publish.
+      refresh.dispose();
+      watchlist = undefined;
+      refresh = createRefresh();
+      started = true;
+      void refresh.start();
+    },
     invalidate() { if (started) void refresh.refresh(); },
     close: () => refresh.dispose(),
   };
