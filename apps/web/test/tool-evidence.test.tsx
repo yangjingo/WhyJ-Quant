@@ -14,7 +14,7 @@ function transcript(snapshot: SessionSnapshot) {
 }
 function dialog(snapshot: SessionSnapshot, page: "evidence" | "conclusion" = "evidence") {
   return <ResearchDialog page={page} setPage={noop} snapshot={snapshot} title="synthetic" onClose={noop}
-    canSave={false} canOpen={false} canReview={false} onSave={async () => {}} onReview={async () => {}}
+    client={createDemoClient()} portfolio="default" refresh={async () => {}} onSave={async () => {}} onReview={async () => {}}
     onOpen={async () => { throw new Error("Not available in this fixture"); }} />;
 }
 

@@ -21,11 +21,10 @@ async (page, fixture, disconnected) => {
     const box = node => node.getBoundingClientRect();
     const title = box(panel.querySelector('.overview-heading-title h2'));
     const market = box(panel.querySelector('.overview-market'));
-    const evidence = box(panel.querySelector('.overview-evidence'));
     const workspace = box(panel.parentElement);
     return {
       width: box(panel).width, workspaceWidth: workspace.width, right: box(panel).right, workspaceRight: workspace.right,
-      aligned: Math.abs(title.left - market.left) < 1, sideBySide: evidence.left > market.right,
+      aligned: Math.abs(title.left - market.left) < 1, fullWidth: Math.abs(market.right - (box(panel).right - (market.left - box(panel).left))) < 2,
       overflow: panel.scrollWidth - panel.clientWidth,
     };
   });
@@ -43,13 +42,14 @@ async (page, fixture, disconnected) => {
     await page.locator('#input:enabled').waitFor();
     await page.locator('#overview .quote-row').first().waitFor();
     const split = await canvasLayout();
-    check(split.width >= 400 && split.width <= 420 && split.right === split.workspaceRight && split.aligned && !split.sideBySide && split.overflow === 0, 'Canvas split sizing and alignment');
+    check(split.width >= 400 && split.width <= 420 && split.right === split.workspaceRight && split.aligned && split.fullWidth && split.overflow === 0, 'Canvas split sizing and alignment');
     check(await canvasIcons(), 'Canvas icon size, stroke and accessible tooltips');
     await capture('01-desktop');
     await page.keyboard.press('Tab');
-    await button('查看复核记录 ↗').focus();
-    check(await button('查看复核记录 ↗').evaluate(el => getComputedStyle(el, '::after').content.includes(el.getAttribute('aria-label'))), 'Canvas review keyboard tooltip');
-    await capture('canvas-review-keyboard-zh');
+    check(!await overview.locator('.thesis-dashboard, .overview-evidence').count(), 'Manual reviews only appear in Session');
+    await button('展开概览').focus();
+    check(await button('展开概览').evaluate(el => getComputedStyle(el, '::after').content.includes(el.getAttribute('aria-label'))), 'Canvas expand keyboard tooltip');
+    await capture('canvas-expand-keyboard-zh');
 
     await button('界面设置').click();
     await settings.waitFor();
@@ -99,11 +99,11 @@ async (page, fixture, disconnected) => {
     await page.keyboard.press('Enter');
     check(await button('返回对话').evaluate(el => el === document.activeElement), 'Overview expansion lost focus');
     const expanded = await canvasLayout();
-    check(expanded.width === expanded.workspaceWidth && expanded.aligned && expanded.sideBySide && expanded.overflow === 0, 'Canvas expanded sizing and columns');
+    check(expanded.width === expanded.workspaceWidth && expanded.aligned && expanded.fullWidth && expanded.overflow === 0, 'Canvas expanded sizing and market width');
     await capture('03-expanded-overview');
     await page.setViewportSize({ width: 390, height: 480 });
     const narrow = await canvasLayout();
-    check(narrow.width === narrow.workspaceWidth && narrow.aligned && !narrow.sideBySide && narrow.overflow === 0, 'Canvas narrow sizing and alignment');
+    check(narrow.width === narrow.workspaceWidth && narrow.aligned && narrow.fullWidth && narrow.overflow === 0, 'Canvas narrow sizing and alignment');
     await capture('04-expanded-overview-narrow');
     await button('返回对话').press('Enter');
     check(await input.inputValue() === drafts[1], 'Returning from Overview lost the draft');

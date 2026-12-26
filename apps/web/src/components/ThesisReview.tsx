@@ -1,11 +1,9 @@
 import { useText } from "../i18n";
-import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import type { ArtifactSummary, SessionSnapshot, WorkbenchClient } from "../client/contract";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { ArtifactRequest, ArtifactSummary, SessionSnapshot, WorkbenchClient } from "../client/contract";
 import type { ThesisBaselineRequest, ThesisReviewRequest, ThesisView } from "../../../../src/types/thesis-workbench";
 import type { ThesisReviewInput } from "../../../../src/types/thesis-review";
 import { HOST_MAX_REQUEST_BYTES } from "../../../../src/types/workbench-host";
-import { Dialog, IconButton } from "./UI";
 import { ThesisTsp, type SelectedTsp } from "./ThesisTsp";
 import { ThesisSources, type SelectedSources } from "./ThesisSources";
 
@@ -15,13 +13,24 @@ const instant = (value: string) => new Date(value).toISOString();
 const sha256 = async (text: string) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))), byte => byte.toString(16).padStart(2, "0")).join("");
 type Baseline = Extract<ThesisView, { kind: "baseline" }>;
 
+const keyOf = (artifact: ArtifactSummary) => artifact.id + "@" + artifact.sha256;
+const matchesSource = (item: ArtifactRequest, artifact: ArtifactSummary) => item.artifactId === artifact.id && item.sha256 === artifact.sha256;
+
+function recordsFor(views: ThesisView[], source?: ArtifactSummary) {
+  if (!source) return views;
+  const bases = new Set(views.filter(item => item.kind === "baseline" && matchesSource(item.source, source)).map(item => keyOf(item.artifact)));
+  return views.filter(item => item.kind === "baseline" ? bases.has(keyOf(item.artifact)) : bases.has(item.source.artifactId + "@" + item.source.sha256));
+}
+
 /** Manual private records share the current Host; this panel never starts a model run. */
-export function ThesisDashboard({ client, snapshot, portfolio, refresh, onReport }: {
+export function ThesisRecords({ active, onEditing, client, snapshot, portfolio, refresh, onReport, source, clearSource, onBusy }: {
+  active: boolean; onEditing(value: boolean): void;
+  source?: ArtifactSummary; clearSource(): void; onBusy(value: boolean): void;
   client: WorkbenchClient; snapshot: SessionSnapshot; portfolio: string; refresh(): Promise<void>; onReport(artifact: ArtifactSummary): void;
 }) {
   const t = useText();
-  const [views, setViews] = useState<ThesisView[]>([]), [loading, setLoading] = useState(false), [loadError, setLoadError] = useState("");
-  const [retry, setRetry] = useState(0), [page, setPage] = useState<"list" | "baseline" | "review" | null>(null);
+  const [allViews, setViews] = useState<ThesisView[]>([]), [loading, setLoading] = useState(false), [loadError, setLoadError] = useState("");
+  const [retry, setRetry] = useState(0), [page, setPage] = useState<"list" | "baseline" | "review">("list");
   const [selected, setSelected] = useState(""), [busy, setBusy] = useState(false), [error, setError] = useState("");
   const [saved, setSaved] = useState<ArtifactSummary | null>(null);
   const [tsp, setTsp] = useState<SelectedTsp | null>(null), [tspBusy, setTspBusy] = useState(false);
@@ -30,14 +39,22 @@ export function ThesisDashboard({ client, snapshot, portfolio, refresh, onReport
   const [formTime, setFormTime] = useState(localTime);
   const request = useRef<{ payload: string; id: string } | null>(null);
   const form = useRef<HTMLFormElement>(null), feedback = useRef<HTMLParagraphElement>(null);
-  useEffect(() => { setTsp(null); setTspBusy(false); setChecks(null); setChecksBusy(false); setPage(null); setSelected(""); }, [snapshot.identity.workspaceId, snapshot.identity.sessionId]);
+  useEffect(() => { onBusy(working); }, [working, onBusy]);
+  useLayoutEffect(() => { onEditing(page !== "list" && !saved); }, [page, saved, onEditing]);
   const artifacts = snapshot.output.artifacts;
-  const versionKey = artifacts.map(item => `${item.id}@${item.sha256}`).join("|");
+  const sources = artifacts.filter(item => !item.kind && (!source || keyOf(item) === keyOf(source)));
+  const views = recordsFor(allViews, source);
+  const versionKey = artifacts.map(keyOf).join("|");
   const ref = (artifact: ArtifactSummary) => ({ workspaceId: snapshot.identity.workspaceId, sessionId: snapshot.identity.sessionId, artifactId: artifact.id, sha256: artifact.sha256 });
   useEffect(() => {
     let active = true; setLoading(true); setLoadError("");
     const records = artifacts.filter(item => item.kind === "thesis-baseline" || item.kind === "thesis-review");
-    void Promise.allSettled(records.map(item => client.readThesis!(ref(item)))).then(results => {
+    void Promise.allSettled(records.map(async item => {
+      const view = await client.readThesis!(ref(item));
+      if (keyOf(item) !== keyOf(view.artifact) || view.source.workspaceId !== snapshot.identity.workspaceId
+        || view.source.sessionId !== snapshot.identity.sessionId) throw new Error("Record mismatch");
+      return view;
+    })).then(results => {
       if (!active) return;
       setViews(results.flatMap(result => result.status === "fulfilled" ? [result.value] : []));
       if (results.some(result => result.status === "rejected")) setLoadError(t("部分固定记录无法核验，已保留原文件。可重新读取；不会使用最新版本替代。"));
@@ -49,8 +66,11 @@ export function ThesisDashboard({ client, snapshot, portfolio, refresh, onReport
   const bases = views.filter((item): item is Baseline => item.kind === "baseline");
   const reviews = views.filter(item => item.kind === "review");
   const pending = reviews.filter(item => item.result.outcome === "pending_verification" || item.result.outcome === "assumption_review" && !item.result.input.decision).length;
-  const base = bases.find(item => item.artifact.id === selected) ?? bases[0];
-  const open = (next: typeof page) => { setPage(next); setError(""); setSaved(null); setTsp(null); setChecks(null); setFormTime(localTime()); request.current = null; };
+  const base = selected ? bases.find(item => keyOf(item.artifact) === selected) : bases[0];
+  const open = (next: typeof page) => {
+    if (page === next) return;
+    setPage(next); setError(""); setSaved(null); setTsp(null); setChecks(null); setFormTime(localTime()); request.current = null;
+  };
   const selectedAlert = tsp?.view.alerts.find(item => item.index === tsp.selection.alertIndex);
   const selectTsp = (value: SelectedTsp | null) => {
     setTsp(value); setError("");
@@ -76,7 +96,7 @@ export function ThesisDashboard({ client, snapshot, portfolio, refresh, onReport
     try {
       let body: Omit<ThesisBaselineRequest, "requestId" | "expectedRevision"> | Omit<ThesisReviewRequest, "requestId" | "expectedRevision">;
       if (page === "baseline") {
-        const source = artifacts.find(item => `${item.id}@${item.sha256}` === text("source")); if (!source) throw new Error(t("请先选择当前会话的一份固定报告。"));
+        const source = sources.find(item => keyOf(item) === text("source")); if (!source) throw new Error(t("请先选择当前会话的一份固定报告。"));
         body = { ...ref(source), groupId: text("group"), symbol: text("symbol"), assumption: { assumptionId: "manual-assumption", statement: text("statement"),
           metric: { name: text("metric"), value: number("before"), period: text("period"), unit: text("unit"), definition: text("definition"), adjustment: text("adjustment") as "none" | "forward" | "backward" },
           threshold: { operator: text("operator") as "gt" | "gte" | "lt" | "lte", value: number("threshold") } } };
@@ -144,24 +164,23 @@ export function ThesisDashboard({ client, snapshot, portfolio, refresh, onReport
     bases.length ? t("{0} 条基线", [bases.length]) : "",
     pending ? t("{0} 条待处理", [pending]) : "",
   ].filter(Boolean).join(" · ");
-  return <section className="thesis-dashboard" aria-label={t("事件与假设复核")}>
-    <div className="thesis-heading"><h3>{t("复核记录")}</h3><IconButton name="file-text" label={t("查看复核记录 ↗")} onClick={() => open("list")} /></div>
-    {(summary || (!loading && !loadError)) && <p className="thesis-summary">{summary || t("暂无记录")}</p>}{status}
-    {page && createPortal(<Dialog title={t("事件与假设复核")} className="thesis-dialog" onClose={() => { if (!working) setPage(null); }}>
-      <nav className="thesis-tabs" aria-label={t("复核操作")}><button className="action" disabled={working} aria-pressed={page === "list"} onClick={() => open("list")}>{t("固定记录")}</button><button className="action" disabled={working || !artifacts.length} aria-pressed={page === "baseline"} onClick={() => open("baseline")}>{t("设立假设基线")}</button><button className="action" disabled={working || !bases.length} aria-pressed={page === "review"} onClick={() => open("review")}>{t("登记事件复核")}</button></nav>
-      <div className="thesis-content">{status}
-        {page === "list" ? <><p className="supporting">{t("人工登记并保留固定版本；价格变化与假设变化分开判断。")}</p>{!views.length && !loading && <p className="empty-state">{t("尚无可核验的基线或复核。先保存一份研究报告，再明确设立假设基线。")}</p>}
-          {[...views].reverse().map(item => <article className="thesis-record" key={item.artifact.id}>
+  return <section hidden={!active} id={active ? "research-content" : undefined} className="thesis-content" role="tabpanel" aria-labelledby="research-tab-records" tabIndex={0}>
+      {source && <p className="supporting">{source.title} · v{source.version} · {source.sha256.slice(0, 8)}
+        <button className="text-action" disabled={working} onClick={() => { clearSource(); open("list"); }}>{t("查看全部记录")}</button></p>}
+      <nav className="thesis-tabs" aria-label={t("复核操作")}><button className="action" disabled={working} aria-pressed={page === "list"} onClick={() => open("list")}>{t("固定记录")}</button><button className="action" disabled={working || !sources.length} aria-pressed={page === "baseline"} onClick={() => open("baseline")}>{t("设立假设基线")}</button><button className="action" disabled={working || !bases.length} aria-pressed={page === "review"} onClick={() => open("review")}>{t("登记事件复核")}</button></nav>
+      {status}
+      {page === "list" ? <>{summary && <p className="supporting">{summary}</p>}<p className="supporting">{t("人工登记并保留固定版本；价格变化与假设变化分开判断。")}</p>{!views.length && !loading && !loadError && <p className="empty-state">{t(source ? "本版还没有复核记录。可从这份报告设立假设基线。" : "尚无可核验的基线或复核。先保存一份研究报告，再明确设立假设基线。")}</p>}
+          {[...views].reverse().map(item => <article className="thesis-record" key={keyOf(item.artifact)}>
             <p className="eyebrow">{item.kind === "baseline" ? t("人工基线") : t(outcomes[item.result.outcome])}</p><h3>{item.artifact.title}</h3>
             <p>{item.kind === "baseline" ? item.assumption.statement : item.result.input.event.summary}</p>
             <small>{t("登记于 ")}{new Date(item.recordedAt).toLocaleString()}{t(" · 固定版本 ")}{item.artifact.sha256.slice(0, 12)}</small>
             {item.kind === "review" && <p>{item.result.input.decision ? t("已记录人工决定：{0} · {1}", [({ maintain: t("维持"), revise: t("修订"), defer: t("暂缓") })[item.result.input.decision.action], item.result.input.decision.rationale]) : t("尚未记录人工决定；分类不代表投资操作。")}</p>}
-            <div className="thesis-actions"><button className="action" onClick={() => { setPage(null); onReport(item.artifact); }}>{t("打开固定报告")}</button>
-              <button className="text-action" onClick={() => { const prior = artifacts.find(artifact => artifact.id === item.source.artifactId && artifact.sha256 === item.source.sha256); if (prior) { setPage(null); onReport(prior); } }}>{t("查看")}{item.kind === "review" ? t("原基线") : t("参考报告")}</button>
-              {item.kind === "baseline" && <button className="text-action" onClick={() => { setSelected(item.artifact.id); open("review"); }}>{t("复核此假设")}</button>}
-              {item.kind === "review" && item.tsp && <button className="text-action" onClick={() => { setPage(null); onReport(item.tsp!.artifact); }}>{t("查看固定 TSP 来源")}</button>}
-              {item.kind === "review" && item.checks && <button className="text-action" onClick={() => { setPage(null); onReport(item.checks!.view.artifact); }}>{t("查看行情与公告来源")}</button>}</div>
-          </article>)}</> : <form ref={form} key={page + (page === "review" ? base?.artifact.id : "")} onChange={event => {
+            <div className="thesis-actions"><button className="action" onClick={() => onReport(item.artifact)}>{t("打开固定报告")}</button>
+              <button className="text-action" onClick={() => { const prior = artifacts.find(artifact => matchesSource(item.source, artifact)); if (prior) onReport(prior); else setError(t("记录与所选报告版本不符，请重新读取。")); }}>{t(item.kind === "review" ? "查看原基线" : "查看参考报告")}</button>
+              {item.kind === "baseline" && <button className="text-action" onClick={() => { setSelected(keyOf(item.artifact)); open("review"); }}>{t("复核此假设")}</button>}
+              {item.kind === "review" && item.tsp && <button className="text-action" onClick={() => onReport(item.tsp!.artifact)}>{t("查看固定 TSP 来源")}</button>}
+              {item.kind === "review" && item.checks && <button className="text-action" onClick={() => onReport(item.checks!.view.artifact)}>{t("查看行情与公告来源")}</button>}</div>
+          </article>)}</> : <form ref={form} key={page + (page === "review" && base ? keyOf(base.artifact) : "")} onChange={event => {
           const target = event.target;
           const name = target instanceof HTMLInputElement || target instanceof HTMLSelectElement ? target.name : "";
           if (checks?.disclosure?.confirmed && ["metric", "period", "unit", "definition", "adjustment", "after"].includes(name))
@@ -170,15 +189,15 @@ export function ThesisDashboard({ client, snapshot, portfolio, refresh, onReport
           <p className="supporting">{page === "baseline" ? t("这是现在明确设立的假设，不会补写为历史事实。生效前的事件只能待核验。") : t("新观察的指标、报告期、单位和定义必须可比。摘录仅作私有归档，不代表已核验外部事实。")}</p>
           <fieldset disabled={working || !!saved || snapshot.state === "running"} className="thesis-form">
           {page === "baseline" ? <>
-            <label className="full">{t("参考固定报告")}<select name="source" required>{artifacts.filter(item => !item.kind).map(item => <option key={item.id + item.sha256} value={`${item.id}@${item.sha256}`}>{item.title} · {item.sha256.slice(0, 8)}</option>)}</select></label>
+            <label className="full">{t("参考固定报告")}<select name="source" required>{sources.map(item => <option key={keyOf(item)} value={keyOf(item)}>{item.title} · v{item.version} · {item.sha256.slice(0, 8)}</option>)}</select></label>
             <label>{t("观察组")}<input name="group" required defaultValue={portfolio} /></label><label>{t("A 股代码")}<input name="symbol" required pattern="[0-9]{6}\.(SH|SZ|BJ)" placeholder="600000.SH" /></label>
             <label className="full">{t("假设陈述")}<textarea name="statement" required maxLength={2000} rows={2} /></label>{metricFields()}
             <label>{t("当前基线数值")}<input name="before" type="number" step="any" required /></label><label>{t("假设成立条件")}<select name="operator" defaultValue="gte"><option value="gte">{t("大于等于 ≥")}</option><option value="gt">{t("大于 &gt;")}</option><option value="lte">{t("小于等于 ≤")}</option><option value="lt">{t("小于 &lt;")}</option></select></label><label>{t("阈值")}<input name="threshold" type="number" step="any" required /></label>
           </> : <>
-            <label className="full">{t("固定假设基线")}<select value={base?.artifact.id ?? ""} onChange={event => { setSelected(event.target.value); setTsp(null); setChecks(null); setError(""); request.current = null; }}>{bases.map(item => <option key={item.artifact.id} value={item.artifact.id}>{item.symbol} · {item.assumption.statement}</option>)}</select></label>
+            <label className="full">{t("固定假设基线")}<select value={base ? keyOf(base.artifact) : ""} onChange={event => { setSelected(event.target.value); setTsp(null); setChecks(null); setError(""); request.current = null; }}>{bases.map(item => <option key={keyOf(item.artifact)} value={keyOf(item.artifact)}>{item.symbol} · {item.assumption.statement} · {item.artifact.sha256.slice(0, 8)}</option>)}</select></label>
             {base && <p className="full supporting">{t("基线：")}{base.assumption.metric.value} {base.assumption.metric.unit}{t(" · 生效 ")}{new Date(base.recordedAt).toLocaleString()}{t("。前一份报告保持不变。")}</p>}
-            {base && <ThesisTsp key={snapshot.identity.sessionId + base.artifact.id} client={client} snapshot={snapshot} baseline={base.artifact} value={tsp} onChange={selectTsp} onBusy={setTspBusy} refresh={refresh} onReport={artifact => { setPage(null); onReport(artifact); }} />}
-            {base && <ThesisSources key={snapshot.identity.sessionId + base.artifact.id} client={client} snapshot={snapshot} baseline={base.artifact} value={checks} onChange={selectChecks} onBusy={setChecksBusy} refresh={refresh} onReport={artifact => { setPage(null); onReport(artifact); }} />}
+            {base && <ThesisTsp key={snapshot.identity.sessionId + base.artifact.id} client={client} snapshot={snapshot} baseline={base.artifact} value={tsp} onChange={selectTsp} onBusy={setTspBusy} refresh={refresh} onReport={onReport} />}
+            {base && <ThesisSources key={snapshot.identity.sessionId + base.artifact.id} client={client} snapshot={snapshot} baseline={base.artifact} value={checks} onChange={selectChecks} onBusy={setChecksBusy} refresh={refresh} onReport={onReport} />}
             <label>{t("事件类别")}<select name="kind" disabled={!!selectedAlert}><option value="fundamental">{t("基本面新信息")}</option><option value="price">{t("价格变化")}</option><option value="wording">{t("只有措辞变化")}</option></select></label>
             <label>{t("事件发生时间（本机时区）")}<input name="occurred" type="datetime-local" step="0.001" required readOnly={!!selectedAlert} defaultValue={formTime} /></label>
             <label className="full">{t("事件摘要")}<textarea name="summary" required readOnly={!!selectedAlert} rows={2} maxLength={2000} /></label><label className="full">{t("事件原始链接")}<input name="eventUrl" type="url" required readOnly={!!selectedAlert} placeholder="https://" /></label>
@@ -202,8 +221,6 @@ export function ThesisDashboard({ client, snapshot, portfolio, refresh, onReport
           <div className="thesis-actions"><button className="action" type="submit" disabled={working || !!saved || snapshot.state === "running"}>{busy ? t("正在保存…") : page === "baseline" ? t("明确设立并保存基线") : t("保存固定复核")}</button><span className="supporting">{t("私有保存 · 不启动模型")}</span></div>
         </form>}
         {error && <p className="connection-error" ref={feedback} tabIndex={-1} role="alert">{t(error)}{t(" 输入与原记录已保留，可核对后重试。")}</p>}
-        {saved && <div role="status" className="thesis-success"><p>{t("已保存固定版本 ")}{saved.sha256.slice(0, 12)}。</p><button className="action" onClick={() => { setPage(null); onReport(saved); }}>{t("打开已保存报告")}</button><button className="text-action" onClick={() => open("list")}>{t("返回固定记录")}</button></div>}
-      </div>
-    </Dialog>, document.body)}
+        {saved && <div role="status" className="thesis-success"><p>{t("已保存固定版本 ")}{saved.sha256.slice(0, 12)}。</p><button className="action" onClick={() => onReport(saved)}>{t("打开已保存报告")}</button><button className="text-action" onClick={() => open("list")}>{t("返回固定记录")}</button></div>}
   </section>;
 }

@@ -1,8 +1,8 @@
 async (page) => {
   await page.setViewportSize({width:1440,height:900});
-  if (!await page.getByRole('button',{name:'查看复核记录 ↗',exact:true}).isVisible()) await page.getByRole('button',{name:'行情概览',exact:true}).click();
   await page.getByRole('combobox',{name:'研究问题',exact:true}).fill('运行中保留的未发送草稿');
-  await page.getByRole('button',{name:'查看复核记录 ↗',exact:true}).click();
+  await page.getByRole('button',{name:'研究成果',exact:true}).click();
+  await page.getByRole('tab',{name:'复核记录',exact:true}).click();
   await page.getByRole('button',{name:'登记事件复核',exact:true}).click();
   if (await page.getByRole('button',{name:'保存固定复核',exact:true}).isEnabled()) throw new Error('Write enabled during run');
   await page.getByText('当前研究仍在运行。可以查看固定记录，请在运行结束后保存。',{exact:true}).waitFor();

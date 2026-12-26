@@ -12,7 +12,8 @@ async (page) => {
     await route.continue();
   };
   await page.setViewportSize({width:1440,height:900}); await page.route('**/api/workbench/rpc',route); await page.reload();
-  await page.getByRole('button',{name:'查看复核记录 ↗',exact:true}).click();
+  await page.getByRole('button',{name:'研究成果',exact:true}).click();
+  await page.getByRole('tab',{name:'复核记录',exact:true}).click();
   await page.getByRole('button',{name:'设立假设基线',exact:true}).click();
   const field = name => page.locator('.thesis-form [name="'+name+'"]');
   await field('source').selectOption('synthetic-report@'+current.sha256);

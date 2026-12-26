@@ -185,7 +185,7 @@ const cardSpecs = {
 };
 const observationSpec = toolSpec("ObservationTable");
 
-export const ResearchObservations = memo(function ResearchObservations({ activity }: { activity: readonly ToolActivity[] }) {
+export function observationRows(activity: readonly ToolActivity[]) {
   const rows = new Map<string, Observation>();
   for (const { state, marketCard: card, result } of activity) {
     if (state !== "completed" || card?.kind !== "history" || !isResearchMarketCard(card)) continue;
@@ -197,7 +197,12 @@ export const ResearchObservations = memo(function ResearchObservations({ activit
       rows.set(id, { id, capturedAt, symbol: card.symbol, date, source: card.source, basis: card.adjustment, close, volume });
     }
   }
-  return rows.size ? <RenderSpec spec={observationSpec} observations={[...rows.values()]} /> : null;
+  return [...rows.values()];
+}
+
+export const ResearchObservations = memo(function ResearchObservations(props: { activity: readonly ToolActivity[] } | { rows: Observation[] }) {
+  const rows = "rows" in props ? props.rows : observationRows(props.activity);
+  return rows.length ? <RenderSpec spec={observationSpec} observations={rows} /> : null;
 });
 
 export function ResearchCard({ card, view = defaultChartView, changeView, actions, onCheck, pane = "session", dailyGroup, openDailyGroup }: {

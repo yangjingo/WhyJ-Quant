@@ -1,3 +1,4 @@
+import type { ArtifactSummary, Turn } from "../../../src/types/workbench.ts";
 import { createHash } from "node:crypto";
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -67,8 +68,34 @@ const reports = [saveArtifact("synthetic-report", html, { title: "固定报告�
 // Keep the session pinned to the archived version while the current file has different content.
 saveArtifact("synthetic-report", "<h1>Newer report</h1>", {}, reports[0]!.revision);
 const store = createWorkbenchSessionStore(), loaded = store.load(identity.workspaceId, identity.sessionId);
+const artifacts: ArtifactSummary[] = reports.map(meta => ({ id: meta.sessionId, title: meta.title, version: 1, sha256: meta.revision!, createdAt: meta.createdAt }));
+const turns: Turn[] = [];
+let latestRun: string | undefined;
+if (process.argv.includes("--daily")) {
+  let previous: string | null = null;
+  for (const [index, close] of [11.25, 18.5, 99].entries()) {
+    const version = index + 1, date = `2026-10-0${version}`, runId = crypto.randomUUID();
+    latestRun = runId;
+    const at = date + "T08:00:00Z";
+    turns.push({ id: runId + "-user", role: "user", state: "settled", at,
+      blocks: [{ id: "ask", type: "markdown", revision: 1, text: "Daily close for " + date }] },
+    { id: runId + "-assistant", role: "assistant", state: "settled", at,
+      blocks: [{ id: "prices", type: "genui", revision: 1, toolCallId: runId }],
+      activity: [{ id: runId, name: "fetch_bars", state: "completed", marketCard: {
+        kind: "history", symbol: "600000.SH", source: "Synthetic daily", origin: "cache", adjustment: "unadjusted",
+        rows: [{ date, open: close, high: close, low: close, close, volume: index ? 0 : null }] } }] });
+    if (version === 3) continue; // A later Session turn without a saved report.
+    const title = "Daily study v" + version;
+    const original = renderArtifactTemplate({ title, sessionId: identity.sessionId, createdAt: at, generatedAt: at, messageCount: turns.length,
+      dashboardHtml: `<p>Synthetic daily · ${date} · ${close}</p>`, bodyHtml: "", dockHtml: "", trajectoryHtml: "" });
+    const meta = saveArtifact("daily-report", original, { title }, previous);
+    previous = meta.revision!;
+    artifacts.push({ id: meta.sessionId, title: meta.title, version, runId, sha256: previous, createdAt: meta.createdAt });
+  }
+}
 await store.save({ ...loaded.record, snapshot: { ...loaded.record.snapshot, revision: (loaded.record.snapshot.revision ?? 0) + 1,
-  output: { ...loaded.record.snapshot.output, artifacts: reports.map(meta => ({ id: meta.sessionId, title: meta.title, version: 1, sha256: meta.revision!, createdAt: meta.createdAt })) } } }, loaded.revision);
+  ...(latestRun ? { turns, state: "settled" as const, identity: { ...identity, runId: latestRun } } : {}),
+  output: { ...loaded.record.snapshot.output, artifacts } } }, loaded.revision);
 service = createResearchService(options); const host = startWorkbenchServer({ service, assetsRoot: resolve("apps/web/dist"), port: 0 }); await host.ready;
 const control = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
   const path = new URL(request.url).pathname;

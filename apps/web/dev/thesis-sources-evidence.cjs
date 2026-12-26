@@ -6,8 +6,8 @@ async (page, output = 'output/playwright/thesis-sources') => {
   if(await page.locator('.session-select').filter({hasText:'报告体验 · 合成研究'}).isVisible()) await page.locator('.session-select').filter({hasText:'报告体验 · 合成研究'}).click();
   if(await page.getByRole('button',{name:'收起会话',exact:true}).count()) await page.getByRole('button',{name:'收起会话',exact:true}).click();
   await page.getByRole('combobox',{name:'研究问题',exact:true}).fill('公告核对后保留的未发送草稿');
-  if(!await page.getByRole('button',{name:'查看复核记录 ↗',exact:true}).isVisible()) await page.getByRole('button',{name:'行情概览',exact:true}).click();
-  await page.getByRole('button',{name:'查看复核记录 ↗',exact:true}).click();
+  await page.getByRole('button',{name:'研究成果',exact:true}).click();
+  await page.getByRole('tab',{name:'复核记录',exact:true}).click();
   await page.getByRole('button',{name:'设立假设基线',exact:true}).click();
   const field=name=>page.locator('.thesis-form [name="'+name+'"]');
   for(const [name,value] of Object.entries({group:'合成公告观察组',symbol:'600000.SH',statement:'合成公告核对毛利率不低于20',metric:'margin',period:'2026-Q3',unit:'percent',definition:'consolidated gross margin',before:'22',threshold:'20'})) await field(name).fill(value);
@@ -34,7 +34,7 @@ async (page, output = 'output/playwright/thesis-sources') => {
   await confirmation.check();await field('after').fill('19');if(await confirmation.isChecked())throw new Error('Metric change retained stale attestation');await field('after').fill('18');await confirmation.check();
   for(const [width,height,name] of [[1440,900,'03-wide'],[390,844,'04-narrow']]){
     await page.setViewportSize({width,height});await page.getByRole('textbox',{name:'逐字引用原文',exact:true}).scrollIntoViewIfNeeded();
-    if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth)||await page.locator('.thesis-dialog').evaluate(el=>el.scrollWidth>el.clientWidth))throw new Error('Overflow '+name);
+    if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth)||await page.locator('.research-dialog').evaluate(el=>el.scrollWidth>el.clientWidth))throw new Error('Overflow '+name);
     await page.screenshot({path:output+'/'+name+'.png'});
   }
   await page.setViewportSize({width:1440,height:900});
@@ -49,8 +49,8 @@ async (page, output = 'output/playwright/thesis-sources') => {
   await inner.locator('#thesis-sources').scrollIntoViewIfNeeded();await page.screenshot({path:output+'/05-fixed-report.png'});
   await page.getByRole('button',{name:'返回研究工作区',exact:true}).click();
   if(await page.getByRole('combobox',{name:'研究问题',exact:true}).inputValue()!=='公告核对后保留的未发送草稿')throw new Error('Draft lost');
-  if(!await page.getByRole('button',{name:'查看复核记录 ↗',exact:true}).isVisible())await page.getByRole('button',{name:'行情概览',exact:true}).click();
-  await page.getByRole('button',{name:'查看复核记录 ↗',exact:true}).click();
+  await page.getByRole('button',{name:'研究成果',exact:true}).click();
+  await page.getByRole('tab',{name:'复核记录',exact:true}).click();
   await page.locator('.thesis-record').filter({hasText:saved.sha256.slice(0,12)}).getByRole('button',{name:'查看行情与公告来源',exact:true}).click();
   await page.getByRole('status').filter({hasText:'隔离交互预览'}).waitFor();
   if(!(await inner.locator('body').innerText()).includes('代码线索'))throw new Error('Original extraction provenance missing');
