@@ -23,7 +23,8 @@ function recordsFor(views: ThesisView[], source?: ArtifactSummary) {
 }
 
 /** Manual private records share the current Host; this panel never starts a model run. */
-export function ThesisRecords({ client, snapshot, portfolio, refresh, onReport, source, clearSource, onBusy }: {
+export function ThesisRecords({ active, onEditing, client, snapshot, portfolio, refresh, onReport, source, clearSource, onBusy }: {
+  active: boolean; onEditing(value: boolean): void;
   source?: ArtifactSummary; clearSource(): void; onBusy(value: boolean): void;
   client: WorkbenchClient; snapshot: SessionSnapshot; portfolio: string; refresh(): Promise<void>; onReport(artifact: ArtifactSummary): void;
 }) {
@@ -39,6 +40,7 @@ export function ThesisRecords({ client, snapshot, portfolio, refresh, onReport, 
   const request = useRef<{ payload: string; id: string } | null>(null);
   const form = useRef<HTMLFormElement>(null), feedback = useRef<HTMLParagraphElement>(null);
   useEffect(() => { onBusy(working); }, [working, onBusy]);
+  useEffect(() => { onEditing(page !== "list" && !saved); }, [page, saved, onEditing]);
   const artifacts = snapshot.output.artifacts;
   const sources = artifacts.filter(item => !item.kind && (!source || keyOf(item) === keyOf(source)));
   const views = recordsFor(allViews, source);
@@ -162,7 +164,7 @@ export function ThesisRecords({ client, snapshot, portfolio, refresh, onReport, 
     bases.length ? t("{0} 条基线", [bases.length]) : "",
     pending ? t("{0} 条待处理", [pending]) : "",
   ].filter(Boolean).join(" · ");
-  return <section id="research-content" className="thesis-content" role="tabpanel" aria-labelledby="research-tab-records" tabIndex={0}>
+  return <section hidden={!active} id={active ? "research-content" : undefined} className="thesis-content" role="tabpanel" aria-labelledby="research-tab-records" tabIndex={0}>
       {source && <p className="supporting">{source.title} · v{source.version} · {source.sha256.slice(0, 8)}
         <button className="text-action" disabled={working} onClick={() => { clearSource(); open("list"); }}>{t("查看全部记录")}</button></p>}
       <nav className="thesis-tabs" aria-label={t("复核操作")}><button className="action" disabled={working} aria-pressed={page === "list"} onClick={() => open("list")}>{t("固定记录")}</button><button className="action" disabled={working || !sources.length} aria-pressed={page === "baseline"} onClick={() => open("baseline")}>{t("设立假设基线")}</button><button className="action" disabled={working || !bases.length} aria-pressed={page === "review"} onClick={() => open("review")}>{t("登记事件复核")}</button></nav>

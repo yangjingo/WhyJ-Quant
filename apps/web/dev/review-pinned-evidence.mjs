@@ -96,6 +96,17 @@ export async function capturePinnedReport(browser, fixture, directory) {
     };
     await fill({ group: 'synthetic', symbol: '600000.SH', statement: 'Daily close above 10', metric: 'close', period: 'day', unit: 'CNY',
       definition: 'unadjusted daily close', before: '11.25', threshold: '10' });
+    const tab = name => page.getByRole('tab', { name, exact: true }).click();
+    await tab('Evidence');
+    await tab('Report versions');
+    await report(2).getByRole('button', { name: 'View records' }).click();
+    await button('Back to versions').waitFor();
+    await tab('Review records');
+    const field = name => page.locator('.thesis-form [name="' + name + '"]');
+    assert.equal(await field('statement').inputValue(), 'Daily close above 10');
+    assert.equal(await source.inputValue(), saved.id + '@' + saved.sha256);
+    assert.equal(await page.locator('#research-content').count(), 1);
+    await shot('daily-baseline-draft');
     // Persist on the fixture Host, then drop only its first reply.
     const baselineIds = [];
     const loseReply = async route => {
@@ -120,6 +131,11 @@ export async function capturePinnedReport(browser, fixture, directory) {
     await button('Back to pinned record').click();
     await button('Review this thesis').click();
     await fill({ summary: 'Synthetic event to verify', eventUrl: 'https://example.com/daily-event' });
+    await tab('Evidence');
+    await tab('Review records');
+    assert.equal(await field('summary').inputValue(), 'Synthetic event to verify');
+    assert.equal(await field('eventUrl').inputValue(), 'https://example.com/daily-event');
+    await shot('daily-event-draft');
     await button('Save pinned review').click();
     await button('Back to pinned record').click();
     await button('View original baseline').waitFor();
@@ -153,6 +169,6 @@ export async function capturePinnedReport(browser, fixture, directory) {
     await shot('daily-10-second-source');
     assert.equal((await state()).modelRequests, 0);
     return { synthetic: true, source: saved, close: 11.25, laterClose: 18.5, unpublishedClose: 99, downloads,
-      trace: readTrace, scroll, draftPreserved: true, reviewScopedToFirstVersion: true, secondSourceRestored: true, retryIdReused: true };
+      trace: readTrace, scroll, draftPreserved: true, reviewScopedToFirstVersion: true, secondSourceRestored: true, retryIdReused: true, formDraftsPreserved: true };
   } finally { await context.close(); }
 }

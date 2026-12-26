@@ -25,9 +25,12 @@ export function ResearchDialog({ page, setPage, snapshot, evidenceTarget, views,
   const [writing, setWriting] = useState(false);
   const [source, setSource] = useState(restoreReport?.artifact.kind ? undefined : restoreReport?.artifact);
   // Keep native disclosure state and nested scroll positions only for this dialog.
+  const [visitedRecords, setVisitedRecords] = useState(page === "records");
+  const [editingRecord, setEditingRecord] = useState(false);
   const [visitedEvidence, setVisitedEvidence] = useState(page === "evidence");
   const selectPage = (next: ResearchPage) => {
     if (writing) return;
+    if (next === "records") setVisitedRecords(true);
     if (next === "evidence") setVisitedEvidence(true);
     setPage(next);
   };
@@ -71,7 +74,8 @@ export function ResearchDialog({ page, setPage, snapshot, evidenceTarget, views,
       if (!matchesRecord(record, artifact, snapshot.identity)) throw new Error(t("记录与所选报告版本不符，请重新读取。"));
       setReview(null);
       setReturnRow({ artifact, scrollTop, preview: false });
-      setSource(artifact);
+      // Inspecting another version must not retarget an unfinished baseline or review.
+      if (!editingRecord) setSource(artifact);
       setSaved(record);
     }, t("已打开固定版本。"));
   };
@@ -92,7 +96,7 @@ export function ResearchDialog({ page, setPage, snapshot, evidenceTarget, views,
       event.currentTarget.querySelectorAll<HTMLButtonElement>("[role=tab]")[next]?.focus();
     }}>{pages.map(item => <button key={item} id={"research-tab-" + item} role="tab" disabled={writing && page !== item} aria-selected={page === item} aria-controls="research-content" tabIndex={page === item ? 0 : -1} onClick={() => selectPage(item)}>{t(labels[item])}</button>)}</div>
     {visitedEvidence && <ResearchEvidence active={page === "evidence"} snapshot={snapshot} target={evidenceTarget} views={views} />}
-    {page === "records" && <ThesisRecords client={client} snapshot={snapshot} portfolio={portfolio} refresh={refresh}
+    {visitedRecords && <ThesisRecords active={page === "records"} onEditing={setEditingRecord} client={client} snapshot={snapshot} portfolio={portfolio} refresh={refresh}
       source={source} clearSource={() => setSource(undefined)} onBusy={setWriting}
       onReport={artifact => onPreview?.({ artifact, scrollTop: 0, preview: true })} />}
     {page !== "evidence" && page !== "records" && <section id="research-content" className="research-content" role="tabpanel" aria-labelledby={"research-tab-" + page} tabIndex={0}>
