@@ -105,8 +105,8 @@ export function TurnRows({ snapshot, views, ...props }: RowsProps & { snapshot: 
   return snapshot.turns.map(turn => <TurnRow key={turnKey(snapshot.identity.sessionId, turn.id)} turn={turn} charts={views?.[turnKey(snapshot.identity.sessionId, turn.id)]} {...props} />);
 }
 
-export function Transcript({ snapshot, positions, actions, views, onReport, onSuggestion }: {
-  snapshot: SessionSnapshot; positions: Map<string, number>; actions: TurnActions; views: ChartViews; onReport(): void; onSuggestion(text: string): void;
+export function Transcript({ snapshot, positions, actions, views, onReport, children }: {
+  snapshot: SessionSnapshot; positions: Map<string, number>; actions: TurnActions; views: ChartViews; onReport(): void; children?: React.ReactNode;
 }) {
   const t = useText();
   const stream = useRef<HTMLDivElement>(null);
@@ -126,11 +126,6 @@ export function Transcript({ snapshot, positions, actions, views, onReport, onSu
   while (index >= 0 && snapshot.turns[index]?.role !== "user") index--;
   const lastUserTurn = snapshot.turns[index]?.id;
   const previousUserTurn = useRef(lastUserTurn);
-  const suggestions = [
-    { label: t("用假设数据计算三种仓位情景"), text: t("请调用 calculate_position_scenarios：假设100股、成本每股10元、给定2026-10-23收盘12元、币种CNY，计算下跌10%、不变、上涨10%的盈亏。仅使用这些假设输入，不取实时行情，不作投资建议。") },
-    { label: t("判断一次回撤，需要先收集哪些证据？"), text: t("我应该收集哪些证据，才能判断回撤结构？请区分必要数据、计算方法和还不能下的结论。") },
-    { label: t("梳理一个可以验证的研究问题"), text: t("帮我把一个投资疑问整理成研究问题。请先询问研究对象、时间范围和我已有的材料，不预设结论。") },
-  ];
   // A missing manual position follows the bottom. ResizeObserver also sees lazy cards and text reflow.
   const restore = (el: HTMLDivElement) => {
     el.scrollTop = positions.get(id) ?? el.scrollHeight;
@@ -170,7 +165,7 @@ export function Transcript({ snapshot, positions, actions, views, onReport, onSu
     else positions.set(id, el.scrollTop);
     setAway(positions.has(id));
   }}>
-    {!snapshot.turns.length && <div className="empty-state research-welcome"><span className="eyebrow">{t("从一个明确的问题开始")}</span><h2>{t("开始一份研究")}</h2><p>{t("本机 Agent 已连接。可以先用给定数据验证工具；真实行情来源需要单独配置。")}</p><div className="starter-questions">{suggestions.map(item => <button key={item.label} onClick={() => onSuggestion(item.text)}>{item.label}<span aria-hidden="true">↗</span></button>)}</div><p className="supporting">{t("点击只会填入草稿。请核对并修改后再发送。")}</p></div>}
+    {!snapshot.turns.length && children}
     <div className="thread-inner" ref={thread}>
     <TurnRows snapshot={snapshot} views={views} actions={actions} onCopy={setCopyStatus} />
     {snapshot.output.conclusion.statement && <section className="conclusion"><span className="eyebrow">{snapshot.state === "running" ? t("上次已记录的结论 · 本轮尚未结束") : t("已记录的研究结论")}</span><h2>{snapshot.output.conclusion.statement}</h2><p>{snapshot.output.conclusion.boundary}</p><small>{snapshot.output.conclusion.settled ? t("结论已记录") : t("尚未完成")}{t(" · 模型置信度")}{snapshot.output.conclusion.confidence ? ": " + t(confidenceLabels[snapshot.output.conclusion.confidence]) : t("未提供")}{t(" · 不代表独立核验")}</small></section>}
