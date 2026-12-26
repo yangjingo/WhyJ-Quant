@@ -186,6 +186,17 @@ async ({ page, control, output }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await preview.scrollIntoViewIfNeeded();
   await page.screenshot({ path: output + '/indicator-wide.png' });
+  const filter = preview.getByRole('searchbox', { name: '搜索指标' });
+  await filter.fill('rsi');
+  assert(await preview.locator('dd').count() === 3 && await rsi.isVisible(), 'search across all archived fields');
+  await rsi.press('Enter');
+  assert((await note.innerText()).includes('无量纲'), 'filtered field details');
+  await preview.getByLabel('指标分组').selectOption('volume');
+  assert(await preview.getByText('没有匹配的指标').isVisible(), 'group and name filter combine');
+  await filter.fill('均量');
+  assert(await preview.locator('dd').count() === 2, 'Chinese name filter');
+  await preview.getByRole('button', { name: '清除筛选' }).click();
+  assert(await preview.locator('dd').count() === 37 && starts === 3 && previews === 2, 'local filter retains all data without RPC');
 
   const start = page.getByRole('button', { name: '开始采集' });
   await start.click();

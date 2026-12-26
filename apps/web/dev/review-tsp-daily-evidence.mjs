@@ -12,16 +12,26 @@ const checkSize = async cards => {
   assert.ok(await cards.locator(".tsp-card-content").evaluateAll(panels => panels.every(panel => panel.scrollWidth <= panel.clientWidth + 1)));
   return boxes;
 };
+const checkFocusedRow = async icon => {
+  const { focused, top, bottom } = await icon.evaluate(button => {
+    const row = button.closest("tr").getBoundingClientRect();
+    const viewport = button.closest(".tsp-card-content").getBoundingClientRect();
+    return { focused: button === document.activeElement, top: row.top - viewport.top, bottom: viewport.bottom - row.bottom };
+  });
+  assert.ok(focused, "Canvas should focus the requested indicator");
+  assert.ok(top >= -1 && bottom >= -1, `Focused row clipped: top ${top}, bottom ${bottom}`);
+};
 
 export async function captureTspDaily(browser, origin, output) {
   const desktop = await newChineseContext(browser, { viewport: { width: 1440, height: 1400 } });
   const phone = await newChineseContext(browser, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const english = await browser.newContext({ locale: "en-US", viewport: { width: 1100, height: 844 } });
   const errors = [];
-  const begin = async (context, prompt) => {
+  const begin = async (context, prompt, newSession = "新建会话") => {
     const page = await context.newPage();
     page.on("pageerror", error => errors.push(error.message));
     await page.goto(origin);
-    await page.getByRole("button", { name: "新建会话", exact: true }).click();
+    await page.getByRole("button", { name: newSession, exact: true }).click();
     await page.waitForFunction(() => document.activeElement?.id === "input" && document.querySelector("#input:enabled"));
     await page.locator("#input").fill(prompt);
     await page.locator("#send").click();
@@ -76,6 +86,27 @@ export async function captureTspDaily(browser, origin, output) {
     await cards.nth(5).waitFor();
     assert.deepEqual(await fieldValues(cards), expected);
 
+    const search = page.getByRole("searchbox", { name: "搜索指标" }).last();
+    await search.fill("RSI");
+    assert.equal(await cards.count(), 1);
+    assert.equal(await cards.locator("[data-indicator]").count(), 3);
+    const jump = cards.getByRole("button", { name: "在画布查看RSI 14的口径" });
+    await jump.press("Enter");
+    const opened = canvas.getByRole("button", { name: "RSI 14 的说明" });
+    await canvas.locator(".tsp-indicator-note:not([hidden])").waitFor();
+    assert.equal(await opened.getAttribute("aria-expanded"), "true");
+    await checkFocusedRow(opened);
+    await page.screenshot({ path: join(output, "tsp-daily-direct.png"), scale: "css" });
+    await page.keyboard.press("Escape");
+    await canvas.waitFor({ state: "hidden" });
+    await page.waitForFunction(() => document.activeElement?.classList.contains("indicator-jump"));
+    assert.ok(await jump.evaluate(button => button === document.activeElement));
+    assert.equal(await search.inputValue(), "RSI");
+    await search.fill("no match");
+    await page.getByText("没有匹配的指标", { exact: true }).last().waitFor();
+    await page.getByRole("button", { name: "清除筛选" }).last().click();
+    assert.deepEqual(await fieldValues(cards), expected);
+
     const narrow = await begin(phone, "TSP SHORT");
     const narrowCards = cardsFor(narrow);
     await narrowCards.nth(5).waitFor();
@@ -83,18 +114,31 @@ export async function captureTspDaily(browser, origin, output) {
     const short = await fieldValues(narrowCards);
     assert.equal(short.ma60, "—");
     assert.equal(short.rsi_14, "0");
+    const fromRow = narrowCards.getByRole("button", { name: "在画布查看ATR 14的口径" });
+    await fromRow.tap();
+    await canvasFor(narrow).locator(".tsp-indicator-note:not([hidden])").waitFor();
+    const narrowIcon = canvasFor(narrow).getByRole("button", { name: "ATR 14 的说明" });
+    assert.equal(await narrowIcon.getAttribute("aria-expanded"), "true");
+    await checkFocusedRow(narrowIcon);
+    await narrow.getByRole("button", { name: "返回对话", exact: true }).tap();
+    await narrow.waitForFunction(() => document.activeElement?.classList.contains("indicator-jump"));
+    assert.ok(await fromRow.evaluate(button => button === document.activeElement));
     await canvasButton(narrowCards.nth(4)).tap();
     const narrowCanvas = canvasFor(narrow);
     await narrowCanvas.getByRole("button", { name: "5 日量比 的说明", exact: true }).tap();
     assert.match(await narrowCanvas.locator(".tsp-indicator-note:not([hidden])").innerText(), /此前 5 条日线/);
     await checkSize(narrowCanvas);
     await narrow.screenshot({ path: join(output, "tsp-daily-canvas-narrow.png"), scale: "css" });
+    const longNote = await begin(english, "TSP SHORT", "New session");
+    await cardsFor(longNote).getByRole("button", { name: "Inspect RSI 14 in Canvas" }).press("Enter");
+    await canvasFor(longNote).locator(".tsp-indicator-note:not([hidden])").waitFor();
+    await checkFocusedRow(canvasFor(longNote).getByRole("button", { name: "Explain RSI 14" }));
     const unavailable = await begin(desktop, "TSP UNAVAILABLE");
     await unavailable.locator('[data-card="unavailable"]').waitFor();
     assert.match(await unavailable.locator('[data-card="unavailable"]').innerText(), /TSP 日线指标/);
     assert.deepEqual(errors, []);
     return { cards: 6, height: 328, chineseExplanations: verified.size, sessionReload: true, shortArchive: true, missingArchive: true };
   } finally {
-    await Promise.all([desktop.close(), phone.close()]);
+    await Promise.all([desktop.close(), phone.close(), english.close()]);
   }
 }

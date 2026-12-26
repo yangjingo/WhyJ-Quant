@@ -5,7 +5,7 @@ import type { MarketQuote, ToolActivity } from "../../client/contract";
 import { Icon, IconButton } from "../../components/UI";
 import { useText } from "../../i18n";
 import { isResearchMarketCard, researchNewsUrl, type ResearchBar, type ResearchMarketCard } from "../../../../../src/types/research-market-card";
-import { DailyIndicators, type DailyIndicatorGroup } from "./DailyIndicators";
+import { DailyIndicators, type DailyIndicatorTarget } from "./DailyIndicators";
 import { displayNumber, PriceChart, rowsInRange } from "./PriceChart";
 
 const plotModes = [["line", "折线"], ["candle", "K 线"]] as const;
@@ -27,7 +27,7 @@ type CardContext = {
   observations?: readonly Observation[];
   card?: ResearchMarketCard; chart: ChartView; changeChart(view: ChartView): void;
   groups?: Record<string, MarketQuote[]>;
-  dailyGroup?: DailyIndicatorGroup; openDailyGroup?(group: DailyIndicatorGroup): void;
+  dailyGroup?: DailyIndicatorTarget; openDailyGroup?(group: DailyIndicatorTarget): void;
 };
 const defaults: CardContext = { chart: defaultChartView, changeChart() {} };
 const Context = createContext(defaults);
@@ -138,7 +138,7 @@ const registry = {
   QuoteGroup, PriceSummary, PriceHistory, Headlines,
   TspDailyIndicators: function TspDailyIndicators() {
     const { card, dailyGroup, openDailyGroup } = useContext(Context);
-    return card?.kind === "tsp-daily" ? <DailyIndicators card={card} selectedGroup={dailyGroup} openGroup={openDailyGroup} /> : null;
+    return card?.kind === "tsp-daily" ? <DailyIndicators key={card.archiveRevision} card={card} selectedGroup={dailyGroup} openGroup={openDailyGroup} /> : null;
   },
   Notice: function Notice() {
     const t = useText();
@@ -203,7 +203,7 @@ export const ResearchObservations = memo(function ResearchObservations({ activit
 export function ResearchCard({ card, view = defaultChartView, changeView, actions, onCheck, pane = "session", dailyGroup, openDailyGroup }: {
   onCheck?(date: string): void;
   card: ResearchMarketCard; view?: ChartView; changeView(view: ChartView): void; actions?: ReactNode; pane?: "session" | "canvas";
-  dailyGroup?: DailyIndicatorGroup; openDailyGroup?(group: DailyIndicatorGroup): void;
+  dailyGroup?: DailyIndicatorTarget; openDailyGroup?(group: DailyIndicatorTarget): void;
 }) {
   const t = useText();
   const title = t(labels[card.kind === "unavailable" ? card.label : card.kind]);
