@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { newChineseContext } from "./review-language-evidence.mjs";
 // Actual local Host and core, isolated storage, controlled synthetic provider.
 import { spawn } from 'node:child_process';
@@ -33,10 +34,44 @@ export async function captureActions({ browser, output, root }) {
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       timings.inputMs.push(Math.round((performance.now() - start) * 10) / 10);
     }
-    await input.fill('Compare supplied scenarios'); await input.press('Enter'); await state('等待模型响应');
+    let submits = 0, cancellations = 0;
+    page.on('request', request => {
+      if (!request.url().endsWith('/api/workbench/rpc')) return;
+      const { method } = request.postDataJSON();
+      if (method === 'submit') submits++;
+      if (method === 'cancel') cancellations++;
+    });
+    const example = page.locator('.starter-questions button').first();
+    const focused = () => page.locator('#input:focus').waitFor();
+    await input.fill('');
+    await example.click(); await focused();
+    const sample = await input.inputValue();
+    assert.match(sample, /calculate_position_scenarios/);
+    const draft = '波动为什么';
+    await input.fill(draft);
+    for (const action of ['Escape', '取消', '替换草稿']) {
+      await example.click();
+      const dialog = page.getByRole('dialog', { name: '用示例替换草稿？' });
+      await dialog.waitFor();
+      assert.equal(await input.inputValue(), draft);
+      if (action === 'Escape') { await shot('actions-draft-confirm'); await page.keyboard.press('Escape'); }
+      else await dialog.getByRole('button', { name: action }).click();
+      await focused();
+      assert.equal(await input.inputValue(), action === '替换草稿' ? sample : draft);
+    }
+    await input.dispatchEvent('compositionstart'); await input.press('Enter'); await input.dispatchEvent('compositionend');
+    await input.press('Shift+Enter');
+    assert.equal(submits, 0);
+    await input.fill('Compare supplied scenarios');
+    await page.getByRole('button', { name: '发送问题', exact: true }).click();
+    // Force the second pointer click to hit the newly mounted Stop control even on slow CI.
+    await page.getByRole('button', { name: '停止生成', exact: true }).dispatchEvent('click', { detail: 2 });
+    await state('等待模型响应');
+    assert.equal(submits, 1);
     let ready = false;
     for (let i = 0; i < 150; i++) { const status = await (await fetch(fixture.control + '/state')).json(); if (status.canAdvance) { ready = true; break; } await page.waitForTimeout(100); }
     if (!ready) throw Error('Controlled provider did not become ready');
+    assert.equal(cancellations, 0);
     await next(); await state('思考中'); await next(); await state('准备调用工具'); await next(); await state('正在调用工具'); await next(); await state('正在生成回答'); await next();
     await page.getByRole('button', { name: '发送问题', exact: true }).waitFor();
     await page.getByRole('button', { name: '研究成果', exact: true }).click(); await page.getByRole('tab', { name: '报告版本' }).click();
