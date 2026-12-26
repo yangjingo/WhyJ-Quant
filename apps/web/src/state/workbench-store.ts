@@ -2,7 +2,12 @@ import { browserViewStorage, draftKey, selectionKey, type ViewStorage } from "./
 import type { ArtifactSummary, MarketSnapshot, Preferences, RunState, SessionSnapshot, Turn, WorkbenchClient, WorkspaceSummary } from "../client/contract";
 import { isWorkspaceSummary } from "../client/contract";
 
+type RecoveryAction = "acknowledge" | "continue";
+const recoveryKey = ({ identity: { workspaceId, sessionId, runId } }: SessionSnapshot) => JSON.stringify([workspaceId, sessionId, runId]);
+
 export interface ViewState {
+  recoveryPending: RecoveryAction | null;
+  recoveryError: string | null;
   phase: "loading" | "ready" | "error";
   sessions: readonly WorkspaceSummary[];
   selected: string | null;
@@ -58,7 +63,7 @@ function reconcile(old: SessionSnapshot | null, next: SessionSnapshot): SessionS
 /** Projection owner only. Services/client own runs; views own drafts and selection. */
 export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStorage | undefined = client.mode === "host" ? browserViewStorage() : undefined) {
   let view: ViewState = {
-    phase: "loading", sessions: [], selected: null, snapshot: null, error: null, draft: "", storageWarning: null, market: null, marketError: null,
+    recoveryPending: null, recoveryError: null, phase: "loading", sessions: [], selected: null, snapshot: null, error: null, draft: "", storageWarning: null, market: null, marketError: null,
     preferences: { model: "", source: "none", portfolio: "" },
   };
   const listeners = new Set<() => void>();
@@ -76,11 +81,15 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
     runs.set(sessionId, { id: runId, state, revision, retired });
     return true;
   };
+  const recoveryRequests = new Map<string, { action: RecoveryAction }>();
   const publish = (patch: Partial<ViewState>) => {
     view = { ...view, ...patch };
+    if (patch.phase || patch.snapshot) view.recoveryError = null;
+    view.recoveryPending = view.snapshot && recoveryRequests.size ? recoveryRequests.get(recoveryKey(view.snapshot))?.action ?? null : null;
     listeners.forEach(listener => listener());
   };
   const report = (error: unknown) => publish({ error: error instanceof Error ? error.message : String(error) });
+  const reportRecovery = (error: unknown) => publish({ recoveryError: error instanceof Error ? error.message : String(error) });
   const drafts = new Map<string, string>();
   let workspace = "";
   const persistence = <T>(action: () => T): T | undefined => {
@@ -105,23 +114,28 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
       && summary.revision === revision && summary.state === state ? summary : { ...row, state, revision };
     return sessions;
   };
-  const select = async (id: string) => {
+  const select = async (id: string, review?: SessionSnapshot) => {
+    const keepReady = !!view.snapshot && view.phase === "ready";
     const ticket = ++generation;
     const request: NonNullable<typeof reading> = { id };
     reading = request;
-    publish({ phase: view.snapshot ? "ready" : "loading", error: null });
+    publish({ phase: keepReady ? "ready" : "loading", error: null });
     try {
       const read = await client.session(id);
       if (ticket !== generation) return;
       const snapshot = request.latest && request.latest.revision >= read.revision ? request.latest : read;
+      if (review && snapshot.identity.runId === review.identity.runId &&
+        (snapshot.revision <= review.revision || snapshot.recovery?.acknowledgementRequired !== false))
+        throw new Error("尚未收到核对结果，请重新读取会话。草稿已保留。");
       if (snapshot.identity.sessionId !== id || (workspace && snapshot.identity.workspaceId !== workspace)
         || !acceptRun(snapshot)) throw new Error("会话已变化，请重新读取后再操作。");
       publish({ selected: id, snapshot: reconcile(view.snapshot, snapshot), sessions: sessionsWithSnapshot(snapshot), draft: draft(id), phase: "ready" });
       persistence(() => storage?.setItem(selectionKey(workspace), id));
     } catch (error) {
       if (ticket === generation) {
+        if (review) { reportRecovery(error); return; }
         const target = view.sessions.find(session => session.sessionId === id)?.name ?? id;
-        publish({ phase: view.snapshot ? "ready" : "error", error: {
+        publish({ phase: keepReady ? "ready" : "error", error: {
           message: "切换会话“{0}”失败：{1}", values: [target, error instanceof Error ? error.message : String(error)],
         } });
       }
@@ -135,7 +149,10 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
         client.workspaces(), client.preferences(), client.identity(),
       ]);
       if (ticket !== generation) return;
-      if (workspace !== identity.workspaceId) runs.clear();
+      if (workspace !== identity.workspaceId) {
+        runs.clear();
+        if (workspace) publish({ selected: null, snapshot: null, draft: "", market: null });
+      }
       workspace = identity.workspaceId;
       const saved = view.selected ?? persistence(() => storage?.getItem(selectionKey(workspace)));
       publish({ sessions, preferences });
@@ -147,6 +164,38 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
       if (workspace === identity.workspaceId) void refreshMarket(false);
     } catch (error) {
       if (ticket === generation) { report(error); publish({ phase: "error" }); }
+    }
+  };
+  const recover = async (action: RecoveryAction, snapshot: SessionSnapshot | null) => {
+    if (!snapshot?.identity.runId || snapshot !== view.snapshot || view.phase !== "ready" || view.recoveryPending || reading) return false;
+    const { workspaceId, sessionId, runId } = snapshot.identity;
+    const key = recoveryKey(snapshot), ticket = generation;
+    const current = () => view.snapshot && recoveryKey(view.snapshot) === key;
+    const request = { action };
+    recoveryRequests.set(key, request);
+    publish({ recoveryError: null });
+    try {
+      const expectedRevision = snapshot.revision;
+      if (action === "continue") {
+        if (!client.continue || snapshot.recovery?.acknowledgementRequired || !["cancelled", "failed", "interrupted"].includes(snapshot.state)) return false;
+        await client.continue({ workspaceId, sessionId, previousRunId: runId, expectedRevision, requestId: crypto.randomUUID() });
+        if (generation === ticket && current()) await select(sessionId);
+        return true;
+      }
+      if (!snapshot.recovery?.acknowledgementRequired || snapshot.recovery.runId !== runId || !client.acknowledgeInterruption) return false;
+      await client.acknowledgeInterruption({ workspaceId, sessionId, runId, expectedRevision });
+      // Do not supersede a session switch. The Host event may precede the RPC reply.
+      if (generation !== ticket || !current()) return false;
+      if (view.snapshot?.recovery?.acknowledgementRequired) await select(sessionId, snapshot);
+      return !!current() && !reading && !view.recoveryError && view.phase === "ready" && view.snapshot?.recovery?.acknowledgementRequired === false;
+    } catch (error) {
+      if (generation === ticket && current()) reportRecovery(error);
+      return false;
+    } finally {
+      if (recoveryRequests.get(key) === request) {
+        recoveryRequests.delete(key);
+        if (current()) publish({});
+      }
     }
   };
   let marketRequest = 0;
@@ -170,7 +219,13 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
             runs.clear();
             void load();
           }
-          else publish({ phase: "error", error: event.error ?? "研究服务连接已中断，请重新连接。" });
+          else {
+            // A pre-disconnect read must never re-enable actions against a stale run.
+            generation++;
+            recoveryRequests.clear();
+            reading = undefined;
+            publish({ phase: "error", error: event.error ?? "研究服务连接已中断，请重新连接。" });
+          }
           return;
         }
         if (event.type === "market") {
@@ -240,13 +295,8 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
       if (workspace === scope && generation === ticket && view.selected === selected) { await select(result.sessionId); return view.selected === result.sessionId; }
       return false;
     },
-    async continueRun() {
-      const snapshot = view.snapshot, id = view.selected, ticket = generation;
-      if (!snapshot?.identity.runId || !client.continue || snapshot.recovery?.acknowledgementRequired) throw new Error("请先核对中断的研究并检查服务连接。");
-      await client.continue({ workspaceId: snapshot.identity.workspaceId, sessionId: snapshot.identity.sessionId, previousRunId: snapshot.identity.runId,
-        expectedRevision: snapshot.revision, requestId: crypto.randomUUID() });
-      if (view.selected === id && generation === ticket) await select(id!);
-    },
+    continueRun: (snapshot = view.snapshot) => recover("continue", snapshot),
+    acknowledgeInterruption: (snapshot = view.snapshot) => recover("acknowledge", snapshot),
     async archiveSession(target: WorkspaceSummary, archived: boolean) {
       if (!client.archiveSession || target.workspaceId !== workspace || target.revision === undefined) throw new Error("当前服务不支持会话归档。");
       const result = await client.archiveSession({ workspaceId: target.workspaceId, sessionId: target.sessionId, expectedRevision: target.revision, archived });
@@ -274,8 +324,8 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
     },
     async submit(text: string): Promise<boolean> {
       const snapshot = view.snapshot;
-      if (!snapshot || snapshot.state === "running" || snapshot.recovery?.acknowledgementRequired) return false;
-      const id = view.selected, scope = workspace;
+      if (!snapshot || view.phase !== "ready" || view.recoveryPending || snapshot.state === "running" || snapshot.recovery?.acknowledgementRequired) return false;
+      const id = view.selected, scope = workspace, ticket = generation;
       try {
         const request = { workspaceId: snapshot.identity.workspaceId, sessionId: snapshot.identity.sessionId,
           requestId: crypto.randomUUID(), expectedRevision: snapshot.revision, text };
@@ -288,18 +338,12 @@ export function createWorkbenchStore(client: WorkbenchClient, storage: ViewStora
           persistence(() => { if (storage?.getItem(key) === text) storage.removeItem(key); });
           if (scope === workspace && view.selected === id) publish({ draft: "" });
         }
-        if (view.selected === id) await select(snapshot.identity.sessionId);
+        if (view.selected === id && generation === ticket) await select(snapshot.identity.sessionId);
         // Submission is already accepted: a metadata refresh failure cannot turn it into a retry.
         const summaryTicket = generation;
         try { const sessions = await client.workspaces(); if (workspace === scope && generation === summaryTicket) publish({ sessions }); } catch { /* Reconnect refreshes metadata. */ }
         return true;
-      } catch (error) { if (view.selected === id) report(error); return false; }
-    },
-    async acknowledgeInterruption() {
-      const id = view.selected, snapshot = view.snapshot, run = snapshot?.recovery?.runId;
-      if (!run || !snapshot || !client.acknowledgeInterruption) return;
-      try { await client.acknowledgeInterruption({ ...snapshot.identity, runId: run, expectedRevision: snapshot.revision }); if (view.selected === id) await select(id!); }
-      catch (error) { if (view.selected === id) report(error); }
+      } catch (error) { if (view.selected === id && generation === ticket) report(error); return false; }
     },
     async cancel() {
       const id = view.selected;

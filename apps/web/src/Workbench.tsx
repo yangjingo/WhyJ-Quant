@@ -51,7 +51,6 @@ export function Workbench({ client }: { client: WorkbenchClient }) {
   useLayoutEffect(() => { document.documentElement.lang = clientSettings.language; }, [clientSettings.language]);
   const [settingsSaved, setSettingsSaved] = useState<boolean>();
   const updateClientSettings = (next: ClientSettings) => { setClientSettings(next); setSettingsSaved(writeClientSettings(next)); };
-  const [operationError, setOperationError] = useState("");
   const session = view.sessions.find(s => s.sessionId === view.selected);
   const sessionName = session ? displaySessionName(session, t) : undefined;
   const snapshot = view.snapshot;
@@ -138,13 +137,13 @@ export function Workbench({ client }: { client: WorkbenchClient }) {
   }, [overviewExpanded]);
   useEffect(() => {
     const stop = (event: KeyboardEvent) => {
-      if (running && event.ctrlKey && !event.altKey && !event.metaKey && !event.repeat && !event.isComposing && event.key.toLowerCase() === "g") {
+      if (view.phase === "ready" && running && event.ctrlKey && !event.altKey && !event.metaKey && !event.repeat && !event.isComposing && event.key.toLowerCase() === "g") {
         event.preventDefault(); void store.cancel();
       }
     };
     window.addEventListener("keydown", stop);
     return () => window.removeEventListener("keydown", stop);
-  }, [running, store]);
+  }, [running, store, view.phase]);
   const command = (name: string) => {
     if (name === "clear") { void store.create().then(focusInput); return true; }
     if (name === "resume") { closePriceDetails(false); if (window.innerWidth <= 760) setOverview(false); setSidebar(true); return true; }
@@ -169,13 +168,7 @@ export function Workbench({ client }: { client: WorkbenchClient }) {
           </div>
         </div>
         {connectionError && <div role="alert" className="connection-error">{connectionError} {!offlineWelcome && <button onClick={() => void store.load()}>{t("重新连接")}</button>}<button aria-label={t("关闭提示")} onClick={store.clearError}><Icon name="x" /></button></div>}
-        {operationError && <div role="alert" className="connection-error">{t(operationError)} <button onClick={() => void store.load()}>{t("重新读取")}</button><button aria-label={t("关闭提示")} onClick={() => setOperationError("")}><Icon name="x" /></button></div>}
         {view.storageWarning && <div role="status" className="connection-error">{t(view.storageWarning)}</div>}
-        {(snapshot?.state === "interrupted" || snapshot?.recovery?.acknowledgementRequired) && <div role="status" className="recovery-notice">
-          <strong>{snapshot.state === "cancelled" ? t("研究已请求停止，工具结果待核对") : snapshot.state === "interrupted" ? t("上次研究意外中断") : t("工具结果待核对")}</strong><p>{snapshot.state === "cancelled" ? t("已请求停止研究，原任务不会自动重跑。") : snapshot.state === "interrupted" ? t("已保存的内容已恢复，原任务不会自动重跑。") : t("已保留当前状态，原任务不会自动重跑。")}{snapshot.recovery?.acknowledgementRequired ? snapshot.recovery.unconfirmedTools > 0 ? t("{0} 次工具调用的结果待核对，请核对后再继续提问。", [snapshot.recovery.unconfirmedTools]) : t("执行记录不完整，无法确认工具是否运行，请核对后再继续提问。") : t("可以继续提问，或新建研究。")}</p>
-          {snapshot.recovery?.acknowledgementRequired && <button className="action" onClick={() => void store.acknowledgeInterruption()}>{t("我已核对，继续提问")}</button>}
-        </div>}
-        {snapshot && ["cancelled", "failed", "interrupted"].includes(snapshot.state) && snapshot.identity.runId && client.continue && !snapshot.recovery?.acknowledgementRequired && <div className="recovery-notice"><p>{t("这次研究尚未完成。服务会检查能否安全继续；若不能，请核对后提交新问题。")}</p><button className="action" onClick={() => { setOperationError(""); void store.continueRun().catch(error => setOperationError(error instanceof Error ? error.message : t("继续研究失败。"))); }}>{t("继续未完成的研究")}</button></div>}
         {view.phase === "loading" && <p role="status" className="empty-state">{t("正在读取会话…")}</p>}
         {snapshot && <Transcript key={selected} snapshot={snapshot} positions={positions} actions={actions} views={chartViews} onReport={() => openResearch("report")}>
           {view.phase !== "loading" && <ResearchWelcome key={snapshot.identity.workspaceId} preferences={view.preferences} offline={offlineWelcome} hasDraft={!!view.draft}
@@ -196,10 +189,12 @@ export function Workbench({ client }: { client: WorkbenchClient }) {
         <ExpandedPriceView card={expanded.card} view={expanded.view} onClose={closePriceDetails} />
       </Suspense>}
     </div>
-    <Composer key={selected} client={client} sessionId={selected} text={view.draft}
+    <Composer key={JSON.stringify([snapshot?.identity.workspaceId, selected])} client={client} sessionId={selected} text={view.draft}
       onText={text => store.setDraft(text)}
       disabled={!snapshot || view.phase !== "ready"} running={!!running} sendKey={clientSettings.sendKey} onCancel={() => void store.cancel()} onCommand={command}
-      submitBlocked={!!snapshot?.recovery?.acknowledgementRequired}
+      recovery={snapshot ? { snapshot, pending: view.recoveryPending, error: view.recoveryError, onReload: store.load,
+        onReview: client.acknowledgeInterruption && (() => store.acknowledgeInterruption(snapshot)),
+        onContinue: client.continue && (() => void store.continueRun(snapshot)) } : undefined}
       onSubmit={text => store.submit(text)} />
     <Footer preferences={view.preferences} mode={client.mode} onOpen={openSettings} />
     <Suspense fallback={<div className="overlay-loading" role="status">{t("正在打开面板…")}</div>}>
