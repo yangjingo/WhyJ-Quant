@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "./fixtures/render";
 import { markdownBlocks, type SessionSnapshot, type ToolActivity } from "../src/client/contract";
-import { Transcript } from "../src/components/Research";
+import { parseHTML } from "linkedom";
+import { ResearchEvidence } from "../src/components/ResearchEvidence";
+import { Transcript, turnKey } from "../src/components/Research";
 import { ResearchDialog } from "../src/components/ResearchDialog";
 import { createDemoClient } from "./fixtures/demo-client";
 
@@ -81,4 +83,37 @@ test("source-only sessions preserve the report entry and zero successes stay dis
   expect(html).not.toContain("工具成功");
   const failedOnly = await session([failed]);
   expect(renderToStaticMarkup(transcript(failedOnly))).toContain("工具成功 0/1");
+});
+
+test("chart evidence keeps the selected turn, tool, range and zero when symbols and call IDs repeat", async () => {
+  const rows = Array.from({ length: 21 }, (_, i) => ({
+    date: "2026-07-" + String(i + 1).padStart(2, "0"), open: 10, low: 1, high: 50, close: 10 + i, volume: i === 15 ? 0 : null,
+  }));
+  const call = (text: string, id: string): ToolActivity => ({
+    ...completed, id, marketCard: { kind: "history", symbol: "600519.SH", source: "fixture", adjustment: "unadjusted", origin: "cache", rows },
+    result: { ...failed.result!, text },
+  });
+  const base = await session([]);
+  const turn = (id: string) => ({ ...base.turns[0]!, id,
+    blocks: ["one", "two"].map(toolCallId => ({ type: "genui" as const, id: toolCallId, revision: 1, toolCallId })),
+    activity: [call(id + " first", "one"), call(id + " second", "two")],
+  });
+  const snapshot = { ...base, turns: [turn("older"), turn("latest")] };
+  const { workspaceId, sessionId } = base.identity;
+  const target = { workspaceId, sessionId, turnId: "older", activityId: "two", date: "2026-07-16" };
+  const views = { [turnKey(sessionId, "older")]: { two: { range: "20", mode: "candle" } as const } };
+  const render = (selection = target, data = snapshot) => parseHTML(renderToStaticMarkup(
+    <ResearchEvidence active snapshot={data} target={selection} views={views} />
+  )).document;
+  const doc = render(), linked = doc.querySelector(".chart-evidence")!;
+  expect(linked.textContent).toContain("2026-07-02 → 2026-07-21 · 20 个交易日");
+  expect(linked.textContent).toContain("2026-07-16 · 收盘 25 · 成交量 0");
+  expect(linked.querySelector("pre")?.textContent).toBe("older second");
+  expect(doc.querySelectorAll("pre").length).toBe(4);
+  for (const change of [{ date: "2026-07-01" }, { activityId: "missing" }, { workspaceId: "elsewhere" }, { sessionId: "other" }]) {
+    const unmatched = render({ ...target, ...change });
+    expect(unmatched.querySelector(".chart-evidence")).toBeNull();
+    expect(unmatched.querySelector('[role="status"]')?.textContent).toContain("未能唯一匹配");
+  }
+  expect(render(target, { ...snapshot, turns: [turn("older"), turn("older")] }).querySelector(".chart-evidence")).toBeNull();
 });

@@ -9,6 +9,7 @@ import { Header, Sessions, Footer } from "./components/Chrome";
 import { Icon, IconButton } from "./components/UI";
 import { Transcript, Overview, MessageBody, turnKey, type ChartViews, type TurnActions } from "./components/Research";
 import type { DialogPage } from "./components/Settings";
+import type { EvidenceTarget } from "./components/ResearchEvidence";
 import type { ResearchPage } from "./components/ResearchDialog";
 import { SessionRunBadge } from "./components/RunStatus";
 import { ThesisDashboard } from "./components/ThesisReview";
@@ -39,6 +40,7 @@ export function Workbench({ client }: { client: WorkbenchClient }) {
   const returnToDraft = useRef(false);
   const [focusPortfolio, setFocusPortfolio] = useState(false);
   const [focusVersion, setFocusVersion] = useState(false);
+  const [evidenceTarget, setEvidenceTarget] = useState<EvidenceTarget>();
   const [research, setResearch] = useState<ResearchPage | null>(null);
   const [report, setReport] = useState<{ sessionId: string; artifact: ArtifactSummary } | null>(null);
   const [positions] = useState(() => new Map<string, number>());
@@ -61,7 +63,9 @@ export function Workbench({ client }: { client: WorkbenchClient }) {
   const closeReport = () => { setReport(null); requestAnimationFrame(() => document.getElementById("sessionTitle")?.focus()); };
 
   const openSettings = (page: DialogPage, portfolio = false, version = false) => { setResearch(null); setFocusPortfolio(portfolio); setFocusVersion(version); setDialog(page); };
-  const openResearch = useCallback((page: ResearchPage) => { setDialog(null); setResearch(page); }, []);
+  const openResearch = useCallback((page: ResearchPage, target?: EvidenceTarget) => {
+    setEvidenceTarget(target); setDialog(null); setResearch(page);
+  }, []);
   const focusOverviewAction = useCallback((selector: string) => requestAnimationFrame(() => {
     const panel = overviewElement.current;
     if (!panel) return;
@@ -88,8 +92,10 @@ export function Workbench({ client }: { client: WorkbenchClient }) {
     if (block && isResearchMarketCard(card)) return { block, turnId, card, view: chartViews[turnKey(selected, turnId)]?.[activityId] };
   };
   const canvas = resolveCard(canvasSelection), expanded = resolveCard(expandedPrice);
+  const workspaceId = snapshot?.identity.workspaceId;
   const actions = useMemo<TurnActions>(() => ({
     evidence: () => openResearch("evidence"),
+    inspect: (turnId, activityId, date) => openResearch("evidence", workspaceId ? { workspaceId, sessionId: selected, turnId, activityId, date } : undefined),
     expand: (turnId, activityId, trigger) => setExpandedPrice({ sessionId: selected, turnId, activityId, trigger }),
     changeView(turnId, activityId, chart) {
       const key = turnKey(selected, turnId);
@@ -101,7 +107,7 @@ export function Workbench({ client }: { client: WorkbenchClient }) {
       if (window.innerWidth <= 760) setOverviewExpanded(true);
       focusOverviewAction(".overview-back-action");
     },
-  }), [selected, openResearch, focusOverviewAction]);
+  }), [workspaceId, selected, openResearch, focusOverviewAction]);
   const returnToMarket = () => { setCanvasSelection(null); focusOverviewAction(".overview-size-action"); };
   const closeOverview = () => {
     if (overviewExpanded) restoreOverviewScroll.current = true;
@@ -170,7 +176,8 @@ export function Workbench({ client }: { client: WorkbenchClient }) {
         </Transcript>}
         {!snapshot && view.phase !== "loading" && <div className="empty-state research-welcome"><span className="eyebrow">{t("研究工作台")}</span><h2>{view.sessions.length ? t("这条会话暂时无法打开") : t("连接工作区后开始研究")}</h2><p>{view.sessions.length ? t("请切换其他会话或新建研究，原记录会保留。") : t("当前没有可打开的会话。请检查连接或新建研究。")}</p><div className="welcome-actions"><button className="action" onClick={() => client.mode !== "disconnected" ? void store.create().then(focusInput) : openSettings("reading", false, true)}>{client.mode !== "disconnected" ? t("新建研究") : t("了解当前连接方式")}</button><button className="text-action" onClick={() => void store.load()}>{t("重试连接")}</button></div></div>}
       </main>
-      <Overview elementRef={overviewElement} hidden={!overview} snapshot={market ?? null} error={view.marketError} onRefresh={client.refreshMarket ? failedOnly => void store.refreshMarket(failedOnly) : undefined} portfolio={view.preferences.portfolio} research={canvas && <MessageBody key={JSON.stringify([selected, canvas.turnId, canvas.block.id])} {...canvas} actions={actions} canvas dailyGroup={canvasSelection?.dailyGroup} />} onBackToMarket={returnToMarket} expanded={overviewExpanded} onExpand={() => { setSidebar(false); if (overviewExpanded) restoreOverviewScroll.current = true; else collapsedOverviewScroll.current = overviewElement.current?.scrollTop ?? 0; if (overviewExpanded && window.innerWidth <= 760) setOverview(false); setOverviewExpanded(!overviewExpanded); if (overviewExpanded && window.innerWidth <= 760) focusInput(); }} onClose={closeOverview}>
+      <Overview elementRef={overviewElement} hidden={!overview} snapshot={market ?? null} error={view.marketError} onRefresh={client.refreshMarket ? failedOnly => void store.refreshMarket(failedOnly) : undefined} portfolio={view.preferences.portfolio} research={canvas && <MessageBody key={JSON.stringify([selected, canvas.turnId, canvas.block.id])} {...canvas} actions={actions} canvas dailyGroup={canvasSelection?.dailyGroup} />} onBackToMarket={returnToMarket} expanded={overviewExpanded} onExpand={() => { setSidebar(false); if (overviewExpanded) restoreOverviewScroll.current = true; else collapsedOverviewScroll.current = overviewElement.current?.scrollTop ?? 0; if (overviewExpanded && window.innerWidth <= 760) setOverview(false); setOverviewExpanded(!overviewExpanded); if (overviewExpanded && window.innerWidth <= 760) focusInput(); }}
+        onClose={closeOverview}>
         {snapshot && client.readThesis && client.establishThesis && client.saveThesisReview && <ThesisDashboard key={selected} client={client} snapshot={snapshot} portfolio={view.preferences.portfolio} refresh={() => store.select(selected)} onReport={artifact => { setReport({ sessionId: selected, artifact }); setResearch(null); }} />}
       </Overview>
       {reportOpen && snapshot && <Suspense fallback={<p role="status">{t("正在打开报告视图…")}</p>}><ReportView key={report.artifact.id + report.artifact.sha256} client={client} language={clientSettings.language}
@@ -192,7 +199,7 @@ export function Workbench({ client }: { client: WorkbenchClient }) {
     }} focusPortfolio={focusPortfolio} focusVersion={focusVersion} preferences={view.preferences}
       onPreferences={p => store.preferences(p)} client={client} onSettingsSaved={() => store.refreshPreferences()} snapshot={snapshot} title={session?.name ?? ""} onRename={title => store.rename(title)}
       canDelete={!!client.deleteSession} onDelete={() => store.deleteSession()} clientSettings={clientSettings} onClientSettings={updateClientSettings} settingsSaved={settingsSaved} onStop={() => void store.cancel()} mode={client.mode} />}
-    {research && snapshot && <ResearchDialog key={selected} page={research} setPage={setResearch} snapshot={snapshot} views={chartViews} title={sessionName ?? t("当前研究")} onClose={() => setResearch(null)}
+    {research && snapshot && <ResearchDialog key={selected} page={research} setPage={setResearch} evidenceTarget={evidenceTarget?.sessionId === selected ? evidenceTarget : undefined} snapshot={snapshot} views={chartViews} title={sessionName ?? t("当前研究")} onClose={() => setResearch(null)}
       canSave={!!client.save} canOpen={!!client.reload} canReview={!!client.review} onSave={() => store.saveReport()} onOpen={artifact => store.openReport(artifact)} onReview={async (artifact, text) => { if (await store.reviewReport(artifact, text)) setResearch(null); }}
       onPreview={client.readReport ? artifact => { setReport({ sessionId: selected, artifact }); setResearch(null); } : undefined} />}
     </Suspense>

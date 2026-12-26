@@ -409,6 +409,11 @@ details:not([open]) > .watch-heading > .ui-icon { transform: rotate(-90deg); }
 .research-market-symbol, .research-market-range, .research-market-metrics dd, .research-market-quote strong { font-variant-numeric: tabular-nums; font-family: Mono, monospace; }
 .research-market-header { align-items: center; }
 .research-market-header > .text-action { min-height: 36px; text-align: left; }
+.chart-check { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.chart-check .text-action { min-height: 44px; color: var(--interaction-accent); }
+.chart-evidence { overflow-wrap: anywhere; }
+.chart-evidence > h3 { color: var(--interaction-accent); margin-block: 0 4px; }
+.chart-evidence > p { margin: 4px 0; font-variant-numeric: tabular-nums; }
 .research-market-actions { display: flex; align-items: center; gap: 4px; }
 .research-market-symbol, .research-market-source, .research-market-range, .research-market-quote time, .research-market-news small { color: var(--muted); font-size: 12px; }
 .research-market-quote { margin-top: 6px; }

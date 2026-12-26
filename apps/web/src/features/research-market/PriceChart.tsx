@@ -5,11 +5,18 @@ import type { ResearchBar } from "../../../../../src/types/research-market-card"
 const numberFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 6 });
 export const displayNumber = (value: number | null) => value === null ? "—" : numberFormat.format(value);
 
-export function useChartCursor(n: number, indexAt: (fraction: number) => number) {
+export function rowsInRange(rows: ResearchBar[], range: "20" | "60" | "all") {
+  return range === "all" ? rows : rows.slice(-Number(range));
+}
+
+export function useChartCursor(n: number, indexAt: (fraction: number) => number, onSelect?: (index: number) => void) {
   const [cursor, select] = useState(-1);
   const inspect = (event: PointerEvent<SVGSVGElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
-    if (box.width) select(indexAt(Math.max(0, Math.min(1, (event.clientX - box.left) / box.width))));
+    if (!box.width) return;
+    const index = indexAt(Math.max(0, Math.min(1, (event.clientX - box.left) / box.width)));
+    select(index);
+    if (event.type === "pointerdown") onSelect?.(index);
   };
   return {
     cursor, pointer: { onPointerMove: inspect, onPointerDown: inspect },
@@ -19,7 +26,9 @@ export function useChartCursor(n: number, indexAt: (fraction: number) => number)
       onKeyDown(event: KeyboardEvent) {
         if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
         event.preventDefault();
-        select(event.key === "ArrowLeft" ? (cursor <= 0 || cursor >= n ? n - 1 : cursor - 1) : (cursor + 1) % n);
+        const next = event.key === "ArrowLeft" ? (cursor <= 0 || cursor >= n ? n - 1 : cursor - 1) : (cursor + 1) % n;
+        select(next);
+        onSelect?.(next);
       },
     },
   };
@@ -41,12 +50,12 @@ export function linePath(values: (number | null | undefined)[], x: (index: numbe
     x(i) + "," + y(v) + (values[i + 1] == null ? "h0" : "")).join("");
 }
 
-export function PriceChart({ rows, candle, volume, label, className }: {
-  rows: ResearchBar[]; candle: boolean; volume: boolean; label?: string; className?: string;
+export function PriceChart({ rows, candle, volume, label, className, onSelectDate }: {
+  rows: ResearchBar[]; candle: boolean; volume: boolean; label?: string; className?: string; onSelectDate?(date: string): void;
 }) {
   const t = useText();
   const n = rows.length;
-  const { cursor, pointer, controls } = useChartCursor(n, f => Math.min(n - 1, Math.floor(f * n)));
+  const { cursor, pointer, controls } = useChartCursor(n, f => Math.min(n - 1, Math.floor(f * n)), index => onSelectDate?.(rows[index]!.date));
   if (!n) return null;
   const low = volume ? 0 : Math.min(...rows.map(r => candle ? r.low : r.close));
   const high = Math.max(...rows.map(r => volume ? r.volume ?? 0 : candle ? r.high : r.close));
