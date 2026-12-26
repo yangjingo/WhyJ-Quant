@@ -81,6 +81,12 @@ export async function captureActions({ browser, output, root }) {
     await page.locator('.fixed-record-header h3:focus').waitFor();
     await page.keyboard.press('Escape');
     await page.locator('.report-actions button:focus').filter({ hasText: '查看记录' }).waitFor();
+    await page.keyboard.press('Enter');
+    await page.locator('.fixed-record-header h3:focus').waitFor();
+    await page.getByRole('button', { name: '关闭窗口', exact: true }).click();
+    await page.locator('dialog[open]').waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: '研究成果', exact: true }).click();
+    await page.getByRole('tab', { name: '报告版本' }).click();
     await page.getByRole('button', { name: '发起复核' }).first().click();
     const question = page.getByRole('textbox', { name: '复核问题' });
     await question.fill('Review @file:unavailable.md'); await page.getByRole('button', { name: '开始复核' }).click();

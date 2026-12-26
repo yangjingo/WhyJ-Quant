@@ -74,7 +74,7 @@ export function ResearchDialog({ page, setPage, snapshot, evidenceTarget, views,
     const link = document.createElement("a"); link.href = url; link.download = "research-summary.md"; link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
-  return <Dialog title={t("研究成果")} onClose={page === "report" && saved ? backToList : onClose} className="research-dialog">
+  return <Dialog title={t("研究成果")} onClose={onClose} onCancel={page === "report" && saved ? backToList : onClose} className="research-dialog">
     <div className="research-context"><strong>{title}</strong><span>{page === "report" ? t("查看历史版本不会启动新的研究。") : t("当前会话的成果摘要")}</span></div>
     <div className="research-tabs" role="tablist" aria-label={t("研究成果分区")} onKeyDown={event => {
       if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;

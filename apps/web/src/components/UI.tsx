@@ -8,7 +8,7 @@ export function Icon({ name }: { name: string }) {
 export function IconButton({ name, label, expanded, controls, onClick, className, disabled }: { name: string; label: string; expanded?: boolean; controls?: string; onClick(event: MouseEvent<HTMLButtonElement>): void; className?: string; disabled?: boolean }) {
   return <button type="button" className={className ? "icon-button " + className : "icon-button"} aria-label={label} title={label} aria-expanded={expanded} aria-controls={controls} disabled={disabled} onClick={onClick}><Icon name={name} /></button>;
 }
-export function Dialog({ title, onClose, children, className = "" }: { title: string; onClose(): void; children: ReactNode; className?: string }) {
+export function Dialog({ title, onClose, onCancel = onClose, children, className = "" }: { title: string; onClose(): void; onCancel?(): void; children: ReactNode; className?: string }) {
   const t = useText();
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -17,7 +17,7 @@ export function Dialog({ title, onClose, children, className = "" }: { title: st
     element.showModal();
     return () => { element.close(); if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus(); };
   }, []);
-  return <dialog id="modal" ref={dialog} className={"app-dialog " + className} aria-labelledby="modalTitle" onCancel={event => { event.preventDefault(); onClose(); }}>
+  return <dialog id="modal" ref={dialog} className={"app-dialog " + className} aria-labelledby="modalTitle" onCancel={event => { event.preventDefault(); onCancel(); }}>
     <header className="modal-header"><h2 id="modalTitle">{title}</h2><IconButton name="x" label={t("关闭窗口")} onClick={onClose} /></header>{children}
   </dialog>;
 }
