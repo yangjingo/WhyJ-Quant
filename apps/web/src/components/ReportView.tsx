@@ -9,8 +9,8 @@ function updateShellLanguage(frame: HTMLIFrameElement | null, language: Language
 }
 
 /** The original is kept separately from the transformed, network-restricted preview. */
-export function ReportView({ client, request, artifact, language, onClose }: {
-  client: WorkbenchClient; request: ArtifactRequest; artifact: ArtifactSummary; language: Language; onClose(): void;
+export function ReportView({ client, request, artifact, language, onClose, onVersions }: {
+  client: WorkbenchClient; request: ArtifactRequest; artifact: ArtifactSummary; language: Language; onClose(): void; onVersions?(): void;
 }) {
   const t = useText();
   const frame = useRef<HTMLIFrameElement>(null);
@@ -50,11 +50,12 @@ export function ReportView({ client, request, artifact, language, onClose }: {
     const link = document.createElement("a"); link.href = url; link.download = `${artifact.id}-${artifact.sha256.slice(0, 12)}.html`; link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
+  const placeholder = error ? t("无法核验") : t("核验中");
   return <section className="report-view" aria-label={t("原始研究报告")}>
-    <header className="report-view-header"><div><p className="eyebrow">{t("固定报告 · v")}{artifact.version}</p><h2 ref={heading} tabIndex={-1}>{artifact.title}</h2></div>
-      <div className="report-actions"><button className="action" disabled={!report} onClick={download}>{t("下载原始 HTML")}</button><button className="action" onClick={onClose}>{t("返回研究工作区")}</button></div></header>
+    <header className="report-view-header"><div><p className="eyebrow">{t("固定报告 · v")}{artifact.version} · {artifact.sha256.slice(0, 8)} · {artifact.createdAt}</p><h2 ref={heading} tabIndex={-1}>{artifact.title}</h2></div>
+      <div className="report-actions">{onVersions && <button className="action" onClick={onVersions}>{t("返回版本列表")}</button>}<button className="action" disabled={!report} onClick={download}>{t("下载原始 HTML")}</button><button className="action" onClick={onClose}>{t("返回研究工作区")}</button></div></header>
     <p className="supporting report-preview-note">{t("预览使用本地图表资源并限制外部访问；原始下载保留保存时的字节、脚本与外部引用。下载后打开原文件可能访问网络。")}</p>
-    <details className="report-digests"><summary>{t("版本与内容校验")}</summary><dl><dt>{t("报告版本")}</dt><dd><code>{artifact.sha256}</code></dd><dt>HTML SHA-256</dt><dd><code>{report?.htmlSha256 ?? t("核验中")}</code></dd><dt>{t("原始大小")}</dt><dd>{report ? t("{0} 字节", [report.bytes.toLocaleString(language)]) : t("核验中")}</dd></dl></details>
+    <details className="report-digests"><summary>{t("版本与内容校验")}</summary><dl><dt>{t("报告版本")}</dt><dd><code>{artifact.sha256}</code></dd><dt>HTML SHA-256</dt><dd><code>{report?.htmlSha256 ?? placeholder}</code></dd><dt>{t("原始大小")}</dt><dd>{report ? t("{0} 字节", [report.bytes.toLocaleString(language)]) : placeholder}</dd></dl></details>
     {error && <div className="connection-error" role="alert">{t(error)} <button onClick={() => setRetry(value => value + 1)}>{t("重新读取")}</button></div>}
     <p className="report-preview-status" role="status">{error ? t("预览未完成；原会话、草稿和研究运行保留。") : t(preview)}</p>
     {report && report.bytes > 0 && <iframe key={retry} ref={frame} className="report-frame" title={t("隔离交互报告")} src="./assets/report-shell.html" referrerPolicy="no-referrer"

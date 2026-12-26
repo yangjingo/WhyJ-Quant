@@ -57,7 +57,13 @@ async (page, output = 'output/playwright/report-ui') => {
   if (draft !== '保留这条未发送草稿') throw new Error('Draft changed on return: ' + draft);
   await page.getByRole('button', { name: '研究成果', exact: true }).click();
   await page.getByRole('tab', { name: '报告版本', exact: true }).click();
-  await page.getByRole('button', { name: '打开交互报告', exact: true }).first().click();
+  const originalRow = page.locator('.evidence-card').filter({ hasText: '固定报告交互体验' });
+  if (await page.locator('.evidence-card .badge').filter({ hasText: '最新记录' }).count()) throw Error('Unrelated reports have no global latest version');
+  await originalRow.getByRole('button', { name: '打开交互报告', exact: true }).click();
+  await page.getByRole('status').filter({ hasText: '隔离交互预览' }).waitFor();
+  await page.getByRole('button', { name: '返回版本列表', exact: true }).press('Enter');
+  await originalRow.locator('button:focus').filter({ hasText: '打开交互报告' }).waitFor();
+  await page.keyboard.press('Enter');
   await page.getByRole('status').filter({ hasText: '隔离交互预览' }).waitFor();
   let captures = 0;
   for (const [width,height,name] of [[1440,900,'04-wide-chart'],[1024,768,'05-medium'],[390,844,'06-narrow-chart']]) {
